@@ -66,7 +66,7 @@ Optional test/configuration seams:
 - Generic invalid-credential response.
 - Logout revocation and cookie clearing.
 
-These tests validate HTTP behavior and dependency orchestration. They do not prove PostgreSQL function privileges, real session SQL behavior, shared-store atomicity, TLS termination/proxy configuration or full application bootstrap behavior.
+The unit tests validate HTTP behavior and dependency orchestration. In addition, `authPostgres.integration.test.ts` now runs the login, shared rate-limit and logout flow against disposable PostgreSQL 15 and 16, connecting as the non-owner `billing_app_runtime` role. It verifies real session digest persistence and revocation. These CI tests do not prove target-provider TLS/proxy settings, production scaling or full application bootstrap behavior.
 
 ## 5. Explicitly not done
 
@@ -89,3 +89,16 @@ The `SharedRateLimitGate` contract now has a PostgreSQL implementation:
 - SQL migration 006 and SQL behavior tests run in PostgreSQL 15 and 16 CI.
 
 Operational follow-up: schedule retention cleanup for old bucket rows and monitor limiter storage before a sustained public rollout. The adapter is not active until a cloud database is provisioned and the router is mounted in a cloud-only bootstrap.
+
+
+## 7. Real PostgreSQL integration evidence
+
+Workflow `.github/workflows/cloud-auth-integration.yml` runs on disposable PostgreSQL 15 and 16 containers:
+- Applies schema/RLS/auth/rate-limit drafts 001–006.
+- Enables a disposable login for `billing_app_runtime`.
+- Tests actual HTTP CSRF bootstrap, invalid and successful login, session token digest persistence, PostgreSQL shared rate-limit writes, logout and revocation.
+- Uses a separate admin connection only for test-user setup and verification; application HTTP requests use the non-owner runtime role.
+
+Both database versions passed in [Cloud Authentication PostgreSQL Integration run #2](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396507). The general cloud lint/unit/build workflow also passed in [run #29](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396488).
+
+This is a disposable CI proof, not a production database or deployment. Broader tenant/shop business-route integration tests remain pending.
