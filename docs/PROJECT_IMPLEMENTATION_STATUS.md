@@ -425,3 +425,22 @@ CI evidence:
 - Dependency installation, TypeScript lint, all cloud unit tests and production build passed.
 
 Not yet implemented: login/logout HTTP routes, secure cookie issuance/clearing, CSRF/origin validation, distributed rate limiting, account recovery endpoints, and actual cloud bootstrap registration. Auth service is an isolated server module; no existing local login route or password behavior was changed. Legacy plaintext local passwords are not migrated or accepted by this cloud-only service.
+
+
+## Phase 2 progress update — secure authentication HTTP routes
+
+Added isolated router `src/server/cloud/authRoutes.ts`:
+- `GET /csrf`: HTTPS + exact Origin allowlist; creates a 256-bit CSRF token; sets a Secure/HttpOnly/SameSite=Lax host cookie and returns the token with no-store.
+- `POST /login`: HTTPS, exact Origin, Fetch Metadata and CSRF double-submit validation; validates request body; uses IP and hashed-account rate-limit keys; calls Argon2id authentication within a DB transaction; returns generic invalid-credential errors; sets Secure/HttpOnly/SameSite=Lax session cookie and rotates CSRF token.
+- `POST /logout`: validates Origin/CSRF, resolves and revokes the current session in a transaction, then clears both cookies.
+- Added `SharedRateLimitGate` injection contract. No process-local fallback exists; missing/unavailable shared rate-limit service fails closed. A real shared-store adapter is still unselected/unconfigured.
+
+Added `src/server/cloud/authRoutes.test.ts` with real loopback Express HTTP tests for origin/HTTPS, CSRF, cookie attributes, login, rate limiting, generic errors and logout revocation.
+
+Final CI:
+- Run #25: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47136735344) — **success**.
+- TypeScript lint: success.
+- Cloud unit tests: success (39 tests).
+- Production application build: success.
+
+Important boundary: router is not mounted in `server.ts` or any public cloud bootstrap. Tests use a fake PostgreSQL pool and injected authentication/limiter services; real PostgreSQL 15/16 API integration tests remain required. Express proxy trust must be configured only for known TLS proxy hops before mounting. Local login, local JSON persistence and Electron behavior are unchanged. No database/provider provisioning or deployment occurred.
