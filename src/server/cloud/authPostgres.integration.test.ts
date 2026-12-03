@@ -430,6 +430,40 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(partyReplayResponse.status, 201);
     assert.deepEqual(await partyReplayResponse.json(), createdPartyBody);
 
+    const partyConflictResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "content-type": "application/json",
+          "Idempotency-Key": "party-create-owner-001"
+        },
+        body: JSON.stringify({ name: "Different Customer", partyType: "customer" })
+      }
+    );
+    assert.equal(partyConflictResponse.status, 409);
+
+    const createdPartyAudit = await adminPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM public.audit_logs " +
+      "WHERE tenant_id = $1 AND shop_id = $2 AND action = 'party.created'",
+      [tenantId, shopId]
+    );
+    assert.equal(Number(createdPartyAudit.rows[0]?.count ?? 0), 1);
+
+    const partyListAfterCreate = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties?q=New%20Cloud",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(partyListAfterCreate.status, 200);
+    const partyListAfterBody = await partyListAfterCreate.json() as {
+      items: Array<{ id: string; name: string }>;
+      total: number;
+    };
+    assert.equal(partyListAfterBody.total, 1);
+    assert.equal(partyListAfterBody.items[0]?.id, createdParty.party.id);
+
     const profilePatchResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
       {
