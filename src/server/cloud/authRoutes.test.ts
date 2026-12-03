@@ -188,9 +188,9 @@ test("successful login sets secure HttpOnly session cookie and rotates CSRF toke
     assert.match(cookies, /Secure/);
     assert.match(cookies, /SameSite=Lax/);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.equal(app.gate.keys.length, 2);
+    assert.equal(app.gateKeys.length, 2);
     assert.ok(app.gateKeys.some(key => key.startsWith("cloud-login:ip:")));
-    assert.ok(app.gate.keys.some(key => key.startsWith("cloud-login:account:")));
+    assert.ok(app.gateKeys.some(key => key.startsWith("cloud-login:account:")));
   } finally {
     await app.close();
   }
