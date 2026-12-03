@@ -72,6 +72,9 @@ jobs:
       - name: Apply configurable liquor tax/TCS metadata
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/009_liquor_tax_component_support.sql
 
+      - name: Apply unique liquor product identity
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/010_liquor_product_identity.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
