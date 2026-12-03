@@ -27,8 +27,20 @@ ALTER TABLE public.liquor_daily_closings
         AND reversal_reason IS NOT NULL AND length(btrim(reversal_reason)) >= 5)
   );
 
-ALTER TABLE public.liquor_daily_closings
-  DROP CONSTRAINT IF EXISTS liquor_daily_closings_tenant_id_shop_id_business_date_shift_name_key;
+DO $
+DECLARE unique_constraint_name text;
+BEGIN
+  SELECT conname INTO unique_constraint_name
+  FROM pg_constraint
+  WHERE conrelid = 'public.liquor_daily_closings'::regclass
+    AND contype = 'u'
+    AND pg_get_constraintdef(oid) = 'UNIQUE (tenant_id, shop_id, business_date, shift_name)'
+  LIMIT 1;
+
+  IF unique_constraint_name IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE public.liquor_daily_closings DROP CONSTRAINT %I', unique_constraint_name);
+  END IF;
+END $;
 
 CREATE UNIQUE INDEX IF NOT EXISTS liquor_daily_closings_active_date_shift_uq
   ON public.liquor_daily_closings(tenant_id, shop_id, business_date, shift_name)
