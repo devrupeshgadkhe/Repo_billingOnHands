@@ -75,3 +75,18 @@ Liquor operations are jurisdiction- and licence-specific. Do not invent excise d
 10. Reconcile monthly and party-wise reports to source transactions.
 11. Verify cross-tenant isolation.
 12. Verify all non-liquor modes remain unaffected.
+
+
+## Implementation tracking (cloud migration)
+
+As of 2026-12-03, this file is a requirements baseline only. The dedicated Wine/Liquor workflow is **not yet implemented**. Existing generic catalog, batch and stock APIs are shared inventory primitives; they do not satisfy the liquor-specific acceptance scenarios above.
+
+Required delivery order:
+1. Liquor-only product/packaging master: brand + volume variant, bottle base unit, configurable bottles per case and optional pack conversion; preserve conversion snapshots on every transaction.
+2. Purchase inward: supplier/source, mixed case/loose bottle quantities, charge components and transparent cost allocation; separately classify recoverable vs non-creditable tax/TCS.
+3. Party rate cards and wholesale posting with bottle/case pricing, permissioned overrides and party ledger.
+4. Aggregated counter/shift sales with bottle-level stock movements and optional formal receipt/invoice where permitted.
+5. Immutable daily close, audited reversal/adjustment workflow, stock/cash reconciliation and liquor-specific reports.
+6. Mode isolation and acceptance tests for all 12 scenarios in this requirements document, plus regression tests for every non-liquor mode.
+
+All liquor-specific routes must require the selected shop's `wine_shop` business mode in addition to their capability. Do not assume that adding liquor columns to the shared item table is safe for other business modes. Use a dedicated extension/table design with tenant/shop foreign keys and transaction-level authorization.
