@@ -413,6 +413,197 @@ export function createLiquorRouter(pool: CloudPgPool) {
     } catch (error) { next(error); }
   });
 
+
+  router.get("/tenants/:tenantId/shops/:shopId/liquor/rate-cards", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      if (!UUID.test(tenantId) || !UUID.test(shopId)) { res.status(400).json({ error: "Valid tenant and shop IDs are required." }); return; }
+      const partyId = typeof req.query.partyId === "string" ? req.query.partyId : "";
+      if (partyId && !UUID.test(partyId)) { res.status(400).json({ error: "Party ID is invalid." }); return; }
+      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "catalog.read", async client => {
+        await assertWineShop(client, tenantId, shopId);
+        const cards = await client.query<Record<string, unknown>>(
+          "SELECT id,party_id,name,effective_from,effective_to,is_active,created_at FROM public.liquor_rate_cards " +
+          "WHERE tenant_id=$1 AND shop_id=$2 AND ($3='' OR party_id=$3::uuid) ORDER BY effective_from DESC,created_at DESC LIMIT 200",
+          [tenantId,shopId,partyId]
+        );
+        return cards.rows;
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ items: result });
+    } catch (error) { next(error); }
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/liquor/rate-cards", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      const key = req.get("idempotency-key");
+      if (!UUID.test(tenantId) || !UUID.test(shopId)) { res.status(400).json({ error: "Valid tenant and shop IDs are required." }); return; }
+      if (!key || !IDEMPOTENCY.test(key)) { res.status(400).json({ error: "A valid Idempotency-Key header is required." }); return; }
+      const body = req.body as Record<string, unknown> | null;
+      if (!body || typeof body !== "object" || Array.isArray(body)) { res.status(400).json({ error: "A rate card object is required." }); return; }
+      const allowed = new Set(["name","partyId","effectiveFrom","effectiveTo","lines"]);
+      if (Object.keys(body).some(k=>!allowed.has(k))) { res.status(400).json({ error: "Rate card contains unsupported properties." }); return; }
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const effectiveFrom = typeof body.effectiveFrom === "string" ? body.effectiveFrom : "";
+      const effectiveTo = body.effectiveTo == null || body.effectiveTo === "" ? null : typeof body.effectiveTo === "string" ? body.effectiveTo : "invalid";
+      const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+      if (!name || name.length>120 || !datePattern.test(effectiveFrom) || Number.isNaN(Date.parse(effectiveFrom+"T00:00:00Z")) ||
+          (effectiveTo !== null && (!datePattern.test(effectiveTo) || Number.isNaN(Date.parse(effectiveTo+"T00:00:00Z")) || effectiveTo<effectiveFrom))) {
+        res.status(400).json({ error: "Rate card name and effective dates are invalid." }); return;
+      }
+      const partyId = body.partyId == null || body.partyId === "" ? null : String(body.partyId);
+      if (partyId && !UUID.test(partyId)) { res.status(400).json({ error: "Party ID is invalid." }); return; }
+      if (!Array.isArray(body.lines) || body.lines.length<1 || body.lines.length>200) { res.status(400).json({ error: "At least one and at most 200 rate lines are required." }); return; }
+      let lines: Array<{itemId:string;rateBasis:"bottle"|"case";unitRate:string}>;
+      try {
+        lines = body.lines.map((value,index)=>{
+          if (!value || typeof value!=="object" || Array.isArray(value)) throw new TypeError("Rate line "+(index+1)+" is invalid.");
+          const row=value as Record<string,unknown>, itemId=String(row.itemId??"");
+          if (!UUID.test(itemId)) throw new TypeError("Rate line "+(index+1)+" needs a valid liquor product.");
+          if (row.rateBasis!=="bottle" && row.rateBasis!=="case") throw new TypeError("Rate basis must be bottle or case.");
+          const raw=typeof row.unitRate==="number"?String(row.unitRate):typeof row.unitRate==="string"?row.unitRate.trim():"";
+          if (!/^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/.test(raw)) throw new TypeError("Rate line "+(index+1)+" has an invalid rate.");
+          return {itemId,rateBasis:row.rateBasis,unitRate:raw};
+        });
+      } catch(error) { res.status(400).json({error:error instanceof Error?error.message:"Rate lines are invalid."});return; }
+      const canonical={name,partyId,effectiveFrom,effectiveTo,lines};
+      const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+      const userId=String(res.locals.cloudUserId);
+      const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"liquor.rate_card.manage",async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
+        const prior=await client.query<{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}>(
+          "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);
+        if(prior.rows[0]){
+          const row=prior.rows[0];
+          if(row.request_hash===hash&&row.response_status&&row.response_body)return{status:row.response_status,body:row.response_body};
+          return{status:409,body:{error:"Idempotency key is already used or processing."}};
+        }
+        await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
+        if(partyId){
+          const party=await client.query<{party_type:string}>("SELECT party_type FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",[tenantId,shopId,partyId]);
+          if(!party.rows[0]||!["customer","both"].includes(party.rows[0].party_type))return{status:400,body:{error:"Rate card party must be an active customer or wholesale party."}};
+        }
+        const profiles=await client.query<{item_id:string;bottles_per_case:number}>(
+          "SELECT item_id,bottles_per_case FROM public.liquor_item_profiles WHERE tenant_id=$1 AND shop_id=$2 AND item_id=ANY($3::uuid[])",[tenantId,shopId,lines.map(x=>x.itemId)]);
+        const map=new Map(profiles.rows.map(x=>[x.item_id,x.bottles_per_case]));
+        if(map.size!==new Set(lines.map(x=>x.itemId)).size)return{status:400,body:{error:"Every rate line must reference a Wine Shop product."}};
+        const card=await client.query<{id:string}>(
+          "INSERT INTO public.liquor_rate_cards(tenant_id,shop_id,party_id,name,effective_from,effective_to,is_active) VALUES($1,$2,$3,$4,$5,$6,true) RETURNING id",
+          [tenantId,shopId,partyId,name,effectiveFrom,effectiveTo]);
+        const cardId=card.rows[0]?.id;if(!cardId)throw new Error("Rate card could not be created.");
+        const saved=[];
+        for(const line of lines){
+          const snapshot=line.rateBasis==="case"?map.get(line.itemId)!:null;
+          const row=await client.query<{id:string}>(
+            "INSERT INTO public.liquor_rate_card_lines(tenant_id,shop_id,rate_card_id,item_id,rate_basis,unit_rate,bottles_per_case_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id",
+            [tenantId,shopId,cardId,line.itemId,line.rateBasis,line.unitRate,snapshot]);
+          saved.push({...line,id:row.rows[0]?.id,bottlesPerCaseSnapshot:snapshot});
+        }
+        const responseBody={rateCard:{id:cardId,name,partyId,effectiveFrom,effectiveTo,lines:saved}};
+        await client.query(
+          "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.rate_card.created','liquor_rate_card',$4,$5::jsonb,$6)",
+          [tenantId,shopId,userId,cardId,JSON.stringify(responseBody),randomUUID()]);
+        await client.query("UPDATE public.idempotency_keys SET response_status=201,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(responseBody)]);
+        return{status:201,body:responseBody};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Rate card or product rate already exists."});return;}next(error);}
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/liquor/counter-sales", async (req,res,next)=>{
+    try{
+      const {tenantId,shopId}=req.params,key=req.get("idempotency-key");
+      if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+      if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const body=req.body as Record<string,unknown>|null;
+      if(!body||typeof body!=="object"||Array.isArray(body)){res.status(400).json({error:"A counter sale object is required."});return;}
+      const allowed=new Set(["saleNumber","businessDate","shiftName","godownId","lines"]);
+      if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Counter sale contains unsupported properties."});return;}
+      const saleNumber=typeof body.saleNumber==="string"?body.saleNumber.trim():"";
+      const businessDate=typeof body.businessDate==="string"?body.businessDate:"";
+      const datePattern=/^\d{4}-\d{2}-\d{2}$/;
+      if(!saleNumber||saleNumber.length>80||!datePattern.test(businessDate)||Number.isNaN(Date.parse(businessDate+"T00:00:00Z"))){res.status(400).json({error:"Sale number and business date are required."});return;}
+      if(!UUID.test(String(body.godownId??""))){res.status(400).json({error:"A valid stock location is required."});return;}
+      const shiftName=typeof body.shiftName==="string"?body.shiftName.trim():"DAY";
+      if(!shiftName||shiftName.length>60){res.status(400).json({error:"Shift name is invalid."});return;}
+      if(!Array.isArray(body.lines)||body.lines.length<1||body.lines.length>200){res.status(400).json({error:"At least one and at most 200 counter sale lines are required."});return;}
+      let lines:Array<{itemId:string;bottleQuantity:string;unitRate:string;paymentMode:"cash"|"upi"|"card"|"other"}>;
+      try{
+        lines=body.lines.map((value,index)=>{
+          if(!value||typeof value!=="object"||Array.isArray(value))throw new TypeError("Counter sale line "+(index+1)+" is invalid.");
+          const row=value as Record<string,unknown>,itemId=String(row.itemId??"");
+          if(!UUID.test(itemId))throw new TypeError("Counter sale line "+(index+1)+" needs a valid product.");
+          const qty=typeof row.bottleQuantity==="number"?String(row.bottleQuantity):typeof row.bottleQuantity==="string"?row.bottleQuantity.trim():"";
+          const rate=typeof row.unitRate==="number"?String(row.unitRate):typeof row.unitRate==="string"?row.unitRate.trim():"";
+          if(!/^(?:0|[1-9]\d{0,12})(?:\.\d{1,3})?$/.test(qty)||Number(qty)<=0)throw new TypeError("Bottle quantity must be greater than zero.");
+          if(!/^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/.test(rate))throw new TypeError("Counter sale rate is invalid.");
+          if(!["cash","upi","card","other"].includes(String(row.paymentMode)))throw new TypeError("Payment mode must be cash, UPI, card or other.");
+          return{itemId,bottleQuantity:qty,unitRate:rate,paymentMode:row.paymentMode as "cash"|"upi"|"card"|"other"};
+        });
+      }catch(error){res.status(400).json({error:error instanceof Error?error.message:"Counter sale lines are invalid."});return;}
+      const canonical={saleNumber,businessDate,shiftName,godownId:body.godownId,lines};
+      const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
+      const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"liquor.counter_sale.create",async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
+        const prior=await client.query<{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}>(
+          "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);
+        if(prior.rows[0]){
+          const row=prior.rows[0];if(row.request_hash===hash&&row.response_status&&row.response_body)return{status:row.response_status,body:row.response_body};
+          return{status:409,body:{error:"Idempotency key is already used or processing."}};
+        }
+        await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
+        const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,body.godownId]);
+        if(!godown.rows[0])return{status:400,body:{error:"Stock location was not found for this shop."}};
+        const profiles=await client.query<{item_id:string}>(
+          "SELECT item_id FROM public.liquor_item_profiles WHERE tenant_id=$1 AND shop_id=$2 AND item_id=ANY($3::uuid[])",[tenantId,shopId,lines.map(x=>x.itemId)]);
+        if(profiles.rows.length!==new Set(lines.map(x=>x.itemId)).size)return{status:400,body:{error:"Every counter sale line must reference a Wine Shop product."}};
+        const required=new Map<string,number>();for(const line of lines)required.set(line.itemId,(required.get(line.itemId)??0)+Number(line.bottleQuantity));
+        const balances=new Map<string,number>();
+        for(const [itemId,qty] of required){
+          const stock=await client.query<{quantity:string}>(
+            "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",
+            [tenantId,shopId,itemId,body.godownId]);
+          const available=Number(stock.rows[0]?.quantity??0);balances.set(itemId,available);
+          if(available<qty)return{status:409,body:{error:"Insufficient bottle stock for one or more counter sale items.",itemId,available:available.toFixed(3),required:qty.toFixed(3)}};
+        }
+        const cash=lines.filter(x=>x.paymentMode==="cash").reduce((s,x)=>s+Number(x.bottleQuantity)*Number(x.unitRate),0);
+        const upi=lines.filter(x=>x.paymentMode==="upi").reduce((s,x)=>s+Number(x.bottleQuantity)*Number(x.unitRate),0);
+        const card=lines.filter(x=>x.paymentMode==="card").reduce((s,x)=>s+Number(x.bottleQuantity)*Number(x.unitRate),0);
+        const other=lines.filter(x=>x.paymentMode==="other").reduce((s,x)=>s+Number(x.bottleQuantity)*Number(x.unitRate),0);
+        const total=Number((cash+upi+card+other).toFixed(2));
+        const sale=await client.query<{id:string}>(
+          "INSERT INTO public.liquor_counter_sales(tenant_id,shop_id,sale_number,business_date,shift_name,status,cash_total,upi_total,card_total,other_total,grand_total,created_by) VALUES($1,$2,$3,$4,$5,'posted',$6,$7,$8,$9,$10,$11) RETURNING id",
+          [tenantId,shopId,saleNumber,businessDate,shiftName,cash.toFixed(2),upi.toFixed(2),card.toFixed(2),other.toFixed(2),total.toFixed(2),userId]);
+        const saleId=sale.rows[0]?.id;if(!saleId)throw new Error("Counter sale could not be posted.");
+        const saved=[];
+        for(const line of lines){
+          const lineTotal=Number((Number(line.bottleQuantity)*Number(line.unitRate)).toFixed(2));
+          const inserted=await client.query<{id:string}>(
+            "INSERT INTO public.liquor_counter_sale_lines(tenant_id,shop_id,counter_sale_id,item_id,bottle_quantity,unit_rate,line_total,payment_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
+            [tenantId,shopId,saleId,line.itemId,line.bottleQuantity,line.unitRate,lineTotal.toFixed(2),line.paymentMode]);
+          const lineId=inserted.rows[0]?.id;if(!lineId)throw new Error("Counter sale line could not be created.");
+          await client.query(
+            "UPDATE public.stock_balances SET quantity=quantity-$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+            [tenantId,shopId,line.itemId,body.godownId,line.bottleQuantity]);
+          await client.query(
+            "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,'BTL','liquor_counter_sale',$6,$7,$8,'Liquor counter sale')",
+            [tenantId,shopId,line.itemId,body.godownId,(-Number(line.bottleQuantity)).toFixed(3),saleId,lineId,userId]);
+          saved.push({id:lineId,itemId:line.itemId,bottleQuantity:line.bottleQuantity,unitRate:line.unitRate,lineTotal:lineTotal.toFixed(2),paymentMode:line.paymentMode});
+        }
+        const responseBody={sale:{id:saleId,saleNumber,businessDate,shiftName,cashTotal:cash.toFixed(2),upiTotal:upi.toFixed(2),cardTotal:card.toFixed(2),otherTotal:other.toFixed(2),grandTotal:total.toFixed(2),lines:saved}};
+        await client.query(
+          "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.counter_sale.posted','liquor_counter_sale',$4,$5::jsonb,$6)",
+          [tenantId,shopId,userId,saleId,JSON.stringify(responseBody),randomUUID()]);
+        await client.query("UPDATE public.idempotency_keys SET response_status=201,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(responseBody)]);
+        return{status:201,body:responseBody};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Counter sale number or idempotency key already exists."});return;}next(error);}
+  });
+
   router.use((error: unknown, _req: import("express").Request, res: import("express").Response, next: import("express").NextFunction) => {
     const status = (error as { status?: number })?.status;
     if (status === 404) {
