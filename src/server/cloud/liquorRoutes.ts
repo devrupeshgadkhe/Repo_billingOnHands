@@ -319,9 +319,9 @@ export function createLiquorRouter(pool: CloudPgPool) {
             [tenantId,shopId,line.itemId,body.godownId,line.received]
           );
           await client.query(
-            "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,actor_user_id,reason) " +
-            "VALUES($1,$2,$3,$4,NULL,'purchase',$5,'BTL','liquor_purchase_receipt',$6,$7,$8,$9,'Liquor purchase inward')",
-            [tenantId,shopId,line.itemId,body.godownId,line.received,receiptId,lineId,landed.toFixed(4),userId]
+            "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,occurred_at,actor_user_id,reason) " +
+            "VALUES($1,$2,$3,$4,NULL,'purchase',$5,'BTL','liquor_purchase_receipt',$6,$7,$8,($10::date::timestamp AT TIME ZONE (SELECT timezone FROM public.shops WHERE tenant_id=$1 AND id=$2)),$9,'Liquor purchase inward')",
+            [tenantId,shopId,line.itemId,body.godownId,line.received,receiptId,lineId,landed.toFixed(4),userId,receiptDate]
           );
           lineResults.push({ id:lineId,itemId:line.itemId,receivedBottles:line.received,landedCostPerBottle:landed });
         }
@@ -602,8 +602,8 @@ export function createLiquorRouter(pool: CloudPgPool) {
             "SELECT COALESCE((SELECT landed_cost_per_bottle FROM public.liquor_purchase_lines pl JOIN public.liquor_purchase_receipts pr ON pr.tenant_id=pl.tenant_id AND pr.shop_id=pl.shop_id AND pr.id=pl.receipt_id WHERE pl.tenant_id=$1 AND pl.shop_id=$2 AND pl.item_id=$3 AND pr.status='posted' ORDER BY pr.receipt_date DESC,pr.created_at DESC LIMIT 1),0)::numeric(18,4)::text AS unit_cost",
             [tenantId,shopId,line.itemId]);
           await client.query(
-            "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,'BTL','liquor_counter_sale',$6,$7,$8,$9,'Liquor counter sale')",
-            [tenantId,shopId,line.itemId,body.godownId,(-Number(line.bottleQuantity)).toFixed(3),saleId,lineId,cost.rows[0]?.unit_cost??"0",userId]);
+            "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,occurred_at,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,'BTL','liquor_counter_sale',$6,$7,$8,($10::date::timestamp AT TIME ZONE (SELECT timezone FROM public.shops WHERE tenant_id=$1 AND id=$2)),$9,'Liquor counter sale')",
+            [tenantId,shopId,line.itemId,body.godownId,(-Number(line.bottleQuantity)).toFixed(3),saleId,lineId,cost.rows[0]?.unit_cost??"0",userId,businessDate]);
           saved.push({id:lineId,itemId:line.itemId,bottleQuantity:line.bottleQuantity,unitRate:line.unitRate,lineTotal:lineTotal.toFixed(2),paymentMode:line.paymentMode});
         }
         const responseBody={sale:{id:saleId,saleNumber,businessDate,shiftName,cashTotal:cash.toFixed(2),upiTotal:upi.toFixed(2),cardTotal:card.toFixed(2),otherTotal:other.toFixed(2),grandTotal:total.toFixed(2),lines:saved}};
@@ -740,8 +740,8 @@ export function createLiquorRouter(pool: CloudPgPool) {
             "SELECT COALESCE((SELECT landed_cost_per_bottle FROM public.liquor_purchase_lines pl JOIN public.liquor_purchase_receipts pr ON pr.tenant_id=pl.tenant_id AND pr.shop_id=pl.shop_id AND pr.id=pl.receipt_id WHERE pl.tenant_id=$1 AND pl.shop_id=$2 AND pl.item_id=$3 AND pr.status='posted' ORDER BY pr.receipt_date DESC,pr.created_at DESC LIMIT 1),0)::numeric(18,4)::text AS unit_cost",
             [tenantId,shopId,line.itemId]);
           await client.query(
-            "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,'BTL','liquor_wholesale_sale',$6,$7,$8,$9,'Liquor wholesale invoice')",
-            [tenantId,shopId,line.itemId,body.godownId,(-line.bottles).toFixed(3),invoiceId,lineId,cost.rows[0]?.unit_cost??"0",userId]);
+            "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,occurred_at,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,'BTL','liquor_wholesale_sale',$6,$7,$8,($10::date::timestamp AT TIME ZONE (SELECT timezone FROM public.shops WHERE tenant_id=$1 AND id=$2)),$9,'Liquor wholesale invoice')",
+            [tenantId,shopId,line.itemId,body.godownId,(-line.bottles).toFixed(3),invoiceId,lineId,cost.rows[0]?.unit_cost??"0",userId,invoiceDate]);
           saved.push({id:lineId,itemId:line.itemId,bottleQuantity:line.bottles,rateBasis:line.rateBasis,unitRate:line.rate,lineTotal:line.amount.toFixed(2),override:line.override});
         }
         await client.query(
