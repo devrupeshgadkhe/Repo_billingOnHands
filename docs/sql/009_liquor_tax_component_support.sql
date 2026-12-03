@@ -17,6 +17,9 @@ ALTER TABLE public.liquor_purchase_charges
   ADD COLUMN IF NOT EXISTS rate_percent numeric(7,4);
 
 ALTER TABLE public.liquor_purchase_charges
+  DROP CONSTRAINT IF EXISTS liquor_purchase_charges_tax_metadata_check;
+
+ALTER TABLE public.liquor_purchase_charges
   ADD CONSTRAINT liquor_purchase_charges_tax_metadata_check
   CHECK (
     (taxable_base IS NULL OR taxable_base >= 0)
