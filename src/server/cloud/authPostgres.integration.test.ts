@@ -401,6 +401,156 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       [tenantId, shopId, userId]
     );
 
+    const itemPayload = {
+      name: "Integration Rice", sku: "RICE-INT", hsn: "1006", category: "Grocery",
+      brand: "Test Brand", baseUnit: "kg", purchasePrice: "30.00", salePrice: "40.00",
+      gstRate: "5.000", minStockAlert: "2.000", barcode: "8900000000012",
+      barcodeType: "manufacturer"
+    };
+    const itemCreateResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "item-create-owner-001"
+        },
+        body: JSON.stringify(itemPayload)
+      }
+    );
+    assert.equal(itemCreateResponse.status, 201);
+    const itemCreatedBody = await itemCreateResponse.json() as {
+      item: { id: string; name: string; sku: string; baseUnit: string; salePrice: string };
+      barcode: { id: string; barcode: string; barcode_type: string; label: string | null; is_primary: boolean } | null;
+    };
+    assert.equal(itemCreatedBody.item.name, "Integration Rice");
+    assert.equal(itemCreatedBody.item.salePrice, "40.00");
+    assert.equal(itemCreatedBody.barcode?.barcode, "8900000000012");
+
+    const itemReplayResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "item-create-owner-001"
+        },
+        body: JSON.stringify(itemPayload)
+      }
+    );
+    assert.equal(itemReplayResponse.status, 201);
+    assert.deepEqual(await itemReplayResponse.json(), itemCreatedBody);
+
+    const itemSearchResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items?q=Rice",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(itemSearchResponse.status, 200);
+    const itemSearch = await itemSearchResponse.json() as { items: Array<{ id: string }>; total: number };
+    assert.equal(itemSearch.total, 1);
+    assert.equal(itemSearch.items[0]?.id, itemCreatedBody.item.id);
+
+    const barcodeLookup = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/barcode/8900000000012",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(barcodeLookup.status, 200);
+    const barcodeBody = await barcodeLookup.json() as { item: { id: string } };
+    assert.equal(barcodeBody.item.id, itemCreatedBody.item.id);
+
+    const godownCreate = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/godowns",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "godown-create-owner-001"
+        },
+        body: JSON.stringify({ name: "Main Store" })
+      }
+    );
+    assert.equal(godownCreate.status, 201);
+    const godownBody = await godownCreate.json() as { godown: { id: string; is_default: boolean } };
+    assert.equal(godownBody.godown.is_default, true);
+
+    const openingStock = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/adjustments",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "stock-opening-owner-001"
+        },
+        body: JSON.stringify({
+          itemId: itemCreatedBody.item.id, godownId: godownBody.godown.id,
+          movementType: "opening", quantity: "10.500", unitCost: "30.0000",
+          reason: "Initial verified stock"
+        })
+      }
+    );
+    assert.equal(openingStock.status, 201);
+    const openingBody = await openingStock.json() as { balance: string; movementId: string };
+    assert.equal(openingBody.balance, "10.500");
+    assert.ok(openingBody.movementId);
+
+    const openingReplay = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/adjustments",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "stock-opening-owner-001"
+        },
+        body: JSON.stringify({
+          reason: "Initial verified stock", unitCost: "30.0000", quantity: "10.500",
+          movementType: "opening", godownId: godownBody.godown.id, itemId: itemCreatedBody.item.id
+        })
+      }
+    );
+    assert.equal(openingReplay.status, 201);
+    assert.deepEqual(await openingReplay.json(), openingBody);
+
+    const insufficientStock = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/adjustments",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "stock-out-owner-001"
+        },
+        body: JSON.stringify({
+          itemId: itemCreatedBody.item.id, godownId: godownBody.godown.id,
+          movementType: "adjustment_out", quantity: "11.000", reason: "Should be rejected"
+        })
+      }
+    );
+    assert.equal(insufficientStock.status, 409);
+
+    const stockBalances = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock?q=Rice",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(stockBalances.status, 200);
+    const stockBalanceBody = await stockBalances.json() as { items: Array<{ quantity: string; item_id: string }> };
+    assert.equal(stockBalanceBody.items.length, 1);
+    assert.equal(stockBalanceBody.items[0]?.quantity, "10.500");
+
+    const movementHistory = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/movements?itemId=" + itemCreatedBody.item.id,
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(movementHistory.status, 200);
+    const movementBody = await movementHistory.json() as { items: Array<{ movement_type: string; quantity_delta: string }> };
+    assert.equal(movementBody.items.length, 1);
+    assert.equal(movementBody.items[0]?.movement_type, "opening");
+    assert.equal(movementBody.items[0]?.quantity_delta, "10.500");
+
     const partyCreateResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties",
       {
