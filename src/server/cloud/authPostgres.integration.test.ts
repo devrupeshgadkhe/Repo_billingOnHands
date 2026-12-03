@@ -11,6 +11,7 @@ import { createTenantContextRouter } from "./tenantContextRoutes.ts";
 import { createShopProfileRouter } from "./shopProfileRoutes.ts";
 import { createPartyRouter } from "./partyRoutes.ts";
 import { createCatalogStockRouter } from "./catalogStockRoutes.ts";
+import { createLiquorRouter } from "./liquorRoutes.ts";
 import { assertCloudRuntimeDatabaseRole } from "./cloudServer.ts";
 import { withAuthorizedShopTransaction, CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
@@ -188,6 +189,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     app.use("/api/v2", createShopProfileRouter(cloudPool));
     app.use("/api/v2", createPartyRouter(cloudPool));
     app.use("/api/v2", createCatalogStockRouter(cloudPool));
+    app.use("/api/v2", createLiquorRouter(cloudPool));
     app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
       if (res.headersSent) {
         next(error);
