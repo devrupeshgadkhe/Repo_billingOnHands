@@ -156,7 +156,7 @@ Every SECURITY DEFINER function must:
 - Provider and free-tier deployment target remain unselected.
 - Provider-specific custom-role, BYPASSRLS, FORCE RLS, SSL and connection-pool semantics need verification.
 - Narrow auth SECURITY DEFINER functions are not yet drafted.
-- Argon2 password verification is not installed yet; no login endpoint is implemented.
+- The Argon2id password service and server-side login/session creation core now exist. No HTTP login endpoint, cookie handling, CSRF protection or distributed rate limiter is implemented.
 - No API auth/context middleware or cloud route adapter exists.
 - No API integration test harness exists.
 - Existing local routes are still insecure if exposed as a public multi-tenant API; do not expose the current server publicly as cloud mode.
@@ -212,3 +212,22 @@ CI:
 No provider-specific provisioning has occurred. The pool/runtime factory is not wired into `server.ts`; no public cloud route can be reached yet. Provider-specific TLS/CA and connection-pooling behavior still require verification. Local JSON/Electron remains default and untouched.
 
 Next safe slice: add API-side Argon2id password verification and session service, with rate-limit and CSRF/origin contracts. Before exposing endpoints, complete integration tests against disposable PostgreSQL 15/16 using the non-owner runtime role, then add a cloud-only bootstrap branch without changing local route behavior.
+
+
+## 13. Argon2id password service and login core — implemented, not exposed
+
+Added the `argon2` dependency and `passwordService.ts`:
+- Argon2id only; 19 MiB memory cost, 2 iterations, parallelism 1, 32-byte output.
+- New password validation enforces 12–1024 UTF-8 bytes.
+- Verification fails closed for legacy plaintext or non-Argon2id hashes. No plaintext compatibility fallback.
+
+Added `authService.ts`:
+- Normalizes email, retrieves only the narrow auth-user record, requires active account status, verifies password, generates a 32-byte opaque token and creates a session storing only its SHA-256 digest.
+- Returns the raw token only to the trusted server-side caller; it is not returned to a client by this module.
+- Session lifetimes use the previously proposed 12-hour idle / 7-day absolute values; these remain configuration proposals, not final product decisions.
+
+Tests include real Argon2id hash/verify, wrong-password rejection, legacy hash rejection, email normalization and session expiry/digest behavior.
+
+CI run #18 passed dependency install, TypeScript lint, cloud unit tests and production build: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47132107219).
+
+No HTTP login/logout routes, cookie issuance, CSRF/origin checks, distributed rate limiting, reset endpoints or server bootstrap registration have been added. Existing local JSON login and password behavior are unchanged. Do not expose this core until the remaining HTTP security controls and PostgreSQL integration tests are implemented.
