@@ -79,14 +79,37 @@ Liquor operations are jurisdiction- and licence-specific. Do not invent excise d
 
 ## Implementation tracking (cloud migration)
 
-As of 2026-12-03, this file is a requirements baseline only. The dedicated Wine/Liquor workflow is **not yet implemented**. Existing generic catalog, batch and stock APIs are shared inventory primitives; they do not satisfy the liquor-specific acceptance scenarios above.
+Updated 2026-12-03. The Wine/Liquor workflow is **partially implemented on `cloud-migration-phase1`**. Do not treat this as production-ready or as a completed liquor module.
+
+### Implemented backend slice — product master
+
+- Dedicated cloud-only route module: `src/server/cloud/liquorRoutes.ts`.
+- Routes are mounted only in the standalone cloud API; local JSON/Electron routes are not modified.
+- Product list, create and update endpoints:
+  - `GET /api/v2/tenants/:tenantId/shops/:shopId/liquor/products`
+  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/products`
+  - `PATCH /api/v2/tenants/:tenantId/shops/:shopId/liquor/products/:itemId`
+- Product identity captures brand, name, volume in ml, bottle base unit, bottles per case, pack description/category, SKU and configured purchase/sale/MRP/wholesale prices.
+- Product create/update uses the existing shop capability gate, CSRF/session middleware, tenant/shop transaction scope, audit log and idempotency key.
+- Every route checks the selected shop is an active `wine_shop`; a non-liquor shop cannot use these endpoints.
+- Bottle volume and case conversion are blocked from editing after stock or purchase/rate-card history exists; create a new variant instead.
+- PostgreSQL integration tests cover non-wine shop denial, product creation/listing, and idempotent create/update.
+
+### Not implemented yet
+
+- Purchase inward and landed-cost allocation (including configurable TCS/tax treatment).
+- Party-specific rate cards and wholesale sale posting/party ledger.
+- Aggregate counter/shift sales with bottle-level stock movements.
+- Daily close, immutable close/reversal workflow, physical stock variance.
+- Liquor-specific reporting and frontend screens/workflows.
+- Full acceptance and non-liquor regression suite.
 
 Required delivery order:
-1. Liquor-only product/packaging master: brand + volume variant, bottle base unit, configurable bottles per case and optional pack conversion; preserve conversion snapshots on every transaction.
+1. Complete and verify the product master slice, including PostgreSQL 15/16 integration.
 2. Purchase inward: supplier/source, mixed case/loose bottle quantities, charge components and transparent cost allocation; separately classify recoverable vs non-creditable tax/TCS.
 3. Party rate cards and wholesale posting with bottle/case pricing, permissioned overrides and party ledger.
 4. Aggregated counter/shift sales with bottle-level stock movements and optional formal receipt/invoice where permitted.
 5. Immutable daily close, audited reversal/adjustment workflow, stock/cash reconciliation and liquor-specific reports.
-6. Mode isolation and acceptance tests for all 12 scenarios in this requirements document, plus regression tests for every non-liquor mode.
+6. Frontend screens, mode isolation and acceptance tests for all 12 scenarios, plus regression tests for every non-liquor mode.
 
-All liquor-specific routes must require the selected shop's `wine_shop` business mode in addition to their capability. Do not assume that adding liquor columns to the shared item table is safe for other business modes. Use a dedicated extension/table design with tenant/shop foreign keys and transaction-level authorization.
+All liquor-specific routes must require the selected shop's `wine_shop` business mode in addition to their capability. Local Mode and all non-liquor modes must remain unaffected. No excise/TCS rate is hard-coded; legal settings and production rules still require current Maharashtra compliance review.
