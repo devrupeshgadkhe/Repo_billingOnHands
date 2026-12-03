@@ -473,6 +473,16 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     });
     assert.equal(liquorProductReplay.status, 201);
     assert.deepEqual(await liquorProductReplay.json(), liquorProductBody);
+    const duplicateLiquorProduct = await fetch(liquorProductUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-product-duplicate-001"
+      },
+      body: JSON.stringify({ ...liquorProductPayload, sku: "LIQ-INT-750-DUP" })
+    });
+    assert.equal(duplicateLiquorProduct.status, 409);
     const liquorProductList = await fetch(liquorProductUrl, {
       headers: { cookie: "__Host-boh_session=" + sessionToken }
     });
