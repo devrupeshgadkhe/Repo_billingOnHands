@@ -377,6 +377,12 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.equal(Number(profileAudit.rows[0]?.count ?? 0), 1);
 
+    await adminPool.query(
+      "UPDATE public.shop_memberships SET role = 'cashier' " +
+      "WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3",
+      [tenantId, shopId, userId]
+    );
+
     const authorizedShopContext = {
       userId,
       tenantId,
