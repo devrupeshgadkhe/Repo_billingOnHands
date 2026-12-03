@@ -229,6 +229,7 @@ Catalog and stock endpoints now implemented in the cloud-only API:
 - GET /api/v2/tenants/:tenantId/shops/:shopId/items/barcode/:barcode — catalog.read; exact barcode lookup.
 - POST /api/v2/tenants/:tenantId/shops/:shopId/items — catalog.manage; validated item creation, optional first barcode, audit and idempotency.
 - PATCH /api/v2/tenants/:tenantId/shops/:shopId/items/:itemId — catalog.manage; partial item update with field validation, immutable base-unit guard after inventory history, positive-stock guard for disabling stock tracking, before/after audit and idempotent replay.
+- PATCH /api/v2/tenants/:tenantId/shops/:shopId/items/:itemId/batches/:batchId — catalog.manage; batch metadata and sale/MRP snapshot updates with audited idempotency; batch number and purchase-cost changes are blocked after stock movement/balance history.
 - POST /api/v2/tenants/:tenantId/shops/:shopId/items/:itemId/barcodes — catalog.manage; additional barcode registration with audit and idempotency.
 - GET/POST /api/v2/tenants/:tenantId/shops/:shopId/godowns — stock.read / stock.adjust; list and create stock locations.
 - GET /api/v2/tenants/:tenantId/shops/:shopId/stock — stock.read; current item/godown/batch balances.
