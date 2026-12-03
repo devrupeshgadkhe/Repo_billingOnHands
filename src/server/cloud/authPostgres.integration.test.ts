@@ -9,6 +9,7 @@ import { createCloudAuthRouter } from "./authRoutes.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
 import { createTenantContextRouter } from "./tenantContextRoutes.ts";
 import { createShopProfileRouter } from "./shopProfileRoutes.ts";
+import { createPartyRouter } from "./partyRoutes.ts";
 import { assertCloudRuntimeDatabaseRole } from "./cloudServer.ts";
 import { withAuthorizedShopTransaction, CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
@@ -87,6 +88,11 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
     ).catch(() => undefined);
     await adminPool.query(
+      "DELETE FROM public.parties WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
+    await adminPool.query(
       "DELETE FROM public.business_profiles WHERE tenant_id IN " +
       "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
@@ -157,6 +163,11 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       [tenantId, shopId, "Cloud Legal Name", "Cloud Shop", "27AAAAA1111A1Z1",
        "Akot", "Maharashtra", "+919730632481", "shop@example.test", "For Cloud Shop"]
     );
+    await adminPool.query(
+      "INSERT INTO public.parties(tenant_id, shop_id, name, party_type, phone) " +
+        "VALUES ($1, $2, $3, 'customer', $4)",
+      [tenantId, shopId, "Seed Customer", "9876543210"]
+    );
 
     const app = express();
     app.set("trust proxy", 1);
@@ -168,6 +179,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     }));
     app.use("/api/context", createTenantContextRouter(cloudPool));
     app.use("/api/v2", createShopProfileRouter(cloudPool));
+    app.use("/api/v2", createPartyRouter(cloudPool));
     app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
       if (res.headersSent) {
         next(error);
@@ -303,6 +315,34 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(profileBody.profile.address, "Akot");
     assert.equal(JSON.stringify(profileBody).includes("bankDetails"), false);
 
+    const partiesResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties?q=Seed",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(partiesResponse.status, 200);
+    const partiesBody = await partiesResponse.json() as {
+      items: Array<{ name: string; partyType: string }>;
+      total: number;
+    };
+    assert.equal(partiesBody.total, 1);
+    assert.equal(partiesBody.items[0]?.name, "Seed Customer");
+    assert.equal(partiesBody.items[0]?.partyType, "customer");
+
+    const cashierPartyCreate = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "content-type": "application/json",
+          "Idempotency-Key": "party-create-cashier-001"
+        },
+        body: JSON.stringify({ name: "Cashier Blocked", partyType: "customer" })
+      }
+    );
+    assert.equal(cashierPartyCreate.status, 403);
+
     const missingCsrfPatch = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
       {
@@ -337,6 +377,57 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3",
       [tenantId, shopId, userId]
     );
+
+    const partyCreateResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "content-type": "application/json",
+          "Idempotency-Key": "party-create-owner-001"
+        },
+        body: JSON.stringify({
+          name: "New Cloud Customer",
+          partyType: "customer",
+          phone: "9123456789",
+          email: "customer@example.test",
+          creditLimit: "12500.50",
+          creditDays: 30
+        })
+      }
+    );
+    assert.equal(partyCreateResponse.status, 201);
+    const createdParty = await partyCreateResponse.json() as {
+      party: { id: string; name: string; creditLimit: string; creditDays: number };
+    };
+    assert.equal(createdParty.party.name, "New Cloud Customer");
+    assert.equal(createdParty.party.creditLimit, "12500.50");
+    assert.equal(createdParty.party.creditDays, 30);
+
+    const partyReplayResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "content-type": "application/json",
+          "Idempotency-Key": "party-create-owner-001"
+        },
+        body: JSON.stringify({
+          creditDays: 30,
+          creditLimit: "12500.50",
+          email: "customer@example.test",
+          phone: "9123456789",
+          partyType: "customer",
+          name: "New Cloud Customer"
+        })
+      }
+    );
+    assert.equal(partyReplayResponse.status, 201);
+    assert.deepEqual(await partyReplayResponse.json(), await createdPartyResponseClone());
 
     const profilePatchResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
@@ -478,6 +569,11 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     ).catch(() => undefined);
     await adminPool.query(
       "DELETE FROM public.idempotency_keys WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.parties WHERE tenant_id IN " +
       "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
     ).catch(() => undefined);
