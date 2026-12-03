@@ -6,6 +6,8 @@ import {
 import {
   withCloudTransaction,
   withTenantTransaction,
+  withAuthorizedTenantTransaction,
+  CloudAuthorizationError,
   type CloudPgClient,
   type CloudPgPool,
   type CloudQueryResult
@@ -15,6 +17,7 @@ class FakeClient implements CloudPgClient {
   readonly calls: Array<{ sql: string; values?: readonly unknown[] }> = [];
   released = false;
   failOnSql: string | null = null;
+  resultRows = new Map<string, unknown[]>();
 
   async query<Row = unknown>(
     sql: string,
@@ -24,7 +27,7 @@ class FakeClient implements CloudPgClient {
     if (this.failOnSql === sql) {
       throw new Error(`query failed: ${sql}`);
     }
-    return { rows: [], rowCount: 0 };
+    return { rows: (this.resultRows.get(sql) ?? []) as Row[], rowCount: 0 };
   }
 
   release(): void {
@@ -137,6 +140,99 @@ test("invalid tenant context is rejected before acquiring a connection", async (
   );
 
   assert.equal(pool.connectCalls, 0);
+});
+
+
+test("authorized tenant transaction validates tenant and shop before setting RLS scope", async () => {
+  const pool = new FakePool();
+  const context = {
+    userId: "a0000000-0000-0000-0000-000000000001",
+    tenantId: "10000000-0000-0000-0000-000000000001",
+    shopId: "a2000000-0000-0000-0000-000000000001"
+  };
+  pool.client.resultRows.set(
+    "SELECT app_private.has_active_tenant_membership($1) AS allowed",
+    [{ allowed: true }]
+  );
+  pool.client.resultRows.set(
+    "SELECT app_private.has_active_shop_membership($1, $2) AS allowed",
+    [{ allowed: true }]
+  );
+
+  const result = await withAuthorizedTenantTransaction(pool, context, async client => {
+    assert.equal(client, pool.client);
+    pool.client.calls.push({ sql: "BUSINESS_WORK" });
+    return "authorized";
+  });
+
+  assert.equal(result, "authorized");
+  assert.deepEqual(pool.client.calls.map(call => call.sql), [
+    "BEGIN",
+    "SELECT set_config('app.user_id', $1, true)",
+    "SELECT app_private.has_active_tenant_membership($1) AS allowed",
+    "SELECT app_private.has_active_shop_membership($1, $2) AS allowed",
+    "SELECT set_config('app.tenant_id', $1, true), set_config('app.shop_id', $2, true)",
+    "BUSINESS_WORK",
+    "COMMIT"
+  ]);
+  assert.equal(pool.client.released, true);
+});
+
+test("unauthorized shop is rejected and transaction rolls back before business work", async () => {
+  const pool = new FakePool();
+  pool.client.resultRows.set(
+    "SELECT app_private.has_active_tenant_membership($1) AS allowed",
+    [{ allowed: true }]
+  );
+  pool.client.resultRows.set(
+    "SELECT app_private.has_active_shop_membership($1, $2) AS allowed",
+    [{ allowed: false }]
+  );
+  let workCalled = false;
+
+  await assert.rejects(
+    withAuthorizedTenantTransaction(pool, {
+      userId: "a0000000-0000-0000-0000-000000000001",
+      tenantId: "10000000-0000-0000-0000-000000000001",
+      shopId: "b2000000-0000-0000-0000-000000000002"
+    }, async () => {
+      workCalled = true;
+    }),
+    CloudAuthorizationError
+  );
+
+  assert.equal(workCalled, false);
+  assert.deepEqual(pool.client.calls.map(call => call.sql), [
+    "BEGIN",
+    "SELECT set_config('app.user_id', $1, true)",
+    "SELECT app_private.has_active_tenant_membership($1) AS allowed",
+    "SELECT app_private.has_active_shop_membership($1, $2) AS allowed",
+    "ROLLBACK"
+  ]);
+  assert.equal(pool.client.released, true);
+});
+
+test("tenant membership denial prevents tenant context and work", async () => {
+  const pool = new FakePool();
+  pool.client.resultRows.set(
+    "SELECT app_private.has_active_tenant_membership($1) AS allowed",
+    [{ allowed: false }]
+  );
+
+  await assert.rejects(
+    withAuthorizedTenantTransaction(pool, {
+      userId: "a0000000-0000-0000-0000-000000000001",
+      tenantId: "20000000-0000-0000-0000-000000000002"
+    }, async () => assert.fail("work must not run")),
+    /Active tenant membership is required/
+  );
+
+  assert.deepEqual(pool.client.calls.map(call => call.sql), [
+    "BEGIN",
+    "SELECT set_config('app.user_id', $1, true)",
+    "SELECT app_private.has_active_tenant_membership($1) AS allowed",
+    "ROLLBACK"
+  ]);
 });
 
 test("work failure rolls back and releases the checked-out connection", async () => {
