@@ -1,6 +1,6 @@
 # Phase 2 — API Authentication and Trusted Database Context Implementation Plan
 
-**Status:** implementation plan with isolated cloud foundation and authentication modules; cloud router is not registered.  
+**Status:** isolated cloud foundation and authentication/context routers are implemented; auth/context routes are mounted only in cloudServer.ts, not in the local server or a public deployment.  
 **Working branch:** `cloud-migration-phase1`.  
 **Inputs:** `PHASE2_AUTH_SESSION_ARCHITECTURE.md`, `PHASE2_RLS_SECURITY_DESIGN.md`, `PHASE2_TENANT_AUTHORIZATION_MATRIX.md`, `PHASE2_ENDPOINT_CAPABILITY_MATRIX.md`, and current `server.ts`.
 
@@ -157,7 +157,7 @@ Every SECURITY DEFINER function must:
 - Provider-specific custom-role, BYPASSRLS, FORCE RLS, SSL and connection-pool semantics need verification.
 - Narrow auth SECURITY DEFINER functions are drafted and tested in PostgreSQL 15/16 CI.
 - The Argon2id password service, server-side login/session core and isolated HTTP login/logout/CSRF router now exist. The router requires an injected shared-store rate limiter; no provider adapter is selected. Cookie/origin/CSRF behavior is covered with fake-pool HTTP tests, but PostgreSQL API integration tests and bootstrap registration remain pending.
-- Session/tenant middleware and an isolated auth HTTP router exist, but the router is not registered and no business cloud routes exist.
+- Session/tenant middleware and the auth/context routers are mounted only in the isolated cloud application; no business cloud routes exist yet.
 - A disposable PostgreSQL 15/16 API integration workflow now exercises cloud login, shared rate limiting and logout using the non-owner runtime role. Broader business-route API integration tests remain pending.
 - Existing local routes are still insecure if exposed as a public multi-tenant API; do not expose the current server publicly as cloud mode.
 
@@ -251,7 +251,7 @@ Validation:
 Not yet done:
 - Router is not mounted in `server.ts` or public cloud bootstrap.
 - Real PostgreSQL 15/16 login/rate-limit/logout API integration tests now pass using `billing_app_runtime`; business API integration and tenant/shop transaction tests remain pending.
-- No shared rate-limit backend, proxy trust configuration or production origin config is selected.
+- Shared PostgreSQL rate limiting is implemented. Production proxy-hop and HTTPS origin values still require deployment configuration.
 - Password reset HTTP flow and operational session management remain to be added.
 - Existing local login and Electron/local JSON behavior remain unchanged.
 
@@ -270,7 +270,7 @@ Validation:
 - Cloud foundation run #27 passed lint, all cloud unit tests and production build: [run #27](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47137479269).
 - PostgreSQL run #37 passed on PostgreSQL 15 and 16, including migration 006, runtime-role grant isolation, independent key buckets and blocked-attempt behavior: [run #37](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47137553621).
 
-The rate limiter is implemented but not active in any deployed service because no cloud DB is provisioned and the auth router is not mounted. Retention/cleanup scheduling for old bucket rows is an operational follow-up before sustained production use.
+The rate limiter is implemented but not active in a deployed service because no persistent cloud DB is provisioned; the router is mounted only in the isolated cloud bootstrap. Retention/cleanup scheduling for old bucket rows is an operational follow-up before sustained production use.
 
 
 ## 16. Real PostgreSQL authentication API integration — implemented and CI-verified
@@ -289,7 +289,7 @@ Final CI:
 - Cloud foundation run #29 passed lint, cloud unit tests and production build: [run #29](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396488).
 - Cloud auth integration run #2 passed on PostgreSQL 15 and 16: [run #2](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396507).
 
-This proves the auth HTTP flow against the draft SQL and non-owner runtime role on disposable PostgreSQL. It does not prove business routes, tenant/shop data access, target-provider connection/TLS settings, production scaling or deployment. The auth router remains unmounted; local/Electron behavior remains untouched.
+This proves the auth HTTP flow against the draft SQL and non-owner runtime role on disposable PostgreSQL. It does not prove business routes, tenant/shop data access, target-provider connection/TLS settings, production scaling or deployment. The auth router is mounted only in the isolated cloud bootstrap; local/Electron behavior remains untouched.
 
 
 ## 17. Isolated cloud API bootstrap — implemented and CI-verified
