@@ -1,6 +1,6 @@
 # Tenant / Shop Authorization Matrix — Phase 2 Design
 
-**Status:** design proposal; no application authorization code or RLS policies implemented.  
+**Status:** design proposal with partial implementation: authenticated tenant/shop discovery, transaction-bound membership checks and a role-capability baseline exist; business APIs and full staff/approval workflows are not yet migrated.  
 **Scope:** Billing On Hand cloud API and future PostgreSQL access control.
 
 ## 1. Trusted request context
