@@ -545,4 +545,4 @@ CI:
 - Cloud foundation run #60: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47146065856 — success.
 - Cloud authentication integration run #41: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47146065871 — PostgreSQL 15 and 16 both success, including standalone cloud build and real shop-profile HTTP read under RLS.
 
-This is read-only only. Shop profile writes, settings, parties, items, inventory, invoices, restaurant orders and liquor workflows remain unimplemented in cloud APIs.
+The GET route is read-only. An owner-only PATCH route is also implemented: it requires an Idempotency-Key, validates shop.profile.manage, locks/upserts the profile, writes an audit snapshot and stores the replay response in the same transaction. Settings, parties, items, inventory, invoices, restaurant orders and liquor workflows remain unimplemented in cloud APIs.
