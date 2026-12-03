@@ -929,10 +929,14 @@ export function createLiquorRouter(pool: CloudPgPool) {
         const calculatedValue=lines.reduce((s,x)=>s+x.calculated*x.unitCost,0);
         const physicalValue=lines.reduce((s,x)=>s+(x.physical??x.calculated)*x.unitCost,0);
         const varianceValue=physicalValue-calculatedValue;
+        const reversedPrior = await client.query<{ id: string }>(
+          "SELECT id FROM public.liquor_daily_closings WHERE tenant_id=$1 AND shop_id=$2 AND business_date=$3 AND shift_name=$4 AND status='reversed' ORDER BY reversed_at DESC LIMIT 1 FOR UPDATE",
+          [tenantId,shopId,businessDate,shiftName]);
+        const reversalOf = reversedPrior.rows[0]?.id ?? null;
         const closing=await client.query<{id:string}>(
-          "INSERT INTO public.liquor_daily_closings(tenant_id,shop_id,business_date,shift_name,status,opening_total_value,calculated_closing_value,physical_closing_value,variance_value,cash_total,upi_total,card_total,notes,finalized_by,finalized_at) " +
-          "VALUES($1,$2,$3,$4,'finalized',$5,$6,$7,$8,$9,$10,$11,$12,$13,now()) RETURNING id",
-          [tenantId,shopId,businessDate,shiftName,openingValue.toFixed(2),calculatedValue.toFixed(2),physicalValue.toFixed(2),varianceValue.toFixed(2),cash.toFixed(2),upi.toFixed(2),card.toFixed(2),notes||null,userId]);
+          "INSERT INTO public.liquor_daily_closings(tenant_id,shop_id,business_date,shift_name,status,opening_total_value,calculated_closing_value,physical_closing_value,variance_value,cash_total,upi_total,card_total,notes,finalized_by,finalized_at,reversal_of) " +
+          "VALUES($1,$2,$3,$4,'finalized',$5,$6,$7,$8,$9,$10,$11,$12,$13,now(),$14) RETURNING id",
+          [tenantId,shopId,businessDate,shiftName,openingValue.toFixed(2),calculatedValue.toFixed(2),physicalValue.toFixed(2),varianceValue.toFixed(2),cash.toFixed(2),upi.toFixed(2),card.toFixed(2),notes||null,userId,reversalOf]);
         const closingId=closing.rows[0]?.id;if(!closingId)throw new Error("Daily closing could not be finalized.");
         for(const line of lines){
           await client.query(
@@ -940,7 +944,7 @@ export function createLiquorRouter(pool: CloudPgPool) {
             "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
             [tenantId,shopId,closingId,line.itemId,line.opening,line.received,line.wholesale,line.counter,line.returnsIn,line.returnsOut,line.breakage,line.adjustment,line.calculated,line.physical,line.variance,line.unitCost]);
         }
-        const responseBody={closing:{id:closingId,businessDate,shiftName,status:"finalized",openingTotalValue:openingValue.toFixed(2),calculatedClosingValue:calculatedValue.toFixed(2),physicalClosingValue:physicalValue.toFixed(2),varianceValue:varianceValue.toFixed(2),cashTotal:cash.toFixed(2),upiTotal:upi.toFixed(2),cardTotal:card.toFixed(2),items:lines}};
+        const responseBody={closing:{id:closingId,businessDate,shiftName,status:"finalized",reversalOf,openingTotalValue:openingValue.toFixed(2),calculatedClosingValue:calculatedValue.toFixed(2),physicalClosingValue:physicalValue.toFixed(2),varianceValue:varianceValue.toFixed(2),cashTotal:cash.toFixed(2),upiTotal:upi.toFixed(2),cardTotal:card.toFixed(2),items:lines}};
         await client.query(
           "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.daily_close.finalized','liquor_daily_closing',$4,$5::jsonb,$6)",
           [tenantId,shopId,userId,closingId,JSON.stringify(responseBody),randomUUID()]);
