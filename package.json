@@ -22,7 +22,10 @@
     "postinstall": "node patch-electron-builder.cjs || true",
     "electron:pack": "npm run clean && npm run build && node pack.cjs",
     "electron:build": "npm run clean && npm run build && electron-builder --win --x64",
-    "test:cloud": "tsx --test src/server/cloud/*.test.ts"
+    "test:cloud": "tsx --test src/server/cloud/*.test.ts",
+    "cloud:dev": "tsx src/server/cloud/cloudServerEntry.ts",
+    "build:cloud": "esbuild src/server/cloud/cloudServerEntry.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/cloud-server.cjs",
+    "cloud:start": "node dist/cloud-server.cjs"
   },
   "dependencies": {
     "@google/genai": "2.24.0",
