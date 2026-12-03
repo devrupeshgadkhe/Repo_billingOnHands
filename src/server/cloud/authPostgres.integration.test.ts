@@ -460,6 +460,59 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const barcodeBody = await barcodeLookup.json() as { item: { id: string } };
     assert.equal(barcodeBody.item.id, itemCreatedBody.item.id);
 
+    const secondaryBarcodeCreate = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/barcodes",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "barcode-create-secondary-001"
+        },
+        body: JSON.stringify({ barcode: "8900000000099", barcodeType: "pack", label: "Alternate pack" })
+      }
+    );
+    assert.equal(secondaryBarcodeCreate.status, 201);
+    const secondaryBarcode = await secondaryBarcodeCreate.json() as { barcode: { id: string; is_primary: boolean } };
+    assert.equal(secondaryBarcode.barcode.is_primary, false);
+
+    const makePrimary = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/barcodes/" + secondaryBarcode.barcode.id + "/primary",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "barcode-primary-001"
+        }
+      }
+    );
+    assert.equal(makePrimary.status, 200);
+    const primaryBody = await makePrimary.json() as { barcode: { id: string; is_primary: boolean } };
+    assert.equal(primaryBody.barcode.id, secondaryBarcode.barcode.id);
+    assert.equal(primaryBody.barcode.is_primary, true);
+
+    const barcodeList = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/barcodes",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(barcodeList.status, 200);
+    const barcodeListBody = await barcodeList.json() as { items: Array<{ id: string; is_primary: boolean }> };
+    assert.equal(barcodeListBody.items.filter(item => item.is_primary).length, 1);
+
+    const oldBarcodeDelete = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/barcodes/" + itemCreatedBody.barcode!.id,
+      {
+        method: "DELETE",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "Idempotency-Key": "barcode-delete-old-001"
+        }
+      }
+    );
+    assert.equal(oldBarcodeDelete.status, 200);
+
     const godownCreate = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/godowns",
       {
