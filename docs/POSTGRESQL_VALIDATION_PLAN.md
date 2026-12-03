@@ -145,3 +145,5 @@ The schema alone does not prove posting safety. After service procedures exist, 
 - Follow-up run **#3** applied both SQL drafts and passed schema-object/index assertions on PostgreSQL 15 and PostgreSQL 16.
 - Added `docs/sql/tests/001_schema_integrity_negative_tests.sql` and wired it into the CI workflow to test cross-shop item references, shop actor membership, item/batch mismatch, duplicate active restaurant orders, duplicate idempotency keys and cross-shop stock reversals.
 - The negative-test CI run completed successfully on PostgreSQL 15 and 16 (run #5). After adding the same-table restaurant active-order ownership constraint and its negative test, run #7 also completed successfully on PostgreSQL 15 and 16.
+
+- Run #9 passed on both PostgreSQL versions after adding valid invoice-line, payment-allocation, party-ledger, loyalty-ledger and stock-balance fixtures; the same run also re-executed the negative constraint cases.
