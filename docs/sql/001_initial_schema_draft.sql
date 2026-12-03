@@ -371,6 +371,7 @@ CREATE TABLE payments (
   created_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (tenant_id, shop_id) REFERENCES shops(tenant_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, shop_id, party_id) REFERENCES parties(tenant_id, shop_id, id) ON DELETE RESTRICT,
+  UNIQUE (tenant_id, shop_id, id),
   UNIQUE (tenant_id, shop_id, legacy_id)
 );
 
