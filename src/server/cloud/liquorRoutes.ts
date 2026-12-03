@@ -762,6 +762,98 @@ export function createLiquorRouter(pool: CloudPgPool) {
     }
   });
 
+
+  router.post("/tenants/:tenantId/shops/:shopId/liquor/stock-events",async(req,res,next)=>{
+    try{
+      const {tenantId,shopId}=req.params,key=req.get("idempotency-key");
+      if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+      if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const body=req.body as Record<string,unknown>|null;
+      if(!body||typeof body!=="object"||Array.isArray(body)){res.status(400).json({error:"A stock event object is required."});return;}
+      const allowed=new Set(["eventType","eventDate","godownId","partyId","reference","reason","lines"]);
+      if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Stock event contains unsupported properties."});return;}
+      const eventType=String(body.eventType??"");
+      if(!["breakage","wastage","sale_return","purchase_return","adjustment_in","adjustment_out"].includes(eventType)){res.status(400).json({error:"Stock event type is invalid."});return;}
+      const eventDate=typeof body.eventDate==="string"?body.eventDate:"";
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)||Number.isNaN(Date.parse(eventDate+"T00:00:00Z"))){res.status(400).json({error:"Stock event date is invalid."});return;}
+      if(!UUID.test(String(body.godownId??""))){res.status(400).json({error:"A valid stock location is required."});return;}
+      const reason=typeof body.reason==="string"?body.reason.trim():"";
+      const reference=typeof body.reference==="string"?body.reference.trim():"";
+      if(reason.length<5||reason.length>300||reference.length>120){res.status(400).json({error:"A reason of 5 to 300 characters and a valid reference are required."});return;}
+      const partyId=body.partyId==null||body.partyId===""?null:String(body.partyId);
+      if(partyId&&!UUID.test(partyId)){res.status(400).json({error:"Party ID is invalid."});return;}
+      if(!Array.isArray(body.lines)||body.lines.length<1||body.lines.length>100){res.status(400).json({error:"At least one and at most 100 stock event lines are required."});return;}
+      let lines:Array<{itemId:string;quantity:string}>;
+      try{
+        lines=body.lines.map((value,index)=>{
+          if(!value||typeof value!=="object"||Array.isArray(value))throw new TypeError("Stock event line "+(index+1)+" is invalid.");
+          const row=value as Record<string,unknown>,itemId=String(row.itemId??"");
+          const quantity=typeof row.bottleQuantity==="number"?String(row.bottleQuantity):typeof row.bottleQuantity==="string"?row.bottleQuantity.trim():"";
+          if(!UUID.test(itemId)||!/^(?:0|[1-9]\d{0,12})(?:\.\d{1,3})?$/.test(quantity)||Number(quantity)<=0)throw new TypeError("Stock event lines need a product and positive bottle quantity.");
+          return{itemId,quantity};
+        });
+        if(new Set(lines.map(x=>x.itemId)).size!==lines.length)throw new TypeError("A product can appear only once in a stock event.");
+      }catch(error){res.status(400).json({error:error instanceof Error?error.message:"Stock event lines are invalid."});return;}
+      const canonical={eventType,eventDate,godownId:body.godownId,partyId,reference,reason,lines};
+      const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
+      const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"stock.adjust",async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
+        const prior=await client.query<{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}>(
+          "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);
+        if(prior.rows[0]){
+          const row=prior.rows[0];if(row.request_hash===hash&&row.response_status&&row.response_body)return{status:row.response_status,body:row.response_body};
+          return{status:409,body:{error:"Idempotency key is already used or processing."}};
+        }
+        await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
+        const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,body.godownId]);
+        if(!godown.rows[0])return{status:400,body:{error:"Stock location was not found for this shop."}};
+        if(partyId){
+          const party=await client.query<{party_type:string}>("SELECT party_type FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",[tenantId,shopId,partyId]);
+          const allowedParty=eventType==="sale_return"?["customer","both"]:eventType==="purchase_return"?["supplier","both"]:["customer","supplier","both"];
+          if(!party.rows[0]||!allowedParty.includes(party.rows[0].party_type))return{status:400,body:{error:"Party type does not match this stock event."}};
+        }
+        const profiles=await client.query<{item_id:string}>("SELECT item_id FROM public.liquor_item_profiles WHERE tenant_id=$1 AND shop_id=$2 AND item_id=ANY($3::uuid[])",[tenantId,shopId,lines.map(x=>x.itemId)]);
+        if(profiles.rows.length!==lines.length)return{status:400,body:{error:"Every stock event line must reference a Wine Shop product."}};
+        const positive=eventType==="sale_return"||eventType==="adjustment_in";
+        if(!positive){
+          for(const line of lines){
+            const stock=await client.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",[tenantId,shopId,line.itemId,body.godownId]);
+            if(Number(stock.rows[0]?.quantity??0)<Number(line.quantity))return{status:409,body:{error:"Insufficient stock for this stock event.",itemId:line.itemId}};
+          }
+        }
+        const shop=await client.query<{timezone:string}>("SELECT timezone FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
+        const timezone=shop.rows[0]?.timezone??"Asia/Kolkata",eventId=randomUUID(),saved=[];
+        for(const line of lines){
+          const cost=await client.query<{unit_cost:string}>(
+            "SELECT COALESCE((SELECT landed_cost_per_bottle FROM public.liquor_purchase_lines pl JOIN public.liquor_purchase_receipts pr ON pr.tenant_id=pl.tenant_id AND pr.shop_id=pl.shop_id AND pr.id=pl.receipt_id WHERE pl.tenant_id=$1 AND pl.shop_id=$2 AND pl.item_id=$3 AND pr.status='posted' ORDER BY pr.receipt_date DESC,pr.created_at DESC LIMIT 1),0)::numeric(18,4)::text AS unit_cost",
+            [tenantId,shopId,line.itemId]);
+          const delta=(positive?1:-1)*Number(line.quantity),lineId=randomUUID();
+          if(positive){
+            await client.query(
+              "INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,NULL,$5) ON CONFLICT(tenant_id,shop_id,item_id,godown_id,batch_id) DO UPDATE SET quantity=public.stock_balances.quantity+EXCLUDED.quantity,updated_at=now()",
+              [tenantId,shopId,line.itemId,body.godownId,line.quantity]);
+          }else{
+            await client.query(
+              "UPDATE public.stock_balances SET quantity=quantity-$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+              [tenantId,shopId,line.itemId,body.godownId,line.quantity]);
+          }
+          await client.query(
+            "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,occurred_at,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,$5,$6,'BTL','liquor_stock_event',$7,$8,$9,($10::date::timestamp AT TIME ZONE $11),$12,$13)",
+            [tenantId,shopId,line.itemId,body.godownId,eventType,delta.toFixed(3),eventId,lineId,cost.rows[0]?.unit_cost??"0",eventDate,timezone,userId,reason]);
+          saved.push({id:lineId,itemId:line.itemId,bottleQuantity:line.quantity,quantityDelta:delta.toFixed(3),unitCost:cost.rows[0]?.unit_cost??"0"});
+        }
+        const responseBody={event:{id:eventId,eventType,eventDate,godownId:body.godownId,partyId,reference,reason,lines:saved}};
+        await client.query(
+          "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.stock_event.posted','liquor_stock_event',$4,$5::jsonb,$6)",
+          [tenantId,shopId,userId,eventId,JSON.stringify(responseBody),randomUUID()]);
+        await client.query("UPDATE public.idempotency_keys SET response_status=201,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(responseBody)]);
+        return{status:201,body:responseBody};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){next(error);}
+  });
+
   router.post("/tenants/:tenantId/shops/:shopId/liquor/closings",async(req,res,next)=>{
     try{
       const {tenantId,shopId}=req.params,key=req.get("idempotency-key");
