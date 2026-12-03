@@ -76,8 +76,8 @@ export function createCloudApplication(
         res.status(403).json({ error: "Origin is not allowed." });
         return;
       }
-      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, Idempotency-Key");
       res.setHeader("Access-Control-Max-Age", "600");
       res.sendStatus(204);
       return;
