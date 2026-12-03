@@ -74,9 +74,9 @@ BEGIN
     END,
     updated_at = v_now
   RETURNING
-    cloud_rate_limit_buckets.window_started_at,
-    cloud_rate_limit_buckets.attempt_count,
-    cloud_rate_limit_buckets.blocked_until
+    current_bucket.window_started_at,
+    current_bucket.attempt_count,
+    current_bucket.blocked_until
   INTO v_window_started_at, v_attempt_count, v_blocked_until;
 
   IF v_blocked_until IS NOT NULL AND v_blocked_until > v_now THEN
