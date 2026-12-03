@@ -26,7 +26,7 @@ async function establishUserContext(
 /**
  * Authenticated discovery only. It does not persist a selected shop or expose
  * operational data. Every shop-scoped API must independently validate the
- * requested membership and use withTenantTransaction for its data work.
+ * requested membership and use withAuthorizedTenantTransaction or withAuthorizedShopTransaction for its data work.
  */
 export function createTenantContextRouter(pool: CloudPgPool) {
   const router = Router();
