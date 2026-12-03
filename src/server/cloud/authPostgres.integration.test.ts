@@ -399,9 +399,10 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       }
     );
     assert.equal(partyCreateResponse.status, 201);
-    const createdParty = await partyCreateResponse.json() as {
+    const createdPartyBody = await partyCreateResponse.json() as {
       party: { id: string; name: string; creditLimit: string; creditDays: number };
     };
+    const createdParty = createdPartyBody;
     assert.equal(createdParty.party.name, "New Cloud Customer");
     assert.equal(createdParty.party.creditLimit, "12500.50");
     assert.equal(createdParty.party.creditDays, 30);
@@ -427,7 +428,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       }
     );
     assert.equal(partyReplayResponse.status, 201);
-    assert.deepEqual(await partyReplayResponse.json(), await createdPartyResponseClone());
+    assert.deepEqual(await partyReplayResponse.json(), createdPartyBody);
 
     const profilePatchResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
