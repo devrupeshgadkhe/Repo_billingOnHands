@@ -159,3 +159,12 @@ RLS policies must not be written until the API session contract and role matrix 
 - Confirm whether accountants may edit invoices or only payments/ledger metadata.
 - Confirm multi-user approval thresholds for high-value operations.
 - Confirm whether a user may be a member of multiple tenants and many shops (schema supports this).
+
+
+## 10. Implementation status note
+
+The authenticated discovery slice is now implemented separately from the broader authorization matrix:
+- Tenant listing is derived from the authenticated session and active tenant memberships.
+- Shop listing requires an active tenant membership plus explicit active shop membership.
+- SQL discovery functions expose only the current session user's memberships and have PostgreSQL 15/16 CI coverage.
+- This does not implement the capability matrix, tenant/shop selection persistence, business API guards, or transactional business operations. Those remain future implementation stages.
