@@ -225,3 +225,16 @@ The first party master APIs now demonstrate the same transaction pattern:
 - Party creation requires party.manage, CSRF and Idempotency-Key; it creates the party, audit event and idempotent response atomically.
 - Opening balance is not accepted on party creation because it must post a corresponding party-ledger entry in the same transaction.
 PostgreSQL 15/16 integration covers role denial, creation, audit, replay, conflicting key reuse and search. This does not implement invoice/payment ledger posting or party balance mutation.
+
+
+
+## Catalog and stock ledger implementation notes
+
+The first cloud catalog/stock endpoints are implemented as an initial vertical slice:
+- Item creation and optional barcode registration commit together with an audit event and idempotent response.
+- Barcode values are unique per tenant/shop; a partial unique index allows only one primary barcode per item.
+- Each shop has at most one default godown, enforced by a partial unique index.
+- Stock adjustment first ensures a balance projection row exists, then conditionally updates the balance only if the resulting quantity is non-negative. The stock movement, audit event and idempotent response are written in the same transaction.
+- Stock movements are append-only for the runtime role (SELECT/INSERT only). Corrections must be represented by compensating/reversal movements, not row mutation.
+- Opening stock can be posted once per item/godown/batch. Repeated requests with the same idempotency key replay the original result.
+- These manual adjustment endpoints are not a substitute for invoice posting. Purchase, sale, returns, transfers, batch receipts and their stock effects remain future transactional services.
