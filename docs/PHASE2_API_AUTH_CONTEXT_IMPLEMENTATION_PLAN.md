@@ -155,10 +155,10 @@ Every SECURITY DEFINER function must:
 
 - Provider and free-tier deployment target remain unselected.
 - Provider-specific custom-role, BYPASSRLS, FORCE RLS, SSL and connection-pool semantics need verification.
-- Narrow auth SECURITY DEFINER functions are not yet drafted.
+- Narrow auth SECURITY DEFINER functions are drafted and tested in PostgreSQL 15/16 CI.
 - The Argon2id password service, server-side login/session core and isolated HTTP login/logout/CSRF router now exist. The router requires an injected shared-store rate limiter; no provider adapter is selected. Cookie/origin/CSRF behavior is covered with fake-pool HTTP tests, but PostgreSQL API integration tests and bootstrap registration remain pending.
 - Session/tenant middleware and an isolated auth HTTP router exist, but the router is not registered and no business cloud routes exist.
-- No API integration test harness exists.
+- A disposable PostgreSQL 15/16 API integration workflow now exercises cloud login, shared rate limiting and logout using the non-owner runtime role. Broader business-route API integration tests remain pending.
 - Existing local routes are still insecure if exposed as a public multi-tenant API; do not expose the current server publicly as cloud mode.
 
 ## 9. Current completion statement
@@ -250,7 +250,7 @@ Validation:
 
 Not yet done:
 - Router is not mounted in `server.ts` or public cloud bootstrap.
-- No real PostgreSQL 15/16 API integration test has been run with `billing_app_runtime`.
+- Real PostgreSQL 15/16 login/rate-limit/logout API integration tests now pass using `billing_app_runtime`; business API integration and tenant/shop transaction tests remain pending.
 - No shared rate-limit backend, proxy trust configuration or production origin config is selected.
 - Password reset HTTP flow and operational session management remain to be added.
 - Existing local login and Electron/local JSON behavior remain unchanged.
@@ -271,3 +271,22 @@ Validation:
 - PostgreSQL run #37 passed on PostgreSQL 15 and 16, including migration 006, runtime-role grant isolation, independent key buckets and blocked-attempt behavior: [run #37](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47137553621).
 
 The rate limiter is implemented but not active in any deployed service because no cloud DB is provisioned and the auth router is not mounted. Retention/cleanup scheduling for old bucket rows is an operational follow-up before sustained production use.
+
+
+## 16. Real PostgreSQL authentication API integration — implemented and CI-verified
+
+Added `authPostgres.integration.test.ts` and workflow `.github/workflows/cloud-auth-integration.yml`.
+- Uses disposable PostgreSQL 15 and 16 service containers.
+- Applies SQL drafts 001–006.
+- Creates a disposable login for `billing_app_runtime`; HTTP API requests connect as this non-owner role.
+- Seeds an Argon2id test account through a separate disposable admin connection.
+- Exercises actual HTTP CSRF bootstrap, invalid-password response, successful login, session digest persistence, PostgreSQL shared rate-limit writes, logout and session revocation.
+- Does not provision or access a persistent cloud database.
+
+The first integration attempt exposed a real logout edge case: a 1 ms expiry timestamp could be in the past by the time PostgreSQL evaluated it. Logout now uses the standard idle-expiry extension within the same transaction and fails if revocation does not succeed.
+
+Final CI:
+- Cloud foundation run #29 passed lint, cloud unit tests and production build: [run #29](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396488).
+- Cloud auth integration run #2 passed on PostgreSQL 15 and 16: [run #2](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396507).
+
+This proves the auth HTTP flow against the draft SQL and non-owner runtime role on disposable PostgreSQL. It does not prove business routes, tenant/shop data access, target-provider connection/TLS settings, production scaling or deployment. The auth router remains unmounted; local/Electron behavior remains untouched.
