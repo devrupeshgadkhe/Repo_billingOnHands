@@ -211,6 +211,6 @@ The first read-only business route is now implemented separately from the local 
 
 The first implemented profile endpoints are:
 - GET /api/v2/tenants/:tenantId/shops/:shopId/profile — requires shop.profile.read.
-- PATCH /api/v2/tenants/:tenantId/shops/:shopId/profile — requires shop.profile.manage, Idempotency-Key, and writes an audit snapshot in the same transaction. Reusing a key with the same payload replays the original response; reusing it with a different payload returns 409.
+- PATCH /api/v2/tenants/:tenantId/shops/:shopId/profile — requires shop.profile.manage and Idempotency-Key; profile update, audit snapshot and replay response commit in one transaction. Same key/same payload replays; same key/different payload returns 409. Cashier denial and shop_owner success are covered by HTTP integration tests.
 
 Both routes are mounted only in cloudServer.ts and are covered by real PostgreSQL 15/16 integration tests. No other business endpoint in this matrix should be treated as implemented.
