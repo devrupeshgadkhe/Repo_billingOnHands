@@ -22,6 +22,7 @@ DECLARE
     'app_sessions','app_password_reset_tokens'
   ];
   missing text[];
+  unclassified text[];
 BEGIN
   SELECT array_agg(x) INTO missing
   FROM unnest(expected) x
@@ -29,6 +30,15 @@ BEGIN
   WHERE c.oid IS NULL OR NOT c.relrowsecurity OR NOT c.relforcerowsecurity;
   IF missing IS NOT NULL THEN
     RAISE EXCEPTION 'RLS missing or not forced for tables: %', missing;
+  END IF;
+
+  SELECT array_agg(c.relname) INTO unclassified
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relkind = 'r'
+    AND NOT (c.relname = ANY(expected));
+  IF unclassified IS NOT NULL THEN
+    RAISE EXCEPTION 'Public tables missing from the explicit RLS inventory: %', unclassified;
   END IF;
 
   IF (SELECT count(*) FROM unnest(expected)) <> cardinality(expected) THEN
