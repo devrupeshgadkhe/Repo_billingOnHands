@@ -82,6 +82,9 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     await adminPool.query("DELETE FROM public.stock_movements WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.stock_balances WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.item_barcodes WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.liquor_purchase_charges WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.liquor_purchase_lines WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.liquor_purchase_receipts WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.item_batches WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.liquor_item_profiles WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.items WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
@@ -911,6 +914,58 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(secondGodownResponse.status, 201);
     const secondGodown = await secondGodownResponse.json() as { godown: { id: string } };
 
+    await adminPool.query(
+      "UPDATE public.shops SET business_type='wine_shop' WHERE tenant_id=$1 AND id=$2",
+      [tenantId,shopId]
+    );
+    const liquorPurchaseUrl = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/purchases";
+    const liquorPurchasePayload = {
+      receiptNumber: "LIQ-INT-PUR-001", receiptDate: "2026-12-03",
+      supplierName: "Integration Supplier", godownId: godownBody.godown.id,
+      lines: [{ itemId: liquorProductBody.product.id, caseQuantity: "1", looseBottles: "2", rateBasis: "bottle", unitRate: "500.00" }],
+      charges: [
+        { category: "freight", amount: "120.00", allocationMethod: "value", taxTreatment: "non_creditable", description: "Freight" },
+        { category: "other", amount: "10.00", allocationMethod: "value", taxTreatment: "withheld_receivable", description: "TCS" }
+      ]
+    };
+    const liquorPurchaseResponse = await fetch(liquorPurchaseUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-purchase-create-001"
+      },
+      body: JSON.stringify(liquorPurchasePayload)
+    });
+    assert.equal(liquorPurchaseResponse.status, 201, await liquorPurchaseResponse.clone().text());
+    const liquorPurchaseBody = await liquorPurchaseResponse.json() as { receipt: { id: string; subtotal: string; chargesTotal: string; taxTotal: string; grandTotal: string; lines: Array<{ receivedBottles: number; landedCostPerBottle: number }> } };
+    assert.equal(liquorPurchaseBody.receipt.subtotal, "7000.00");
+    assert.equal(liquorPurchaseBody.receipt.chargesTotal, "130.00");
+    assert.equal(liquorPurchaseBody.receipt.taxTotal, "10.00");
+    assert.equal(liquorPurchaseBody.receipt.grandTotal, "7130.00");
+    assert.equal(liquorPurchaseBody.receipt.lines[0]?.receivedBottles, 14);
+    assert.equal(liquorPurchaseBody.receipt.lines[0]?.landedCostPerBottle, 508.5714);
+    const liquorPurchaseReplay = await fetch(liquorPurchaseUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-purchase-create-001"
+      },
+      body: JSON.stringify(liquorPurchasePayload)
+    });
+    assert.equal(liquorPurchaseReplay.status, 201);
+    assert.deepEqual(await liquorPurchaseReplay.json(), liquorPurchaseBody);
+    const liquorPurchaseStock = await adminPool.query<{ quantity: string }>(
+      "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+      [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
+    );
+    assert.equal(liquorPurchaseStock.rows[0]?.quantity, "14.000");
+    await adminPool.query(
+      "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
+      [tenantId,shopId]
+    );
+
     const batchOpeningResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/adjustments",
       {
@@ -1222,6 +1277,9 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     await adminPool.query("DELETE FROM public.stock_movements WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.stock_balances WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.item_barcodes WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.liquor_purchase_charges WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.liquor_purchase_lines WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.liquor_purchase_receipts WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.item_batches WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.items WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.godowns WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
