@@ -367,7 +367,7 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
       const batchNumber=typeof body?.batchNumber==="string"?body.batchNumber.trim():"";
       const manufactureDate=body?.manufactureDate===undefined||body.manufactureDate===null||body.manufactureDate===""?null:typeof body.manufactureDate==="string"?body.manufactureDate:"invalid";
       const expiryDate=body?.expiryDate===undefined||body.expiryDate===null||body.expiryDate===""?null:typeof body.expiryDate==="string"?body.expiryDate:"invalid";
-      const datePattern=/^\\d{4}-\\d{2}-\\d{2}$/;
+      const datePattern=/^\d{4}-\d{2}-\d{2}$/;
       const dateOk=(v:string|null)=>v===null||(datePattern.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v);
       if(!batchNumber||batchNumber.length>100||!dateOk(manufactureDate)||!dateOk(expiryDate)||(manufactureDate&&expiryDate&&expiryDate<manufactureDate)){res.status(400).json({error:"Batch number and valid manufacture/expiry dates are required."});return;}
       const amount=(v:unknown)=>v===undefined||v===null||v===""?null:validAmount(v,2);
@@ -380,7 +380,7 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
         if(!item.rows[0])return{status:404,body:{error:"Active item was not found."}};
         const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
         if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
-        const inserted=await client.query("INSERT INTO public.item_batches(tenant_id,shop_id,item_id,batch_number,manufacture_date,expiry_date,purchase_price,sale_price,mrp) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,batch_number,manufacture_date,expiry_date,purchase_price::text,sale_price::text,mrp::text,created_at",[tenantId,shopId,itemId,batchNumber,manufactureDate,expiryDate,purchasePrice,salePrice,mrp]);
+        const inserted=await client.query<{id:string;batch_number:string;manufacture_date:string|null;expiry_date:string|null;purchase_price:string|null;sale_price:string|null;mrp:string|null;created_at:Date}>("INSERT INTO public.item_batches(tenant_id,shop_id,item_id,batch_number,manufacture_date,expiry_date,purchase_price,sale_price,mrp) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,batch_number,manufacture_date,expiry_date,purchase_price::text,sale_price::text,mrp::text,created_at",[tenantId,shopId,itemId,batchNumber,manufactureDate,expiryDate,purchasePrice,salePrice,mrp]);
         const batch=inserted.rows[0];const out={batch};
         await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'catalog.batch.created','item_batch',$4,$5::jsonb,$6)",[tenantId,shopId,String(res.locals.cloudUserId),batch.id,JSON.stringify(out),randomUUID()]);
         await saveIdempotentResponse(client,tenantId,shopId,key,201,out);return{status:201,body:out};
