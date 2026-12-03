@@ -1198,7 +1198,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(liquorReportBody.partySales[0]?.outstanding_total, "610.00");
     assert.equal(liquorReportBody.stock[0]?.stock_bottles, "10.000");
     assert.equal(liquorReportBody.stock[0]?.unit_cost, "508.5714");
-    assert.equal(liquorReportBody.stock[0]?.stock_value, "5594.29");
+    assert.equal(liquorReportBody.stock[0]?.stock_value, "5085.71");
     assert.equal(liquorReportBody.taxComponents[0]?.component_code, "TCS");
     assert.equal(liquorReportBody.taxComponents[0]?.tax_amount, "10.00");
     assert.equal(liquorReportBody.monthly[0]?.purchases, "7130.00");
