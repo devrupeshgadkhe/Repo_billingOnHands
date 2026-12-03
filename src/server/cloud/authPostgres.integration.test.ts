@@ -58,6 +58,25 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
 
   try {
     await adminPool.query(
+      "DELETE FROM public.shop_memberships WHERE user_id = " +
+      "(SELECT id FROM public.app_users WHERE email = $1)",
+      [email]
+    ).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.tenant_memberships WHERE user_id = " +
+      "(SELECT id FROM public.app_users WHERE email = $1)",
+      [email]
+    ).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.shops WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.tenants WHERE slug IN ($1, $2)",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
+    await adminPool.query(
       "DELETE FROM public.app_sessions WHERE user_id = " +
       "(SELECT id FROM public.app_users WHERE email = $1)",
       [email]
@@ -220,7 +239,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
 
     const foreignTenantResponse = await fetch(
       baseUrl + "/api/context/tenants/" + foreignTenantId + "/shops",
-      { headers: { cookie: "__Host-boh_session=" + sessionToken }
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
     });
     assert.equal(foreignTenantResponse.status, 403);
 
