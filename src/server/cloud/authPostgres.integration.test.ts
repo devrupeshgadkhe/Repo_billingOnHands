@@ -971,6 +971,16 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(tcsCharge.rows[0]?.component_code, "TCS");
     assert.equal(tcsCharge.rows[0]?.taxable_base, "7000.00");
     assert.equal(tcsCharge.rows[0]?.tax_treatment, "withheld_receivable");
+    const lockedLiquorConversion = await fetch(liquorProductUrl + "/" + liquorProductBody.product.id, {
+      method: "PATCH",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-product-conversion-lock"
+      },
+      body: JSON.stringify({ volumeMl: 1000 })
+    });
+    assert.equal(lockedLiquorConversion.status, 409);
     const liquorPurchaseReplay = await fetch(liquorPurchaseUrl, {
       method: "POST",
       headers: {
