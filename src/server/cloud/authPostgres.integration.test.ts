@@ -299,7 +299,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         method: "PATCH",
         headers: {
           cookie: "__Host-boh_session=" + sessionToken,
-          "content-type": "application/json"
+          "content-type": "application/json",
+          "Idempotency-Key": "profile-patch-cashier-001"
         },
         body: JSON.stringify({ displayName: "Cashier Must Not Edit" })
       }
@@ -318,7 +319,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         method: "PATCH",
         headers: {
           cookie: "__Host-boh_session=" + sessionToken,
-          "content-type": "application/json"
+          "content-type": "application/json",
+          "Idempotency-Key": "profile-patch-owner-001"
         },
         body: JSON.stringify({
           displayName: "Updated Cloud Shop",
@@ -332,6 +334,41 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     };
     assert.equal(updatedProfile.profile.displayName, "Updated Cloud Shop");
     assert.equal(updatedProfile.profile.signatureText, "For Updated Cloud Shop");
+
+    const replayedProfilePatch = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken,
+          "content-type": "application/json",
+          "Idempotency-Key": "profile-patch-owner-001"
+        },
+        body: JSON.stringify({
+          signatureText: "For Updated Cloud Shop",
+          displayName: "Updated Cloud Shop"
+        })
+      }
+    );
+    assert.equal(replayedProfilePatch.status, 200);
+    assert.deepEqual(
+      await replayedProfilePatch.json(),
+      { profile: updatedProfile.profile }
+    );
+
+    const conflictingProfilePatch = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken,
+          "content-type": "application/json",
+          "Idempotency-Key": "profile-patch-owner-001"
+        },
+        body: JSON.stringify({ displayName: "Different Payload" })
+      }
+    );
+    assert.equal(conflictingProfilePatch.status, 409);
 
     const profileAudit = await adminPool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM public.audit_logs " +
