@@ -243,7 +243,7 @@ export function createCloudAuthRouter(options: CloudAuthRouterOptions) {
         res.status(503).json({ error: "Login protection is temporarily unavailable." });
         return;
       }
-      if (!limit.allowed) {
+      if (limit.allowed === false) {
         res.setHeader("Retry-After", String(limit.retryAfterSeconds));
         res.status(429).json({ error: "Too many login attempts. Try again later." });
         return;
