@@ -252,3 +252,14 @@ Created `docs/PHASE2_TRANSACTIONAL_SERVICE_CONTRACT.md` defining atomic service 
 Created `docs/PHASE2_ENDPOINT_CAPABILITY_MATRIX.md` mapping the audited API routes to explicit server-side capability requirements, public/bootstrap exceptions, shop/tenant scope, business-mode gates, destructive-operation controls, local-vs-cloud restrictions and acceptance tests.
 
 Important boundary: this is still a design contract. It does not mean the current API routes are protected. Before middleware implementation, the route inventory must be re-scanned against the exact selected source baseline and compared with pre-production-only routes and Munimji action handlers. Unlisted routes must fail closed.
+
+### PostgreSQL RLS security design
+
+Created `docs/PHASE2_RLS_SECURITY_DESIGN.md` after classifying the current DDL tables into global identity, tenant-scoped and shop-scoped groups. The design specifies:
+- Separate migration-owner, non-login RLS helper and non-owner `NOBYPASSRLS` API runtime roles.
+- Trusted transaction-local `app.user_id`, `app.tenant_id` and `app.shop_id` context.
+- Active tenant + shop membership checks, fail-closed policy templates and special handling for `app_users`, `audit_logs` and idempotency records.
+- Missing durable session storage and unresolved tenant-owner/shop-membership policy as prerequisites.
+- PostgreSQL 15/16 positive/negative RLS test matrix, role/catalog assertions and connection-pool context-leak tests.
+
+This is design-only. No RLS policies, roles, session table, API middleware or cloud resources were created. Existing schema validation CI remains unchanged. The next implementation gate is to settle the API session/context contract and owner-to-shop membership rule, then add the RLS migration and disposable CI tests.
