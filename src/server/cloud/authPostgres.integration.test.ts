@@ -266,6 +266,12 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.match(sessionToken, /^[A-Za-z0-9_-]{43}$/);
     assert.equal(JSON.stringify(loginBody).includes(sessionToken), false);
 
+    const nonWineLiquorList = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/products",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(nonWineLiquorList.status, 404);
+
     const sessions = await adminPool.query<{
       token_hash: Buffer;
       revoked_at: Date | null;
@@ -415,6 +421,54 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "UPDATE public.shop_memberships SET role = 'shop_owner' " +
       "WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3",
       [tenantId, shopId, userId]
+    );
+
+    await adminPool.query(
+      "UPDATE public.shops SET business_type='wine_shop' WHERE tenant_id=$1 AND id=$2",
+      [tenantId,shopId]
+    );
+    const liquorProductPayload = {
+      name: "Integration Whisky 750ml", brand: "Integration Brand", volumeMl: 750,
+      bottlesPerCase: 12, productCategory: "Whisky", packDescription: "12 bottle case",
+      sku: "LIQ-INT-750", purchasePrice: "500.00", salePrice: "650.00", mrp: "700.00",
+      wholesalePrice: "620.00"
+    };
+    const liquorProductUrl = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/products";
+    const liquorProductResponse = await fetch(liquorProductUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-product-create-001"
+      },
+      body: JSON.stringify(liquorProductPayload)
+    });
+    assert.equal(liquorProductResponse.status, 201);
+    const liquorProductBody = await liquorProductResponse.json() as { product: { id: string; brand: string; volumeMl: number; bottlesPerCase: number; baseUnit: string } };
+    assert.equal(liquorProductBody.product.brand, "Integration Brand");
+    assert.equal(liquorProductBody.product.volumeMl, 750);
+    assert.equal(liquorProductBody.product.bottlesPerCase, 12);
+    assert.equal(liquorProductBody.product.baseUnit, "BTL");
+    const liquorProductReplay = await fetch(liquorProductUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-product-create-001"
+      },
+      body: JSON.stringify(liquorProductPayload)
+    });
+    assert.equal(liquorProductReplay.status, 201);
+    assert.deepEqual(await liquorProductReplay.json(), liquorProductBody);
+    const liquorProductList = await fetch(liquorProductUrl, {
+      headers: { cookie: "__Host-boh_session=" + sessionToken }
+    });
+    assert.equal(liquorProductList.status, 200);
+    const liquorProductListBody = await liquorProductList.json() as { items: Array<{ id: string }> };
+    assert.ok(liquorProductListBody.items.some(item => item.id === liquorProductBody.product.id));
+    await adminPool.query(
+      "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
+      [tenantId,shopId]
     );
 
     const itemPayload = {
