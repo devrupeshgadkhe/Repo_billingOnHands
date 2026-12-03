@@ -6,6 +6,7 @@ import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
 import { createTenantContextRouter } from "./tenantContextRoutes.ts";
 import { createShopProfileRouter } from "./shopProfileRoutes.ts";
 import { createPartyRouter } from "./partyRoutes.ts";
+import { createCatalogStockRouter } from "./catalogStockRoutes.ts";
 import { CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
   CloudPgClient,
@@ -101,6 +102,7 @@ export function createCloudApplication(
   app.use("/api/context", createTenantContextRouter(cloudPool));
   app.use("/api/v2", createShopProfileRouter(cloudPool));
   app.use("/api/v2", createPartyRouter(cloudPool));
+  app.use("/api/v2", createCatalogStockRouter(cloudPool));
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Cloud API endpoint not found." });
