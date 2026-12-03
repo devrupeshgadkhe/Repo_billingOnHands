@@ -159,3 +159,18 @@ Confirmed from source:
 - The beta implementation is still whole-JSON persistence; there is no database row lock/version check in the inspected route.
 
 No functional test was run, and source inspection does not prove the beta flow passes. The migration target remains normalized restaurant order header/lines/charges with a safe legacy snapshot importer. No source code, either branch, database, cloud resources, customer data, installer or release was changed.
+
+
+## Phase 2 progress update — frontend API contract audit
+
+Inspected the pre-production frontend call sites in `src/App.tsx`, `src/components/InvoicingView.tsx`, `src/components/TablesView.tsx` and `src/types.ts`. Recorded the observed payload contract and proposed cloud use cases in `docs/PHASE2_FRONTEND_API_CONTRACT_AUDIT.md`.
+
+Confirmed:
+- The POS saves a full replacement snapshot of the current restaurant cart, not an additive line delta.
+- The saved draft includes customer, billing, payment, source challan/quotation and order-type fields in addition to item lines.
+- POS checkout currently posts the invoice and clears the table in two separate operations; these are not atomic.
+- The pre-production code also has a separate Munimji checkout path, so the two checkout paths need fixture-based equivalence tests before consolidation.
+- Table open currently refreshes the entire `/api/db` state rather than requesting one shop-scoped table/order resource.
+- A separate `restaurant_order_charges` table, order versioning, source-order uniqueness and an atomic checkout use case are needed in the proposed cloud model.
+
+No source code, SQL, tests, cloud resources, main/pre-production branch, installer or release was changed. The audit is static source review; tests remain to be run.
