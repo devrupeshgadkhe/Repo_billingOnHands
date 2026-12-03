@@ -233,7 +233,7 @@ CI run #18 passed dependency install, TypeScript lint, cloud unit tests and prod
 No HTTP login/logout routes, cookie issuance, CSRF/origin checks, distributed rate limiting, reset endpoints or server bootstrap registration have been added. Existing local JSON login and password behavior are unchanged. Do not expose this core until the remaining HTTP security controls and PostgreSQL integration tests are implemented.
 
 
-## 14. Secure authentication HTTP router — implemented, not mounted
+## 14. Secure authentication HTTP router — implemented and mounted only in the isolated cloud application
 
 Added `src/server/cloud/authRoutes.ts` and `authRoutes.test.ts`.
 - `GET /csrf`: exact HTTPS origin, secure HttpOnly CSRF cookie, token returned no-store for in-memory client use.
