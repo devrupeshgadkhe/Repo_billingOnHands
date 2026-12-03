@@ -3,6 +3,7 @@ import { Pool } from "pg";
 import { createCloudAuthRouter } from "./authRoutes.ts";
 import { readCloudServerConfig, type CloudServerConfig } from "./cloudServerConfig.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
+import { createTenantContextRouter } from "./tenantContextRoutes.ts";
 import type {
   CloudPgClient,
   CloudPgPool,
@@ -67,6 +68,7 @@ export function createCloudApplication(
     allowedOrigins: config.allowedOrigins,
     rateLimiter: new PostgresCloudRateLimitGate(cloudPool)
   }));
+  app.use("/api/context", createTenantContextRouter(cloudPool));
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Cloud API endpoint not found." });
