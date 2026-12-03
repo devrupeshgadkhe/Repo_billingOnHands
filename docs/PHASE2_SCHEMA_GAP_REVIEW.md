@@ -12,7 +12,7 @@ The current draft consists of:
 - `docs/sql/tests/001_schema_integrity_negative_tests.sql`: negative constraint tests.
 - `.github/workflows/postgres-schema-validation.yml`: disposable PostgreSQL 15/16 schema apply and integrity test workflow.
 
-The first CI attempt found a missing composite unique key on `payments(tenant_id, shop_id, id)`. That was corrected. Follow-up CI run #3 successfully applied both drafts and passed schema-object/index checks on PostgreSQL 15 and 16. A subsequent CI run passed the first set of negative integrity tests on both versions. The latest draft further enforces that a table's `active_order_id` must refer to an order for that exact table; its regression test is currently being rerun.
+The first CI attempt found a missing composite unique key on `payments(tenant_id, shop_id, id)`. That was corrected. Follow-up CI run #3 successfully applied both drafts and passed schema-object/index checks on PostgreSQL 15 and 16. A subsequent CI run passed the first set of negative integrity tests on both versions. The latest draft further enforces that a table's `active_order_id` must refer to an order for that exact table; its regression test passed in CI run #7 on both PostgreSQL 15 and PostgreSQL 16.
 
 ## 2. Schema integrity already enforced in the draft
 
