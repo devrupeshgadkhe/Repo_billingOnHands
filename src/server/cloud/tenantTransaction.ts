@@ -96,3 +96,59 @@ export async function withTenantTransaction<T>(
     return work(client);
   });
 }
+
+export class CloudAuthorizationError extends Error {
+  constructor(message = "Tenant or shop access is not permitted.") {
+    super(message);
+    this.name = "CloudAuthorizationError";
+  }
+}
+
+/**
+ * Validates the authenticated user's active memberships and establishes RLS
+ * context in the same transaction as the caller's work. Do not split these
+ * checks from business queries across separate pooled connections.
+ */
+export async function withAuthorizedTenantTransaction<T>(
+  pool: CloudPgPool,
+  context: TenantRequestContext,
+  work: (client: CloudPgClient) => Promise<T>
+): Promise<T> {
+  assertUuid(context.userId, "userId");
+  assertUuid(context.tenantId, "tenantId");
+
+  const shopId = context.shopId ?? "";
+  if (shopId !== "") assertUuid(shopId, "shopId");
+
+  return withCloudTransaction(pool, async client => {
+    await client.query(
+      "SELECT set_config('app.user_id', $1, true)",
+      [context.userId]
+    );
+
+    const tenantMembership = await client.query<{ allowed: boolean }>(
+      "SELECT app_private.has_active_tenant_membership($1) AS allowed",
+      [context.tenantId]
+    );
+    if (tenantMembership.rows[0]?.allowed !== true) {
+      throw new CloudAuthorizationError("Active tenant membership is required.");
+    }
+
+    if (shopId) {
+      const shopMembership = await client.query<{ allowed: boolean }>(
+        "SELECT app_private.has_active_shop_membership($1, $2) AS allowed",
+        [context.tenantId, shopId]
+      );
+      if (shopMembership.rows[0]?.allowed !== true) {
+        throw new CloudAuthorizationError("Active shop membership is required.");
+      }
+    }
+
+    await client.query(
+      "SELECT set_config('app.tenant_id', $1, true), set_config('app.shop_id', $2, true)",
+      [context.tenantId, shopId]
+    );
+
+    return work(client);
+  });
+}
