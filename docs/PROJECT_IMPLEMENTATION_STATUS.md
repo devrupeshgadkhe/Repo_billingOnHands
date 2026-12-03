@@ -579,3 +579,9 @@ Implemented in `src/server/cloud/catalogStockRoutes.ts`, mounted only in `cloudS
 PostgreSQL 15/16 HTTP integration covers cashier denial, item creation/replay/search, barcode lookup, default godown creation, opening stock replay, stock_operator adjustment, insufficient-stock rejection, balances and movement history.
 
 Not implemented yet: item update/archive, barcode deletion/primary reassignment, batch management, inter-godown transfers, purchase/sales posting and frontend wiring. These must be added before calling catalog/stock migration complete. Local JSON and Electron behavior remain unchanged.
+
+Validation evidence for this slice:
+- Cloud foundation CI run: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47151333569 — TypeScript lint, cloud unit tests and production app build passed.
+- PostgreSQL integration CI run: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47151556794 — PostgreSQL 15 and 16 both passed migrations 001–008, SQL integrity tests, cloud unit tests, standalone cloud build and real HTTP/PostgreSQL integration including catalog/barcode/stock workflows.
+- The new catalog/stock router exists only on cloud-migration-phase1. A check confirmed it is absent from main and pre-production. The main branch was not changed; pre-production has no common ancestor with this working branch and was not touched.
+
