@@ -250,7 +250,7 @@ test("logout revokes the current session and clears both secure cookies", async 
     const cookies = response.headers.get("set-cookie") ?? "";
     assert.match(cookies, /__Host-boh_session=/);
     assert.match(cookies, /__Host-boh_csrf=/);
-    assert.match(cookies, /Max-Age=0/);
+    assert.match(cookies, /Expires=Thu, 01 Jan 1970 00:00:00 GMT/);
   } finally {
     await app.close();
   }
