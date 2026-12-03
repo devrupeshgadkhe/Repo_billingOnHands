@@ -1,0 +1,205 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import express from "express";
+import { Pool } from "pg";
+import test from "node:test";
+import { hashCloudPassword } from "./passwordService.ts";
+import { createCloudAuthRouter } from "./authRoutes.ts";
+import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
+import type {
+  CloudPgClient,
+  CloudPgPool,
+  CloudQueryResult
+} from "./tenantTransaction.ts";
+
+const adminUrl = process.env.TEST_DATABASE_ADMIN_URL;
+const runtimeUrl = process.env.TEST_DATABASE_RUNTIME_URL;
+const integrationEnabled = Boolean(adminUrl && runtimeUrl);
+const origin = "https://billing-on-hand.integration.test";
+const email = "cloud-auth-integration@example.test";
+const password = "Cloud-integration-password-2026";
+
+function adaptPool(pool: Pool): CloudPgPool {
+  return {
+    async connect(): Promise<CloudPgClient> {
+      const client = await pool.connect();
+      return {
+        async query<Row = unknown>(
+          sql: string,
+          values?: readonly unknown[]
+        ): Promise<CloudQueryResult<Row>> {
+          const result = await client.query(sql, values ? [...values] : undefined);
+          return {
+            rows: result.rows as Row[],
+            rowCount: result.rowCount
+          };
+        },
+        release: () => client.release()
+      };
+    }
+  };
+}
+
+function cookieValue(header: string | null, name: string): string {
+  const match = new RegExp(`(?:^|[,;]\\s*)${name}=([^;,]+)`).exec(header ?? "");
+  if (!match?.[1]) throw new Error(`Missing ${name} cookie.`);
+  return match[1];
+}
+
+test("real PostgreSQL cloud auth supports login, shared rate limiting and logout", {
+  skip: !integrationEnabled
+}, async () => {
+  const adminPool = new Pool({ connectionString: adminUrl, ssl: false });
+  const runtimePgPool = new Pool({ connectionString: runtimeUrl, ssl: false, max: 5 });
+  const cloudPool = adaptPool(runtimePgPool);
+  let server: Server | undefined;
+
+  try {
+    await adminPool.query(
+      "DELETE FROM public.app_sessions WHERE user_id = " +
+      "(SELECT id FROM public.app_users WHERE email = $1)",
+      [email]
+    );
+    await adminPool.query(
+      "DELETE FROM public.app_password_reset_tokens WHERE user_id = " +
+      "(SELECT id FROM public.app_users WHERE email = $1)",
+      [email]
+    );
+    await adminPool.query("DELETE FROM public.app_users WHERE email = $1", [email]);
+
+    const passwordHash = await hashCloudPassword(password);
+    const userInsert = await adminPool.query<{ id: string }>(
+      "INSERT INTO public.app_users(email, password_hash, display_name, status) " +
+        "VALUES ($1, $2, $3, 'active') RETURNING id",
+      [email, passwordHash, "Cloud Integration Test"]
+    );
+    const userId = userInsert.rows[0]?.id;
+    assert.ok(userId);
+
+    const app = express();
+    app.set("trust proxy", 1);
+    app.use(express.json());
+    app.use("/api/auth", createCloudAuthRouter({
+      pool: cloudPool,
+      allowedOrigins: [origin],
+      rateLimiter: new PostgresCloudRateLimitGate(cloudPool)
+    }));
+
+    server = createServer(app);
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Integration test server did not bind.");
+    }
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    const commonHeaders = {
+      origin,
+      "sec-fetch-site": "same-origin",
+      "x-forwarded-proto": "https",
+      "x-forwarded-for": "192.0.2.77"
+    };
+
+    const csrfResponse = await fetch(`${baseUrl}/api/auth/csrf`, {
+      headers: commonHeaders
+    });
+    assert.equal(csrfResponse.status, 200);
+    const csrfBody = await csrfResponse.json() as { csrfToken: string };
+    const csrfCookie = cookieValue(
+      csrfResponse.headers.get("set-cookie"),
+      "__Host-boh_csrf"
+    );
+    assert.equal(csrfCookie, csrfBody.csrfToken);
+
+    const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: {
+        ...commonHeaders,
+        cookie: `__Host-boh_csrf=${csrfCookie}`,
+        "x-csrf-token": csrfBody.csrfToken,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ email, password: "incorrect-password" })
+    });
+    assert.equal(badLogin.status, 401);
+    assert.deepEqual(await badLogin.json(), {
+      error: "Invalid email or password."
+    });
+
+    const loginResponse = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: {
+        ...commonHeaders,
+        cookie: `__Host-boh_csrf=${csrfCookie}`,
+        "x-csrf-token": csrfBody.csrfToken,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ email: ` ${email.toUpperCase()} `, password })
+    });
+    assert.equal(loginResponse.status, 200);
+    const loginBody = await loginResponse.json() as {
+      authenticated: boolean;
+      csrfToken: string;
+    };
+    assert.equal(loginBody.authenticated, true);
+
+    const setCookie = loginResponse.headers.get("set-cookie");
+    const sessionToken = cookieValue(setCookie, "__Host-boh_session");
+    const rotatedCsrf = cookieValue(setCookie, "__Host-boh_csrf");
+    assert.equal(rotatedCsrf, loginBody.csrfToken);
+    assert.match(sessionToken, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(JSON.stringify(loginBody).includes(sessionToken), false);
+
+    const sessions = await adminPool.query<{
+      token_hash: Buffer;
+      revoked_at: Date | null;
+    }>(
+      "SELECT token_hash, revoked_at FROM public.app_sessions " +
+        "WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1",
+      [userId]
+    );
+    assert.equal(sessions.rows.length, 1);
+    assert.deepEqual(
+      sessions.rows[0].token_hash,
+      createHash("sha256").update(sessionToken).digest()
+    );
+    assert.equal(sessions.rows[0].revoked_at, null);
+
+    const rateBuckets = await adminPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM app_private.cloud_rate_limit_buckets"
+    );
+    assert.ok(Number(rateBuckets.rows[0]?.count ?? 0) >= 2);
+
+    const logoutResponse = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: "POST",
+      headers: {
+        ...commonHeaders,
+        cookie: `__Host-boh_session=${sessionToken}; __Host-boh_csrf=${rotatedCsrf}`,
+        "x-csrf-token": rotatedCsrf
+      }
+    });
+    assert.equal(logoutResponse.status, 200);
+    assert.deepEqual(await logoutResponse.json(), { authenticated: false });
+
+    const revoked = await adminPool.query<{ revoked_at: Date | null }>(
+      "SELECT revoked_at FROM public.app_sessions WHERE user_id = $1",
+      [userId]
+    );
+    assert.ok(revoked.rows[0]?.revoked_at);
+  } finally {
+    if (server) {
+      await new Promise<void>((resolve, reject) =>
+        server!.close(error => error ? reject(error) : resolve())
+      );
+    }
+    await runtimePgPool.end();
+    await adminPool.query(
+      "DELETE FROM public.app_sessions WHERE user_id = " +
+      "(SELECT id FROM public.app_users WHERE email = $1)",
+      [email]
+    ).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.app_users WHERE email = $1", [email])
+      .catch(() => undefined);
+    await adminPool.end();
+  }
+});
