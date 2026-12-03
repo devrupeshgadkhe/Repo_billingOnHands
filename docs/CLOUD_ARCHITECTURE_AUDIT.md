@@ -73,3 +73,33 @@ The repository is not ready for public multi-tenant cloud deployment. Critical b
 ## Audit limitations
 
 This is a source-code review, not a penetration test. No live customer database, production environment variables, hosting settings, Neon account, Google Drive account or production logs were accessed. Complete route inventory, deployment workflow inspection, dependency scan and backup/restore verification remain open Phase 1 work.
+
+
+## Final source-audit addendum — 2026-12-03
+
+### API and security inventory
+
+The complete route list and per-route protection requirements are now recorded in [API_SECURITY_INVENTORY.md](API_SECURITY_INVENTORY.md). The audit confirms no global auth middleware and no route-level principal/tenant authorization in the inspected main handlers. The unrestricted `/api/db`, user endpoints, backup/restore, reset, import, AI and Munimji action endpoints are high-risk until protected.
+
+### Persistence and failure handling
+
+Additional verified findings:
+- `writeDb()` catches filesystem errors and does not report failure to callers. Routes may therefore respond as if a mutation succeeded when persistence failed.
+- `readDb()` falls back to demo data and a default admin account when the file cannot be read/parsed. Production must fail closed and preserve the corrupt source for recovery rather than silently returning demo state.
+- JSON persistence is whole-file, synchronous, non-transactional and has no multi-process lock or atomic replace protocol.
+- Local backup snapshots are created before a background upload; the background upload is not awaited by the mutation.
+- Webhook response handling can label a non-confirmed response as “Dispatched” success. The client can also mark a backup successful when the trigger endpoint returns a non-OK response.
+
+### Branch and release findings
+
+See [BRANCH_AND_RELEASE_AUDIT.md](BRANCH_AND_RELEASE_AUDIT.md). Main is 1.1.20; pre-production is 1.1.25. Pre-production has no common Git ancestor with main despite an existing strategy document claiming it was created from main. Branch protection is disabled on main, pre-production and the audit branch. Main CI publishes without lint/functional tests; pre-production CI runs lint/build/release-channel/Electron smoke, but not the dedicated Restaurant/Munimji E2E scripts.
+
+### External integration findings
+
+- Firebase is declared as a dependency and a Firebase app config file exists, but no active Firebase initialization/database calls were found in inspected source. Console rules remain unverified.
+- No Vercel/Cloudflare/Render/Netlify config file was found in the main repository tree. A dashboard deployment may still exist; it was not accessible in this audit.
+- The pre-production lockfile root metadata does not match package.json and omits manifest dependencies. The `npm ci || npm install` workflow fallback masks this reproducibility issue.
+
+### Audit conclusion
+
+The source audit is complete enough to establish the target architecture and phase gates. The app is **not ready for public cloud deployment**. Resolve P0 security, persistence, backup, branch-history, lockfile and CI coverage issues before a cloud pilot. This audit did not modify application source or access production data/secrets.
