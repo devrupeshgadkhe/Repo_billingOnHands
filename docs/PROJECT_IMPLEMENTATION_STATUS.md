@@ -145,3 +145,17 @@ Key implementation implications:
 - Munimji can mutate multiple collections and therefore must call authorized business services rather than writing a full state snapshot.
 
 The runtime audit is static inspection only. It does not establish behavior on the pre-production branch and no routes/tests were executed. Next: inspect the client call sites and pre-production Restaurant persistence, then revise the schema from confirmed payloads. Still no source-code, main, pre-production, database, cloud-resource, customer-data or release changes.
+
+
+## Phase 2 progress update — Restaurant branch compatibility
+
+Compared `server.ts` from `main` and `pre-production` and documented the observed order snapshot shape and lifecycle in `docs/PHASE2_RESTAURANT_COMPATIBILITY_AUDIT.md`.
+
+Confirmed from source:
+- Main table routes do not preserve the complete running-order cart snapshot.
+- Pre-production stores the running order inside each table record: draft metadata, item lines, extra charges, notes, invoice-number snapshot and update timestamp.
+- Pre-production has a stale-empty-payload merge guard and read-after-write verification for a table update.
+- Pre-production checkout constructs and appends an invoice in its own Munimji action path and updates tracked stock there. It does not use the standard invoice route in the inspected checkout block; side effects must be compared before service consolidation.
+- The beta implementation is still whole-JSON persistence; there is no database row lock/version check in the inspected route.
+
+No functional test was run, and source inspection does not prove the beta flow passes. The migration target remains normalized restaurant order header/lines/charges with a safe legacy snapshot importer. No source code, either branch, database, cloud resources, customer data, installer or release was changed.
