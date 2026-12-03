@@ -256,7 +256,7 @@ COMMIT;
 
 -- A transaction with no context cannot write shop data.
 BEGIN;
-DO $
+DO $$
 BEGIN
   BEGIN
     INSERT INTO public.parties(id,tenant_id,shop_id,name,party_type)
@@ -274,7 +274,7 @@ SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
 SELECT set_config('app.shop_id','a2000000-0000-0000-0000-000000000001',true);
 INSERT INTO public.app_sessions(id,user_id,token_hash,idle_expires_at,absolute_expires_at)
 VALUES ('a5000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001',decode(repeat('a',64),'hex'),now()+interval '1 hour',now()+interval '2 hours');
-DO $
+DO $$
 BEGIN
   IF (SELECT count(*) FROM public.app_sessions) <> 1 THEN
     RAISE EXCEPTION 'User cannot read own session';
