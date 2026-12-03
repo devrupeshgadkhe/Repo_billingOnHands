@@ -5,7 +5,8 @@ import {
 import { hashOpaqueSessionToken } from "./sessionTokens.ts";
 import {
   withCloudTransaction,
-  type CloudPgPool
+  type CloudPgPool,
+  type CloudPgClient
 } from "./tenantTransaction.ts";
 
 const SESSION_COOKIE_NAME = "__Host-boh_session";
@@ -61,7 +62,7 @@ function requireCloudSession(pool: CloudPgPool) {
 async function establishUserContext(
   pool: CloudPgPool,
   userId: string,
-  work: (client: Parameters<Parameters<typeof withCloudTransaction>[1]>[0]) => Promise<unknown>
+  work: (client: CloudPgClient) => Promise<unknown>
 ): Promise<unknown> {
   return withCloudTransaction(pool, async client => {
     await client.query(
