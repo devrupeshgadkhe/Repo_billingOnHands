@@ -254,3 +254,20 @@ Not yet done:
 - No shared rate-limit backend, proxy trust configuration or production origin config is selected.
 - Password reset HTTP flow and operational session management remain to be added.
 - Existing local login and Electron/local JSON behavior remain unchanged.
+
+
+## 15. Shared PostgreSQL rate limiter — implemented and CI-verified
+
+The rate-limit interface now has a concrete adapter:
+- `PostgresCloudRateLimitGate` uses the existing cloud PostgreSQL pool.
+- Raw IP/account limiter keys are SHA-256 hashed before SQL; no raw email is sent to the limiter table.
+- IP policy: 30 attempts per 15 minutes, 15-minute block.
+- Account policy: 10 attempts per 15 minutes, 30-minute block.
+- SQL migration 006 adds a private bucket table and atomic SECURITY DEFINER function. The runtime role can execute the function but cannot directly access the bucket table.
+- No Redis or process-local store is required; multiple API instances share counters through the same PostgreSQL database.
+
+Validation:
+- Cloud foundation run #27 passed lint, all cloud unit tests and production build: [run #27](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47137479269).
+- PostgreSQL run #37 passed on PostgreSQL 15 and 16, including migration 006, runtime-role grant isolation, independent key buckets and blocked-attempt behavior: [run #37](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47137553621).
+
+The rate limiter is implemented but not active in any deployed service because no cloud DB is provisioned and the auth router is not mounted. Retention/cleanup scheduling for old bucket rows is an operational follow-up before sustained production use.
