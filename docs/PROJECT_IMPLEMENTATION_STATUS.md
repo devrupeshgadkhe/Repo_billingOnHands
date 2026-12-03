@@ -17,7 +17,7 @@ Working branch: `cloud-migration-phase1`
 
 - `main`: `524a91b1bbc847f72650b6d27c8a0ef39640c6b0` (package version 1.1.20).
 - `pre-production`: `49bb88d2d8957bace3b295fe60686eb4cfb000e3` (package version 1.1.25).
-- `cloud-migration-phase1`: latest auth middleware validation commit `ac8f60a8f649da2ba9902553dfb4518c670f9bb9`.
+- `cloud-migration-phase1`: latest cloud runtime validation commit `1468ec2ccc3c78b4cf158e7adb2e3588edb075c5`.
 
 ## Phase 1 completed work
 
@@ -388,3 +388,25 @@ CI evidence:
 - Dependency installation, TypeScript lint, all cloud foundation tests and production application build passed.
 
 Not yet implemented: actual PostgreSQL pool/driver, login/logout HTTP endpoints, cookie issuance/clearing, CSRF/origin protection, rate limiting, route capability checks, cloud route registration or server bootstrap selection. The middleware is not wired into the existing local routes. Local JSON/Electron mode remains unchanged.
+
+
+## Phase 2 progress update — PostgreSQL driver, TLS pool and runtime lifecycle
+
+Added:
+- `pg` and `@types/pg` dependencies.
+- `src/server/cloud/dbPool.ts` — provider-neutral PostgreSQL pool adapter implementing the existing `CloudPgPool` contract. It enforces PostgreSQL URL schemes, rejects `sslmode=disable`, strips connection-string SSL overrides and uses certificate-verified TLS (`rejectUnauthorized: true`). Pool size/timeouts are bounded; health check is `SELECT 1`; close ends the pool. Connection strings are not logged or returned.
+- `src/server/cloud/dbPool.test.ts` — configuration, TLS, invalid URL, health-check and shutdown tests.
+- `src/server/cloud/cloudRuntime.ts` — local mode never creates a PostgreSQL pool; cloud mode fails startup on missing/invalid config or failed health check and closes the pool on failure.
+- `src/server/cloud/cloudRuntime.test.ts` — local isolation, cloud health-check, fail-closed startup and shutdown tests.
+
+CI evidence:
+- Pool adapter run #12: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47131039956) — success.
+- Runtime lifecycle run #13: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47131433316) — success.
+- Runtime lifecycle run #14: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47131443316) — success.
+- All runs passed dependency installation, TypeScript lint, cloud unit tests and production application build.
+
+Boundary:
+- The PostgreSQL pool and runtime factory are not yet wired into `server.ts`; no cloud API listener/routes are exposed.
+- No provider account/database/credential has been provisioned.
+- SSL uses strict certificate verification. Provider-specific CA requirements and connection limits still need confirmation before deployment.
+- Existing local JSON/Electron persistence remains the default and unchanged.
