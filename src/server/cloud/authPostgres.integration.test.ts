@@ -515,7 +515,338 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(openingReplay.status, 201);
     assert.deepEqual(await openingReplay.json(), openingBody);
 
-    const insufficientStock = await fetch(
+    await adminPool.query(
+      "UPDATE public.shop_memberships SET role = 'stock_operator' WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3",
+      [tenantId, shopId, userId]
+    );
+    const stockOperatorAdjustment = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/adjustments",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "stock-operator-in-001"
+        },
+        body: JSON.stringify({
+          itemId: itemCreatedBody.item.id, godownId: godownBody.godown.id,
+          movementType: "adjustment_in", quantity: "1.000", reason: "Stock operator recount"
+        })
+      }
+    );
+    assert.equal(stockOperatorAdjustment.status, 201);
+    await adminPool.query(
+      "UPDATE public.shop_memberships SET role = 'shop_owner' WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3",
+      [tenantId, shopId, userId]
+    );
+
+
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/adjustments",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "stock-out-owner-001"
+        },
+        body: JSON.stringify({
+          itemId: itemCreatedBody.item.id, godownId: godownBody.godown.id,
+          movementType: "adjustment_out", quantity: "13.000", reason: "Should be rejected"
+        })
+      }
+    );
+    assert.equal(insufficientStock.status, 409);
+
+    const stockBalances = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock?q=Rice",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(stockBalances.status, 200);
+    const stockBalanceBody = await stockBalances.json() as { items: Array<{ quantity: string; item_id: string }> };
+    assert.equal(stockBalanceBody.items.length, 1);
+    assert.equal(stockBalanceBody.items[0]?.quantity, "11.500");
+
+    const movementHistory = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/movements?itemId=" + itemCreatedBody.item.id,
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(movementHistory.status, 200);
+    const movementBody = await movementHistory.json() as { items: Array<{ movement_type: string; quantity_delta: string }> };
+    assert.equal(movementBody.items.length, 2);
+    assert.equal(movementBody.items[0]?.movement_type, "opening");
+    assert.equal(movementBody.items[0]?.quantity_delta, "10.500");
+
+    const partyCreateResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "content-type": "application/json",
+          "Idempotency-Key": "party-create-owner-001"
+        },
+        body: JSON.stringify({
+          name: "New Cloud Customer",
+          partyType: "customer",
+          phone: "9123456789",
+          email: "customer@example.test",
+          creditLimit: "12500.50",
+          creditDays: 30
+        })
+      }
+    );
+    assert.equal(partyCreateResponse.status, 201);
+    const createdPartyBody = await partyCreateResponse.json() as {
+      party: { id: string; name: string; creditLimit: string; creditDays: number };
+    };
+    const createdParty = createdPartyBody;
+    assert.equal(createdParty.party.name, "New Cloud Customer");
+    assert.equal(createdParty.party.creditLimit, "12500.50");
+    assert.equal(createdParty.party.creditDays, 30);
+
+    const partyReplayResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "content-type": "application/json",
+          "Idempotency-Key": "party-create-owner-001"
+        },
+        body: JSON.stringify({
+          creditDays: 30,
+          creditLimit: "12500.50",
+          email: "customer@example.test",
+          phone: "9123456789",
+          partyType: "customer",
+          name: "New Cloud Customer"
+        })
+      }
+    );
+    assert.equal(partyReplayResponse.status, 201);
+    assert.deepEqual(await partyReplayResponse.json(), createdPartyBody);
+
+    const partyConflictResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "content-type": "application/json",
+          "Idempotency-Key": "party-create-owner-001"
+        },
+        body: JSON.stringify({ name: "Different Customer", partyType: "customer" })
+      }
+    );
+    assert.equal(partyConflictResponse.status, 409);
+
+    const createdPartyAudit = await adminPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM public.audit_logs " +
+      "WHERE tenant_id = $1 AND shop_id = $2 AND action = 'party.created'",
+      [tenantId, shopId]
+    );
+    assert.equal(Number(createdPartyAudit.rows[0]?.count ?? 0), 1);
+
+    const partyListAfterCreate = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties?q=New%20Cloud",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(partyListAfterCreate.status, 200);
+    const partyListAfterBody = await partyListAfterCreate.json() as {
+      items: Array<{ id: string; name: string }>;
+      total: number;
+    };
+    assert.equal(partyListAfterBody.total, 1);
+    assert.equal(partyListAfterBody.items[0]?.id, createdParty.party.id);
+
+    const profilePatchResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "content-type": "application/json",
+          "Idempotency-Key": "profile-patch-owner-001"
+        },
+        body: JSON.stringify({
+          displayName: "Updated Cloud Shop",
+          signatureText: "For Updated Cloud Shop"
+        })
+      }
+    );
+    assert.equal(profilePatchResponse.status, 200);
+    const updatedProfile = await profilePatchResponse.json() as {
+      profile: { displayName: string; signatureText: string };
+    };
+    assert.equal(updatedProfile.profile.displayName, "Updated Cloud Shop");
+    assert.equal(updatedProfile.profile.signatureText, "For Updated Cloud Shop");
+
+    const replayedProfilePatch = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "content-type": "application/json",
+          "Idempotency-Key": "profile-patch-owner-001"
+        },
+        body: JSON.stringify({
+          signatureText: "For Updated Cloud Shop",
+          displayName: "Updated Cloud Shop"
+        })
+      }
+    );
+    assert.equal(replayedProfilePatch.status, 200);
+    assert.deepEqual(
+      await replayedProfilePatch.json(),
+      { profile: updatedProfile.profile }
+    );
+
+    const conflictingProfilePatch = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
+          "content-type": "application/json",
+          "Idempotency-Key": "profile-patch-owner-001"
+        },
+        body: JSON.stringify({ displayName: "Different Payload" })
+      }
+    );
+    assert.equal(conflictingProfilePatch.status, 409);
+
+    const profileAudit = await adminPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM public.audit_logs " +
+      "WHERE tenant_id = $1 AND shop_id = $2 AND action = 'shop.profile.updated'",
+      [tenantId, shopId]
+    );
+    assert.equal(Number(profileAudit.rows[0]?.count ?? 0), 1);
+
+    await adminPool.query(
+      "UPDATE public.shop_memberships SET role = 'cashier' " +
+      "WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3",
+      [tenantId, shopId, userId]
+    );
+
+    const authorizedShopContext = {
+      userId,
+      tenantId,
+      shopId
+    };
+    const permittedSale = await withAuthorizedShopTransaction(
+      cloudPool,
+      authorizedShopContext,
+      "sales.create",
+      async client => {
+        const result = await client.query<{ count: string }>(
+          "SELECT count(*)::text AS count FROM public.shop_memberships"
+        );
+        return Number(result.rows[0]?.count ?? 0);
+      }
+    );
+    assert.equal(permittedSale, 1);
+
+    await assert.rejects(
+      withAuthorizedShopTransaction(
+        cloudPool,
+        authorizedShopContext,
+        "sales.cancel_posted",
+        async () => "must not run"
+      ),
+      CloudAuthorizationError
+    );
+
+    const rateBuckets = await adminPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM app_private.cloud_rate_limit_buckets"
+    );
+    assert.ok(Number(rateBuckets.rows[0]?.count ?? 0) >= 2);
+
+    const logoutResponse = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: "POST",
+      headers: {
+        ...commonHeaders,
+        cookie: `__Host-boh_session=${sessionToken}; __Host-boh_csrf=${rotatedCsrf}`,
+        "x-csrf-token": rotatedCsrf
+      }
+    });
+    assert.equal(logoutResponse.status, 200);
+    assert.deepEqual(await logoutResponse.json(), { authenticated: false });
+
+    const revoked = await adminPool.query<{ revoked_at: Date | null }>(
+      "SELECT revoked_at FROM public.app_sessions WHERE user_id = $1",
+      [userId]
+    );
+    assert.ok(revoked.rows[0]?.revoked_at);
+  } finally {
+    await adminPool.query(
+      "DELETE FROM public.audit_logs WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.shop_memberships WHERE user_id = " +
+      "(SELECT id FROM public.app_users WHERE email = $1)",
+      [email]
+    ).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.tenant_memberships WHERE user_id = " +
+      "(SELECT id FROM public.app_users WHERE email = $1)",
+      [email]
+    ).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.idempotency_keys WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.stock_movements WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.stock_balances WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.item_barcodes WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.item_batches WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.items WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.godowns WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.parties WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.business_profiles WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.shops WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
+    await adminPool.query(
+      "DELETE FROM public.tenants WHERE slug IN ($1, $2)",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
+    if (server) {
+      await new Promise<void>((resolve, reject) =>
+        server!.close(error => error ? reject(error) : resolve())
+      );
+    }
+    await runtimePgPool.end();
+    await adminPool.query(
+      "DELETE FROM public.app_sessions WHERE user_id = " +
+      "(SELECT id FROM public.app_users WHERE email = $1)",
+      [email]
+    ).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.app_users WHERE email = $1", [email])
+      .catch(() => undefined);
+    await adminPool.end();
+  }
+});
+
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/adjustments",
       {
         method: "POST",
