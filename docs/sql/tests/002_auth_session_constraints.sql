@@ -48,7 +48,7 @@ BEGIN
   -- A revocation reason and timestamp must be supplied together.
   BEGIN
     INSERT INTO app_sessions (user_id, token_hash, idle_expires_at, absolute_expires_at, revoked_at)
-    VALUES ('d00000000-0000-4000-8000-000000000001', decode(repeat('12', 32), 'hex'), now() + interval '1 hour', now() + interval '1 day', now());
+    VALUES ('d0000000-0000-4000-8000-000000000001', decode(repeat('12', 32), 'hex'), now() + interval '1 hour', now() + interval '1 day', now());
     RAISE EXCEPTION 'Expected incomplete revocation metadata to be rejected';
   EXCEPTION WHEN check_violation THEN
     NULL;
