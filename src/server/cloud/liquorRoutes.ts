@@ -3,6 +3,7 @@ import { Router } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
+import { hasShopCapability } from "./shopAuthorization.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY = /^[A-Za-z0-9._:-]{16,128}$/;
@@ -604,6 +605,150 @@ export function createLiquorRouter(pool: CloudPgPool) {
     }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Counter sale number or idempotency key already exists."});return;}next(error);}
   });
 
+
+
+  router.post("/tenants/:tenantId/shops/:shopId/liquor/wholesale-sales",async(req,res,next)=>{
+    try{
+      const {tenantId,shopId}=req.params,key=req.get("idempotency-key");
+      if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+      if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const body=req.body as Record<string,unknown>|null;
+      if(!body||typeof body!=="object"||Array.isArray(body)){res.status(400).json({error:"A wholesale sale object is required."});return;}
+      const allowed=new Set(["invoiceNumber","invoiceDate","partyId","rateCardId","godownId","notes","lines"]);
+      if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Wholesale sale contains unsupported properties."});return;}
+      const invoiceNumber=typeof body.invoiceNumber==="string"?body.invoiceNumber.trim():"";
+      const invoiceDate=typeof body.invoiceDate==="string"?body.invoiceDate:"";
+      if(!invoiceNumber||invoiceNumber.length>80||! /^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)||Number.isNaN(Date.parse(invoiceDate+"T00:00:00Z"))){res.status(400).json({error:"Invoice number and date are required."});return;}
+      const partyId=String(body.partyId??"");
+      if(!UUID.test(partyId)||!UUID.test(String(body.godownId??""))){res.status(400).json({error:"A valid wholesale party and stock location are required."});return;}
+      const rateCardId=body.rateCardId==null||body.rateCardId===""?null:String(body.rateCardId);
+      if(rateCardId&&!UUID.test(rateCardId)){res.status(400).json({error:"Rate card ID is invalid."});return;}
+      const notes=typeof body.notes==="string"?body.notes.trim():"";
+      if(notes.length>2000){res.status(400).json({error:"Invoice notes are too long."});return;}
+      if(!Array.isArray(body.lines)||body.lines.length<1||body.lines.length>200){res.status(400).json({error:"At least one and at most 200 wholesale lines are required."});return;}
+      let lines:Array<{itemId:string;caseQuantity:string;looseBottles:string;rateBasis:"bottle"|"case";unitRate:string|null;overrideReason:string|null}>;
+      try{
+        lines=body.lines.map((value,index)=>{
+          if(!value||typeof value!=="object"||Array.isArray(value))throw new TypeError("Wholesale line "+(index+1)+" is invalid.");
+          const row=value as Record<string,unknown>,itemId=String(row.itemId??"");
+          if(!UUID.test(itemId))throw new TypeError("Wholesale line "+(index+1)+" needs a valid product.");
+          const qty=(v:unknown)=>typeof v==="number"?String(v):typeof v==="string"?v.trim():"";
+          const cases=qty(row.caseQuantity??"0"),loose=qty(row.looseBottles??"0");
+          if(!/^(?:0|[1-9]\d{0,12})(?:\.\d{1,3})?$/.test(cases)||!/^(?:0|[1-9]\d{0,12})(?:\.\d{1,3})?$/.test(loose)||Number(cases)+Number(loose)<=0||!Number.isInteger(Number(cases))||!Number.isInteger(Number(loose)))throw new TypeError("Wholesale case and loose bottle quantities must be whole numbers and total more than zero.");
+          if(row.rateBasis!=="bottle"&&row.rateBasis!=="case")throw new TypeError("Wholesale rate basis must be bottle or case.");
+          let unitRate:string|null=null;
+          if(row.unitRate!==undefined&&row.unitRate!==null&&row.unitRate!==""){
+            unitRate=qty(row.unitRate);if(!/^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/.test(unitRate))throw new TypeError("Wholesale unit rate is invalid.");
+          }
+          const overrideReason=row.overrideReason==null?null:String(row.overrideReason).trim();
+          if(overrideReason&&overrideReason.length>300)throw new TypeError("Rate override reason is too long.");
+          return{itemId,caseQuantity:cases,looseBottles:loose,rateBasis:row.rateBasis,unitRate,overrideReason};
+        });
+      }catch(error){res.status(400).json({error:error instanceof Error?error.message:"Wholesale lines are invalid."});return;}
+      const canonical={invoiceNumber,invoiceDate,partyId,rateCardId,godownId:body.godownId,notes,lines};
+      const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
+      const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"sales.create",async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
+        const prior=await client.query<{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}>(
+          "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);
+        if(prior.rows[0]){
+          const row=prior.rows[0];if(row.request_hash===hash&&row.response_status&&row.response_body)return{status:row.response_status,body:row.response_body};
+          return{status:409,body:{error:"Idempotency key is already used or processing."}};
+        }
+        await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
+        const party=await client.query<{name:string;party_type:string;gstin:string}>(
+          "SELECT name,party_type,gstin FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",[tenantId,shopId,partyId]);
+        if(!party.rows[0]||!["customer","both"].includes(party.rows[0].party_type))return{status:400,body:{error:"Selected party is not an active customer/wholesale party."}};
+        const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,body.godownId]);
+        if(!godown.rows[0])return{status:400,body:{error:"Stock location was not found for this shop."}};
+        let selectedCardId=rateCardId;
+        if(selectedCardId){
+          const card=await client.query<{id:string;party_id:string|null}>(
+            "SELECT id,party_id FROM public.liquor_rate_cards WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true AND effective_from<=$4::date AND (effective_to IS NULL OR effective_to>=$4::date)",
+            [tenantId,shopId,selectedCardId,invoiceDate]);
+          if(!card.rows[0]||(card.rows[0].party_id!==null&&card.rows[0].party_id!==partyId))return{status:400,body:{error:"Selected rate card is not active for this party and invoice date."}};
+        }else{
+          const card=await client.query<{id:string}>(
+            "SELECT id FROM public.liquor_rate_cards WHERE tenant_id=$1 AND shop_id=$2 AND is_active=true AND effective_from<=$3::date AND (effective_to IS NULL OR effective_to>=$3::date) AND (party_id=$4 OR party_id IS NULL) ORDER BY (party_id=$4) DESC,effective_from DESC,created_at DESC LIMIT 1",
+            [tenantId,shopId,invoiceDate,partyId]);
+          selectedCardId=card.rows[0]?.id??null;
+        }
+        const profiles=await client.query<{item_id:string;bottles_per_case:number;name:string;hsn:string;purchase_price:string}>(
+          "SELECT p.item_id,p.bottles_per_case,i.name,i.hsn,i.purchase_price::text FROM public.liquor_item_profiles p JOIN public.items i ON i.tenant_id=p.tenant_id AND i.shop_id=p.shop_id AND i.id=p.item_id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.item_id=ANY($3::uuid[]) AND i.is_active=true",
+          [tenantId,shopId,lines.map(x=>x.itemId)]);
+        const profileMap=new Map(profiles.rows.map(x=>[x.item_id,x]));
+        if(profileMap.size!==new Set(lines.map(x=>x.itemId)).size)return{status:400,body:{error:"Every wholesale line must reference an active Wine Shop product."}};
+        const rateRows=selectedCardId?await client.query<{item_id:string;rate_basis:string;unit_rate:string;bottles_per_case_snapshot:number|null}>(
+          "SELECT item_id,rate_basis,unit_rate::text,bottles_per_case_snapshot FROM public.liquor_rate_card_lines WHERE tenant_id=$1 AND shop_id=$2 AND rate_card_id=$3",
+          [tenantId,shopId,selectedCardId]):{rows:[] as Array<{item_id:string;rate_basis:string;unit_rate:string;bottles_per_case_snapshot:number|null}>};
+        const rateMap=new Map(rateRows.rows.map(x=>[x.item_id+":"+x.rate_basis,x]));
+        const member=await client.query<{role:string;permissions:unknown}>(
+          "SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",
+          [tenantId,shopId,userId]);
+        const canOverride=!!member.rows[0]&&hasShopCapability(member.rows[0].role,member.rows[0].permissions,"liquor.rate_card.manage");
+        const prepared=lines.map(line=>{
+          const profile=profileMap.get(line.itemId)!;
+          const rate=rateMap.get(line.itemId+":"+line.rateBasis);
+          const effectiveRate=line.unitRate??rate?.unit_rate??null;
+          if(effectiveRate===null)throw new TypeError("A saved rate or explicit rate is required for each product and rate basis.");
+          const isOverride=!!rate&&Number(effectiveRate)!==Number(rate.unit_rate);
+          if(isOverride&&(!canOverride||!line.overrideReason))throw new TypeError("A rate override requires manager/owner permission and a reason.");
+          if(!rate&&line.unitRate!==null&&(!canOverride||!line.overrideReason))throw new TypeError("Manual rates without a saved rate require manager/owner permission and a reason.");
+          const bottles=Number(line.caseQuantity)*Number(profile.bottles_per_case)+Number(line.looseBottles);
+          const amount=line.rateBasis==="case"
+            ?Number(line.caseQuantity)*Number(effectiveRate)+Number(line.looseBottles)*Number(effectiveRate)/Number(profile.bottles_per_case)
+            :bottles*Number(effectiveRate);
+          const perBottle=line.rateBasis==="case"?Number(effectiveRate)/Number(profile.bottles_per_case):Number(effectiveRate);
+          return{...line,profile,rate:effectiveRate,bottles,amount:Number(amount.toFixed(2)),perBottle,caseSnapshot:profile.bottles_per_case,override:isOverride||!rate};
+        });
+        const required=new Map<string,number>();for(const line of prepared)required.set(line.itemId,(required.get(line.itemId)??0)+line.bottles);
+        for(const [itemId,qty] of required){
+          const stock=await client.query<{quantity:string}>(
+            "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",
+            [tenantId,shopId,itemId,body.godownId]);
+          const available=Number(stock.rows[0]?.quantity??0);
+          if(available<qty)return{status:409,body:{error:"Insufficient bottle stock for wholesale sale.",itemId,available:available.toFixed(3),required:qty.toFixed(3)}};
+        }
+        const subtotal=Number(prepared.reduce((s,x)=>s+x.amount,0).toFixed(2));
+        const invoice=await client.query<{id:string}>(
+          "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,total_amount,paid_amount,remaining_amount,status,payment_type,notes,created_by,posted_at) " +
+          "VALUES($1,$2,$3,'sale',$4,$5,$6,$7,$8,$8,0,$8,'posted','unpaid',$9,$10,now()) RETURNING id",
+          [tenantId,shopId,invoiceNumber,invoiceDate,partyId,party.rows[0].name,party.rows[0].gstin,subtotal.toFixed(2),notes,userId]);
+        const invoiceId=invoice.rows[0]?.id;if(!invoiceId)throw new Error("Wholesale invoice could not be posted.");
+        const saved=[];
+        for(let index=0;index<prepared.length;index++){
+          const line=prepared[index]!,lineIdResult=await client.query<{id:string}>(
+            "INSERT INTO public.invoice_lines(tenant_id,shop_id,invoice_id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity,unit,unit_price,amount_before_tax,tax_amount,total_amount,extra_snapshot) " +
+            "VALUES($1,$2,$3,$4,$5,$6,$7,$8,'BTL',$9,$10,0,$10,$11::jsonb) RETURNING id",
+            [tenantId,shopId,invoiceId,index+1,line.itemId,line.profile.name,line.profile.hsn,line.bottles,line.perBottle.toFixed(4),line.amount.toFixed(2),JSON.stringify({rateBasis:line.rateBasis,unitRate:line.rate,bottlesPerCaseSnapshot:line.caseSnapshot,overrideReason:line.overrideReason})]);
+          const lineId=lineIdResult.rows[0]?.id;if(!lineId)throw new Error("Wholesale invoice line could not be created.");
+          await client.query("UPDATE public.stock_balances SET quantity=quantity-$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,line.itemId,body.godownId,line.bottles]);
+          const cost=await client.query<{unit_cost:string}>(
+            "SELECT COALESCE((SELECT landed_cost_per_bottle FROM public.liquor_purchase_lines pl JOIN public.liquor_purchase_receipts pr ON pr.tenant_id=pl.tenant_id AND pr.shop_id=pl.shop_id AND pr.id=pl.receipt_id WHERE pl.tenant_id=$1 AND pl.shop_id=$2 AND pl.item_id=$3 AND pr.status='posted' ORDER BY pr.receipt_date DESC,pr.created_at DESC LIMIT 1),0)::numeric(18,4)::text AS unit_cost",
+            [tenantId,shopId,line.itemId]);
+          await client.query(
+            "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,'BTL','liquor_wholesale_sale',$6,$7,$8,$9,'Liquor wholesale invoice')",
+            [tenantId,shopId,line.itemId,body.godownId,(-line.bottles).toFixed(3),invoiceId,lineId,cost.rows[0]?.unit_cost??"0",userId]);
+          saved.push({id:lineId,itemId:line.itemId,bottleQuantity:line.bottles,rateBasis:line.rateBasis,unitRate:line.rate,lineTotal:line.amount.toFixed(2),override:line.override});
+        }
+        await client.query(
+          "INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,'sale_invoice',$5,0,$5,'liquor_wholesale_invoice',$6,$7,$8)",
+          [tenantId,shopId,partyId,invoiceDate,subtotal.toFixed(2),invoiceId,"Liquor wholesale invoice "+invoiceNumber,userId]);
+        const responseBody={invoice:{id:invoiceId,invoiceNumber,invoiceDate,partyId,partyName:party.rows[0].name,rateCardId:selectedCardId,status:"posted",subtotal:subtotal.toFixed(2),totalAmount:subtotal.toFixed(2),paidAmount:"0.00",remainingAmount:subtotal.toFixed(2),lines:saved}};
+        await client.query(
+          "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.wholesale_sale.posted','invoice',$4,$5::jsonb,$6)",
+          [tenantId,shopId,userId,invoiceId,JSON.stringify(responseBody),randomUUID()]);
+        await client.query("UPDATE public.idempotency_keys SET response_status=201,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(responseBody)]);
+        return{status:201,body:responseBody};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){
+      if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Invoice number or idempotency key already exists."});return;}
+      if(error instanceof TypeError){res.status(400).json({error:error.message});return;}
+      next(error);
+    }
+  });
 
   router.post("/tenants/:tenantId/shops/:shopId/liquor/closings",async(req,res,next)=>{
     try{
