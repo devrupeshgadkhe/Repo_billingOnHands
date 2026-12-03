@@ -48,7 +48,7 @@ const ROLE_DEFAULTS: Readonly<Record<ShopRole, ReadonlySet<ShopCapability>>> = {
     "purchase.create", "payment.receive", "payment.make", "stock.read",
     "stock.adjust", "stock.transfer", "reports.operational.read", "offers.manage",
     "restaurant.order.manage", "restaurant.kot.manage",
-    "liquor.purchase.manage", "liquor.counter_sale.create"
+    "liquor.purchase.manage", "liquor.counter_sale.create", "liquor.rate_card.manage", "liquor.day_close.finalize"
   ]),
   cashier: new Set([
     "shop.profile.read", "catalog.read", "party.read", "sales.create",
