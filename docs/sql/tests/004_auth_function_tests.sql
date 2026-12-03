@@ -4,7 +4,7 @@
 
 -- Add a locked identity to prove session creation fails closed for disabled accounts.
 INSERT INTO public.app_users(id,email,password_hash,display_name,status)
-VALUES ('g0000000-0000-0000-0000-000000000007','locked@example.test','$argon2id$fixture','Locked User','locked');
+VALUES ('70000000-0000-0000-0000-000000000007','locked@example.test','$argon2id$fixture','Locked User','locked');
 
 DO $$
 DECLARE
@@ -148,7 +148,7 @@ BEGIN
 
   BEGIN
     PERFORM app_private.create_auth_session(
-      'g0000000-0000-0000-0000-000000000007',
+      '70000000-0000-0000-0000-000000000007',
       decode(repeat('f',64),'hex'),
       now() + interval '1 hour',
       now() + interval '2 hours'
