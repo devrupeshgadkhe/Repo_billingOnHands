@@ -274,3 +274,9 @@ Added draft SQL objects:
 - Updated PostgreSQL 15/16 schema validation workflow to apply the third draft and run the new tests.
 
 The SQL is still a draft and is validated only through disposable CI. It is not connected to the application; no real user/session data was changed. Cloud login must not accept legacy plaintext credentials; the proposed safe cutover is forced password reset and revocation of legacy sessions. Session lifetimes and Electron credential transport remain decisions requiring approval.
+
+Authentication schema CI evidence:
+- GitHub Actions run #13: [PostgreSQL Schema Draft Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47114109270) — **success**.
+- PostgreSQL 15 and PostgreSQL 16 jobs both passed.
+- Both jobs applied drafts 001, 002 and 003, ran existing tenant/shop integrity negative tests, and ran the new authentication session constraint tests.
+- This validates DDL application and listed constraints only; it does not validate password hashing code, live session middleware, cookie/CSRF behavior, RLS or end-to-end login.
