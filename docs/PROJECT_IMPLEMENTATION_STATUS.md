@@ -529,3 +529,20 @@ CI:
 - Cloud authentication integration run #34: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47144708944 — PostgreSQL 15 and 16 both passed migrations, unit/config tests, standalone cloud build, tenant/shop isolation and real HTTP integration including capability checks.
 
 These helpers are the authorization foundation for future business routes; no invoice, stock, restaurant or liquor CRUD routes have been migrated.
+
+
+## Phase 2 progress update — first read-only shop business API
+
+Added a first cloud business endpoint without changing the local client:
+- Extracted reusable verified session middleware to src/server/cloud/cloudSession.ts.
+- Added GET /api/v2/tenants/:tenantId/shops/:shopId/profile in src/server/cloud/shopProfileRoutes.ts.
+- The route derives user identity from the HttpOnly session cookie, validates active tenant and shop membership in the same PostgreSQL transaction, enforces shop.profile.read, and queries business_profiles under RLS.
+- The response is a safe profile DTO only: legal/display name, GSTIN, address, state/city/pincode, phone/email, signature text and logo URL. Bank and UPI details and regulatory license fields are not exposed.
+- The route is mounted only in cloudServer.ts. Existing local server, Electron and frontend calls are unchanged.
+- Real PostgreSQL 15/16 HTTP integration seeds a profile, authenticates a cashier, reads the profile under RLS and verifies the response does not include bankDetails.
+
+CI:
+- Cloud foundation run #60: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47146065856 — success.
+- Cloud authentication integration run #41: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47146065871 — PostgreSQL 15 and 16 both success, including standalone cloud build and real shop-profile HTTP read under RLS.
+
+This is read-only only. Shop profile writes, settings, parties, items, inventory, invoices, restaurant orders and liquor workflows remain unimplemented in cloud APIs.
