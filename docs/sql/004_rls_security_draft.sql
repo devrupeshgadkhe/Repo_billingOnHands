@@ -272,3 +272,5 @@ GRANT SELECT ON public.tenants, public.tenant_memberships, public.shops,
   public.shop_memberships TO billing_app_runtime;
 
 COMMIT;
+
+-- CI trigger marker: RLS migration is validated by the updated PostgreSQL 15/16 workflow.
