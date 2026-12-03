@@ -7,6 +7,7 @@ import {
   withCloudTransaction,
   withTenantTransaction,
   withAuthorizedTenantTransaction,
+  withAuthorizedShopTransaction,
   CloudAuthorizationError,
   type CloudPgClient,
   type CloudPgPool,
@@ -233,6 +234,64 @@ test("tenant membership denial prevents tenant context and work", async () => {
     "SELECT app_private.has_active_tenant_membership($1) AS allowed",
     "ROLLBACK"
   ]);
+});
+
+
+test("shop capability is checked after membership and RLS scope in the same transaction", async () => {
+  const pool = new FakePool();
+  pool.client.resultRows.set(
+    "SELECT app_private.has_active_tenant_membership($1) AS allowed",
+    [{ allowed: true }]
+  );
+  pool.client.resultRows.set(
+    "SELECT app_private.has_active_shop_membership($1, $2) AS allowed",
+    [{ allowed: true }]
+  );
+  pool.client.resultRows.set(
+    "SELECT role, permissions FROM public.shop_memberships WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3 AND status = 'active' LIMIT 1",
+    [{ role: "cashier", permissions: {} }]
+  );
+
+  const result = await withAuthorizedShopTransaction(pool, {
+    userId: "a0000000-0000-0000-0000-000000000001",
+    tenantId: "10000000-0000-0000-0000-000000000001",
+    shopId: "a2000000-0000-0000-0000-000000000001"
+  }, "sales.create", async () => "sale permitted");
+
+  assert.equal(result, "sale permitted");
+  assert.equal(pool.client.calls.at(-2)?.sql.includes("public.shop_memberships"), true);
+  assert.equal(pool.client.calls.at(-1)?.sql, "COMMIT");
+});
+
+test("shop capability denial rolls back before protected business work", async () => {
+  const pool = new FakePool();
+  pool.client.resultRows.set(
+    "SELECT app_private.has_active_tenant_membership($1) AS allowed",
+    [{ allowed: true }]
+  );
+  pool.client.resultRows.set(
+    "SELECT app_private.has_active_shop_membership($1, $2) AS allowed",
+    [{ allowed: true }]
+  );
+  pool.client.resultRows.set(
+    "SELECT role, permissions FROM public.shop_memberships WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3 AND status = 'active' LIMIT 1",
+    [{ role: "cashier", permissions: {} }]
+  );
+  let workCalled = false;
+
+  await assert.rejects(
+    withAuthorizedShopTransaction(pool, {
+      userId: "a0000000-0000-0000-0000-000000000001",
+      tenantId: "10000000-0000-0000-0000-000000000001",
+      shopId: "a2000000-0000-0000-0000-000000000001"
+    }, "sales.cancel_posted", async () => {
+      workCalled = true;
+    }),
+    CloudAuthorizationError
+  );
+
+  assert.equal(workCalled, false);
+  assert.equal(pool.client.calls.at(-1)?.sql, "ROLLBACK");
 });
 
 test("work failure rolls back and releases the checked-out connection", async () => {
