@@ -544,7 +544,7 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
       const request=Object.fromEntries(Object.keys(patch).sort().map(k=>[k,patch[k]]));
       const hash=createHash("sha256").update(JSON.stringify({itemId,batchId,patch:request})).digest("hex");
       const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"catalog.manage",async client=>{
-        const selected=await client.query(
+        const selected=await client.query<{id:string;batch_number:string;manufacture_date:string|null;expiry_date:string|null;purchase_price:string|null;sale_price:string|null;mrp:string|null;created_at:Date}>(
           "SELECT id,batch_number,manufacture_date,expiry_date,purchase_price::text,sale_price::text,mrp::text,created_at FROM public.item_batches WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND id=$4 FOR UPDATE",
           [tenantId,shopId,itemId,batchId]
         );
@@ -555,7 +555,7 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
         if(reservation.replay)return reservation.replay;
         if(Object.prototype.hasOwnProperty.call(patch,"batchNumber")&&patch.batchNumber!==current.batch_number||
            Object.prototype.hasOwnProperty.call(patch,"purchasePrice")&&patch.purchasePrice!==current.purchase_price){
-          const history=await client.query(
+          const history=await client.query<{has_history:boolean}>(
             "SELECT EXISTS(SELECT 1 FROM public.stock_movements WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND batch_id=$4) OR EXISTS(SELECT 1 FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND batch_id=$4 AND quantity<>0) AS has_history",
             [tenantId,shopId,itemId,batchId]
           );
