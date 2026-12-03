@@ -103,20 +103,23 @@ Updated 2026-12-03. The Wine/Liquor workflow is **partially implemented on `clou
 - Counter sales:
   - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/counter-sales`
   - Aggregated bottle sales, cash/UPI/card/other split, stock validation and stock deduction.
+- Stock events:
+  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/stock-events`
+  - Controlled breakage, wastage, sale return, purchase return and stock adjustment events; appends signed stock movements and audit records.
 - Daily closing:
   - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/closings`
-  - Calculates opening + inward + returns − wholesale − counter − breakage + adjustments, stores physical count/variance and finalizes the close. There is no update route for finalized closings.
+  - Calculates opening + inward + returns − wholesale − counter − breakage + adjustments, stores physical count/variance and finalizes the close.
+  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/closings/:closingId/reverse` — owner-authorized, reason-required reversal. Reversed closes remain in the audit trail and the date/shift can be closed again.
 - Reports:
   - `GET /api/v2/tenants/:tenantId/shops/:shopId/liquor/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD`
-  - Daily/monthly purchase and sales summaries, wholesale/party outstanding, TCS components, stock valuation and gross profit/COGS estimate.
+  - Daily/monthly purchase and sales summaries, wholesale/party outstanding, TCS components, stock valuation, COGS, gross profit and breakage/wastage expense estimate.
 - All write operations use shop-scoped authorization, idempotency keys and audit logs. Every liquor route checks the selected shop is an active `wine_shop`; non-wine modes are denied.
 - PostgreSQL integration coverage exercises product master, purchase inward/TCS, rate cards, wholesale invoice/party ledger, counter sale, daily close, report totals and non-wine mode denial.
 
 ### Remaining before production-ready completion
 
 - Dedicated frontend screens and end-to-end user workflows for product master, purchase inward, rate cards, wholesale, counter sales, daily close and reports. The existing React/Electron application still uses its local `/api/db` state path; it is not yet wired to these cloud endpoints.
-- Formal close reversal/reopen process with approval, immutable reversal audit and adjustment handling.
-- Explicit breakage, wastage, returns and supplier-return workflows.
+- Formal sale/purchase return documents linked to original invoices and corresponding party-ledger reversals; stock event adjustments are currently supported without full return-document linkage.
 - Configurable statutory/excise/tax rules and compliance review by a Maharashtra liquor-domain professional before live use; current TCS/tax fields store supplied metadata only and do not calculate statutory rates.
 - Full P&L treatment for discounts, returns, expenses and tax liabilities; current gross profit is a stock-cost estimate from posted movement cost snapshots.
 - Broader automated tests for concurrent posting, permission override boundaries, returns, multiple godowns/shifts, partial stock and tax edge cases.
