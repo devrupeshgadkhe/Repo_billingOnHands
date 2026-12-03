@@ -951,6 +951,46 @@ export function createLiquorRouter(pool: CloudPgPool) {
     }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"A closing already exists for this date and shift."});return;}next(error);}
   });
 
+
+  router.post("/tenants/:tenantId/shops/:shopId/liquor/closings/:closingId/reverse",async(req,res,next)=>{
+    try{
+      const {tenantId,shopId,closingId}=req.params,key=req.get("idempotency-key");
+      if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(closingId)){res.status(400).json({error:"Valid tenant, shop and closing IDs are required."});return;}
+      if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const body=req.body as Record<string,unknown>|null;
+      const reason=body&&typeof body.reason==="string"?body.reason.trim():"";
+      if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).some(k=>k!=="reason")||reason.length<5||reason.length>500){res.status(400).json({error:"A reversal reason of 5 to 500 characters is required."});return;}
+      const hash=createHash("sha256").update(JSON.stringify({closingId,reason})).digest("hex"),userId=String(res.locals.cloudUserId);
+      const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"liquor.day_close.finalize",async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
+        const prior=await client.query<{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}>(
+          "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);
+        if(prior.rows[0]){
+          const row=prior.rows[0];if(row.request_hash===hash&&row.response_status&&row.response_body)return{status:row.response_status,body:row.response_body};
+          return{status:409,body:{error:"Idempotency key is already used or processing."}};
+        }
+        await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
+        const selected=await client.query<{id:string;business_date:string;shift_name:string;status:string}>(
+          "SELECT id,business_date,shift_name,status FROM public.liquor_daily_closings WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",
+          [tenantId,shopId,closingId]);
+        const current=selected.rows[0];
+        if(!current)return{status:404,body:{error:"Daily closing was not found."}};
+        if(current.status!=="finalized")return{status:409,body:{error:"Only a finalized daily closing can be reversed."}};
+        await client.query(
+          "UPDATE public.liquor_daily_closings SET status='reversed',reversed_by=$4,reversed_at=now(),reversal_reason=$5 WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",
+          [tenantId,shopId,closingId,userId,reason]);
+        const responseBody={closing:{id:closingId,businessDate:current.business_date,shiftName:current.shift_name,status:"reversed",reversalReason:reason}};
+        await client.query(
+          "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.daily_close.reversed','liquor_daily_closing',$4,$5::jsonb,$6::jsonb,$7)",
+          [tenantId,shopId,userId,closingId,JSON.stringify(current),JSON.stringify(responseBody),randomUUID()]);
+        await client.query("UPDATE public.idempotency_keys SET response_status=200,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(responseBody)]);
+        return{status:200,body:responseBody};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){next(error);}
+  });
+
   router.get("/tenants/:tenantId/shops/:shopId/liquor/reports/summary",async(req,res,next)=>{
     try{
       const {tenantId,shopId}=req.params;
