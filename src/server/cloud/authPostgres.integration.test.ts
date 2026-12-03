@@ -573,8 +573,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(movementHistory.status, 200);
     const movementBody = await movementHistory.json() as { items: Array<{ movement_type: string; quantity_delta: string }> };
     assert.equal(movementBody.items.length, 2);
-    assert.equal(movementBody.items[0]?.movement_type, "opening");
-    assert.equal(movementBody.items[0]?.quantity_delta, "10.500");
+    assert.ok(movementBody.items.some(row => row.movement_type === "opening" && row.quantity_delta === "10.500"));
+    assert.ok(movementBody.items.some(row => row.movement_type === "adjustment_in" && row.quantity_delta === "1.000"));
 
     const partyCreateResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties",
