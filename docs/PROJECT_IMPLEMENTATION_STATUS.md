@@ -526,6 +526,6 @@ Tests cover role defaults, overrides, invalid permissions, transaction ordering,
 
 CI:
 - Cloud foundation run #53: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47144708685 — TypeScript lint, cloud unit tests and production build passed.
-- Cloud authentication integration run #34: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47144708944 — PostgreSQL 16 has passed migrations, unit/config tests, standalone cloud build, tenant/shop isolation and real HTTP integration including capability checks; PostgreSQL 15 was still completing at the time of this update.
+- Cloud authentication integration run #34: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47144708944 — PostgreSQL 15 and 16 both passed migrations, unit/config tests, standalone cloud build, tenant/shop isolation and real HTTP integration including capability checks.
 
 These helpers are the authorization foundation for future business routes; no invoice, stock, restaurant or liquor CRUD routes have been migrated.
