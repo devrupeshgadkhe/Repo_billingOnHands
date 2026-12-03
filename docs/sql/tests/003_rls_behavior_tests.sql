@@ -109,8 +109,9 @@ BEGIN
   IF n <> 2 THEN RAISE EXCEPTION 'Active tenant member should see tenant shop metadata, got %', n; END IF;
   SELECT count(*) INTO n FROM public.shop_memberships;
   IF n <> 1 THEN RAISE EXCEPTION 'User A should see only own selected shop membership, got %', n; END IF;
-  SELECT count(*) INTO n FROM public.app_users;
-  IF n <> 0 THEN RAISE EXCEPTION 'Runtime must not enumerate app_users'; END IF;
+  IF has_table_privilege('billing_app_runtime','public.app_users','SELECT') THEN
+    RAISE EXCEPTION 'Runtime unexpectedly has direct app_users access';
+  END IF;
 END $$;
 COMMIT;
 
