@@ -81,27 +81,45 @@ Liquor operations are jurisdiction- and licence-specific. Do not invent excise d
 
 Updated 2026-12-03. The Wine/Liquor workflow is **partially implemented on `cloud-migration-phase1`**. Do not treat this as production-ready or as a completed liquor module.
 
-### Implemented backend slice — product master
+### Implemented cloud backend slices
 
-- Dedicated cloud-only route module: `src/server/cloud/liquorRoutes.ts`.
-- Routes are mounted only in the standalone cloud API; local JSON/Electron routes are not modified.
-- Product list, create and update endpoints:
-  - `GET /api/v2/tenants/:tenantId/shops/:shopId/liquor/products`
-  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/products`
+- Dedicated cloud-only route module: `src/server/cloud/liquorRoutes.ts`; mounted only in the cloud API. Local JSON/Electron routes are not modified.
+- Product master:
+  - `GET/POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/products`
   - `PATCH /api/v2/tenants/:tenantId/shops/:shopId/liquor/products/:itemId`
-- Product identity captures brand, name, volume in ml, bottle base unit, bottles per case, pack description/category, SKU and configured purchase/sale/MRP/wholesale prices.
-- Product create/update uses the existing shop capability gate, CSRF/session middleware, tenant/shop transaction scope, audit log and idempotency key.
-- Every route checks the selected shop is an active `wine_shop`; a non-liquor shop cannot use these endpoints.
-- Bottle volume and case conversion are blocked from editing after stock or purchase/rate-card history exists; create a new variant instead.
-- PostgreSQL integration tests cover non-wine shop denial, product creation/listing, and idempotent create/update.
+  - Brand/name, volume ml, bottle base unit, bottles per case, pack details, SKU and configured prices.
+  - Conversion is locked after stock/purchase/rate-card history; create a new product variant instead.
+- Purchase inward:
+  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/purchases`
+  - Case + loose bottle inward, bottle/case purchase rate, supplier snapshot, godown, freight/hamali/loading/unloading/other charges and proportional allocation.
+  - Only non-creditable charges enter landed cost. TCS/withheld amounts are excluded from landed cost and retained as a separate tax component.
+  - Migration `009_liquor_tax_component_support.sql` adds configurable component code, taxable base and percentage metadata. No statutory rate is hard-coded.
+- Rate cards:
+  - `GET/POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/rate-cards`
+  - Generic or customer-specific bottle/case rates; case conversion snapshot stored per line.
+- Wholesale sales:
+  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/wholesale-sales`
+  - Applies effective party/generic rate cards, controlled price overrides with reason, posts sale invoice, stock movements and party ledger entry.
+- Counter sales:
+  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/counter-sales`
+  - Aggregated bottle sales, cash/UPI/card/other split, stock validation and stock deduction.
+- Daily closing:
+  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/closings`
+  - Calculates opening + inward + returns − wholesale − counter − breakage + adjustments, stores physical count/variance and finalizes the close. There is no update route for finalized closings.
+- Reports:
+  - `GET /api/v2/tenants/:tenantId/shops/:shopId/liquor/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD`
+  - Daily/monthly purchase and sales summaries, wholesale/party outstanding, TCS components, stock valuation and gross profit/COGS estimate.
+- All write operations use shop-scoped authorization, idempotency keys and audit logs. Every liquor route checks the selected shop is an active `wine_shop`; non-wine modes are denied.
+- PostgreSQL integration coverage exercises product master, purchase inward/TCS, rate cards, wholesale invoice/party ledger, counter sale, daily close, report totals and non-wine mode denial.
 
-### Not implemented yet
+### Remaining before production-ready completion
 
-- Purchase inward and landed-cost allocation (including configurable TCS/tax treatment).
-- Party-specific rate cards and wholesale sale posting/party ledger.
-- Aggregate counter/shift sales with bottle-level stock movements.
-- Daily close, immutable close/reversal workflow, physical stock variance.
-- Liquor-specific reporting and frontend screens/workflows.
+- Dedicated frontend screens and end-to-end user workflows for product master, purchase inward, rate cards, wholesale, counter sales, daily close and reports. The existing React/Electron application still uses its local `/api/db` state path; it is not yet wired to these cloud endpoints.
+- Formal close reversal/reopen process with approval, immutable reversal audit and adjustment handling.
+- Explicit breakage, wastage, returns and supplier-return workflows.
+- Configurable statutory/excise/tax rules and compliance review by a Maharashtra liquor-domain professional before live use; current TCS/tax fields store supplied metadata only and do not calculate statutory rates.
+- Full P&L treatment for discounts, returns, expenses and tax liabilities; current gross profit is a stock-cost estimate from posted movement cost snapshots.
+- Broader automated tests for concurrent posting, permission override boundaries, returns, multiple godowns/shifts, partial stock and tax edge cases.
 - Full acceptance and non-liquor regression suite.
 
 Required delivery order:
