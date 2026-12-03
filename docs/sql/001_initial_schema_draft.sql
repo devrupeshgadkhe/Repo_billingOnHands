@@ -226,6 +226,7 @@ CREATE TABLE godowns (
 );
 
 CREATE TABLE stock_balances (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   shop_id uuid NOT NULL,
   item_id uuid NOT NULL,
@@ -233,12 +234,16 @@ CREATE TABLE stock_balances (
   batch_id uuid,
   quantity numeric(18,3) NOT NULL DEFAULT 0,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (tenant_id, shop_id, item_id, godown_id, batch_id),
   FOREIGN KEY (tenant_id, shop_id, item_id) REFERENCES items(tenant_id, shop_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, shop_id, godown_id) REFERENCES godowns(tenant_id, shop_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, shop_id, batch_id) REFERENCES item_batches(tenant_id, shop_id, id) ON DELETE RESTRICT,
   CHECK (quantity >= 0)
 );
+
+-- PostgreSQL 15+ treats NULL batch_id values as equal for this unique index,
+-- allowing exactly one non-batch balance row per item/godown.
+CREATE UNIQUE INDEX stock_balances_identity_idx
+  ON stock_balances(tenant_id, shop_id, item_id, godown_id, batch_id) NULLS NOT DISTINCT;
 
 CREATE TABLE stock_movements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -615,7 +620,7 @@ CREATE TABLE liquor_daily_closings (
   tenant_id uuid NOT NULL,
   shop_id uuid NOT NULL,
   business_date date NOT NULL,
-  shift_name text,
+  shift_name text NOT NULL DEFAULT 'DAY',
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','finalized','reversed')),
   opening_total_value numeric(18,2),
   calculated_closing_value numeric(18,2),
