@@ -34,7 +34,9 @@ function validAmount(value: unknown, maxDecimals: number, allowZero = true): str
   const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
   const pattern = maxDecimals === 3
     ? /^(?:0|[1-9]\d{0,14})(?:\.\d{1,3})?$/
-    : /^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/;
+    : maxDecimals === 4
+      ? /^(?:0|[1-9]\d{0,13})(?:\.\d{1,4})?$/
+      : /^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/;
   if (!pattern.test(raw)) return null;
   if (!allowZero && Number(raw) <= 0) return null;
   return raw;
@@ -285,8 +287,6 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
       const request={itemId,godownId,batchId,type,quantity,reason,unitCost};
       const hash=createHash("sha256").update(JSON.stringify(request)).digest("hex");
       const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"stock.adjust",async client=>{
-        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
-        if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
         const item=await client.query<{base_unit:string;track_stock:boolean}>(
           "SELECT base_unit,track_stock FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true FOR UPDATE",
           [tenantId,shopId,itemId]);
@@ -296,6 +296,12 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
         if(!godown.rows[0])return{status:400,body:{error:"Godown does not belong to this shop."}};
         if(batchId){const batch=await client.query("SELECT id FROM public.item_batches WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND id=$4 FOR SHARE",[tenantId,shopId,itemId,batchId]);
           if(!batch.rows[0])return{status:400,body:{error:"Batch does not belong to this item and shop."}};}
+        if(type==="opening"){
+          const priorOpening=await client.query("SELECT 1 FROM public.stock_movements WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NOT DISTINCT FROM $5::uuid AND movement_type='opening' LIMIT 1",[tenantId,shopId,itemId,godownId,batchId]);
+          if(priorOpening.rows[0])return{status:409,body:{error:"Opening stock has already been recorded for this item, godown and batch."}};
+        }
+        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
+        if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
         await client.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) "+
           "VALUES($1,$2,$3,$4,$5,0) ON CONFLICT(tenant_id,shop_id,item_id,godown_id,batch_id) DO NOTHING",
           [tenantId,shopId,itemId,godownId,batchId]);
