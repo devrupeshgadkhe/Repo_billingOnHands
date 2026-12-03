@@ -78,11 +78,12 @@ Use a rollback-wrapped fixture script and assert each invalid insert/update fail
 6. A stock balance/movement/transfer line whose batch belongs to a different item.
 7. A restaurant table referencing an order from another shop.
 8. An invoice referencing a challan or quotation from another shop.
-9. Two open/submitted orders for the same restaurant table.
-10. Two active stock rows for the same item/godown/batch identity (including NULL batch).
-11. Duplicate invoice number for same shop and document type.
-12. Duplicate idempotency key for same shop.
-13. Negative/zero quantities where prohibited by the schema.
+9. A reversal entry referencing a stock, party-ledger or loyalty-ledger row from another shop.
+10. Two open/submitted orders for the same restaurant table.
+11. Two active stock rows for the same item/godown/batch identity (including NULL batch).
+12. Duplicate invoice number for same shop and document type.
+13. Duplicate idempotency key for same shop.
+14. Negative/zero quantities where prohibited by the schema.
 
 A test passes only when the database rejects the invalid operation with the expected constraint. Capture SQLSTATE and constraint name; do not treat any arbitrary failure as a pass.
 
