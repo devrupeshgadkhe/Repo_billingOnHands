@@ -123,7 +123,7 @@ SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
 SELECT set_config('app.shop_id','a2000000-0000-0000-0000-000000000001',true);
 INSERT INTO public.shop_install_metadata(tenant_id, shop_id, setup_status)
 VALUES ('10000000-0000-0000-0000-000000000001','a2000000-0000-0000-0000-000000000001','in_progress');
-DO $
+DO $rls_test$
 DECLARE n integer;
 BEGIN
   SELECT count(*) INTO n FROM public.parties;
@@ -137,7 +137,7 @@ BEGIN
   IF has_table_privilege('billing_app_runtime','public.app_users','SELECT') THEN
     RAISE EXCEPTION 'Runtime unexpectedly has direct app_users access';
   END IF;
-END $$;
+END $rls_test$;
 COMMIT;
 
 -- Same tenant but a shop without User A membership must be invisible.
