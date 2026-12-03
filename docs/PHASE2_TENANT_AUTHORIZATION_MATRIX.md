@@ -168,3 +168,16 @@ The authenticated discovery slice is now implemented separately from the broader
 - Shop listing requires an active tenant membership plus explicit active shop membership.
 - SQL discovery functions expose only the current session user's memberships and have PostgreSQL 15/16 CI coverage.
 - This does not implement the capability matrix, tenant/shop selection persistence, business API guards, or transactional business operations. Those remain future implementation stages.
+
+
+## 11. Implemented role-capability baseline
+
+The initial server-side baseline now lives in src/server/cloud/shopAuthorization.ts:
+- shop_owner receives the declared capabilities by default.
+- manager receives daily operational capabilities, but posted-invoice cancellation, stock adjustment, liquor rate-card/day-close finalization, audit and settings administration remain denied pending explicit approval/scope workflows.
+- cashier receives POS, payment receipt and restaurant order/KOT capabilities; financial reporting, posted cancellation and rate-card administration remain denied.
+- stock_operator receives catalog/stock read and stock transfer; limited stock adjustment and purchasing actions remain denied until their scopes are explicit.
+- accountant receives purchase/payment and financial-report capabilities; posted cancellation and limited party/rate-card edits remain denied.
+- viewer receives read-only profile/catalog/party/stock capabilities.
+
+Known boolean overrides are supported as a data contract, but there is no staff permission-management endpoint yet. Overrides must be owner-approved and audited when that workflow is implemented. Unknown roles, malformed permission JSON and unknown capability keys fail closed. Approval workflows and limited-scope capabilities are intentionally not inferred from role names.
