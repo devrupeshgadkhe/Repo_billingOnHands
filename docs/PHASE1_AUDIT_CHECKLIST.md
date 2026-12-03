@@ -54,7 +54,7 @@ Scope: source audit and documentation only. No application source, data, secrets
 
 ## Final audit completion — 2026-12-03
 
-<Status>Phase 1 source audit and architecture baseline: COMPLETE</Status>
+**Status: Phase 1 source audit and architecture baseline — COMPLETE**
 
 Completed in this audit branch:
 - [x] Endpoint-by-endpoint API/security inventory created in `docs/API_SECURITY_INVENTORY.md`.
