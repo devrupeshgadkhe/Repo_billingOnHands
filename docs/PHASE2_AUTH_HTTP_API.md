@@ -1,6 +1,6 @@
 # Cloud Authentication HTTP API — Phase 2
 
-**Status:** implemented as an isolated Express router; not registered in the application bootstrap.  
+**Status:** implemented and mounted only in the separate cloudServer.ts bootstrap; not mounted in the local server.ts and not deployed publicly.  
 **Branch:** `cloud-migration-phase1` only.  
 **Production status:** no cloud deployment, database provisioning, or production route exposure.
 
