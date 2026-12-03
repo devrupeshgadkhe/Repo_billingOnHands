@@ -19,7 +19,7 @@ Verified in `server.ts`:
 
 Verified in `package.json`:
 - Express 4.21.2 and TypeScript 5.8 are present.
-- There is no PostgreSQL client dependency, Argon2 dependency, test runner or Playwright command in the package scripts.
+- PostgreSQL driver `pg` and its TypeScript types are now installed. Argon2 password verification is not installed yet. The repository has no Playwright command in the package scripts.
 - Existing `lint` and `build` scripts are available.
 
 These findings apply to the source inspected on `cloud-migration-phase1`; they do not mean a cloud API has been implemented.
@@ -156,7 +156,7 @@ Every SECURITY DEFINER function must:
 - Provider and free-tier deployment target remain unselected.
 - Provider-specific custom-role, BYPASSRLS, FORCE RLS, SSL and connection-pool semantics need verification.
 - Narrow auth SECURITY DEFINER functions are not yet drafted.
-- No PostgreSQL driver or Argon2 package is installed.
+- Argon2 password verification is not installed yet; no login endpoint is implemented.
 - No API auth/context middleware or cloud route adapter exists.
 - No API integration test harness exists.
 - Existing local routes are still insecure if exposed as a public multi-tenant API; do not expose the current server publicly as cloud mode.
@@ -194,3 +194,21 @@ Added:
 Unit tests cover valid/invalid/missing sessions, denied membership, malformed tenant/shop identifiers, tenant-only routes and immutable principal attachment. Run #9 passed TypeScript lint, cloud unit tests and the production build: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47120185552).
 
 This middleware is deliberately not registered in `server.ts`. No login/logout endpoint, cookie issuance, CSRF protection, rate limiter, capability enforcement, PostgreSQL pool/driver or cloud route is wired yet. It is an isolated building block, not a deployable cloud API.
+
+
+## 12. PostgreSQL pool and runtime lifecycle — implemented, not bootstrapped
+
+Added `pg` + `@types/pg` and:
+- `src/server/cloud/dbPool.ts`: real PostgreSQL pool adapter, TLS certificate verification, PostgreSQL URL validation, TLS downgrade rejection, bounded pool settings, health check and graceful close.
+- `src/server/cloud/cloudRuntime.ts`: local mode never constructs a pool; cloud mode requires valid server-side configuration and passes a database health check before runtime creation; pool is closed if startup verification fails.
+- Unit tests cover TLS enforcement, invalid URL rejection, local/cloud separation, health checks, startup failure cleanup and shutdown.
+
+CI:
+- Pool adapter run #12 passed: [run #12](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47131039956).
+- Runtime run #13 passed: [run #13](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47131433316).
+- Runtime run #14 passed: [run #14](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47131443316).
+- Each passed dependency installation, TypeScript lint, cloud tests and production build.
+
+No provider-specific provisioning has occurred. The pool/runtime factory is not wired into `server.ts`; no public cloud route can be reached yet. Provider-specific TLS/CA and connection-pooling behavior still require verification. Local JSON/Electron remains default and untouched.
+
+Next safe slice: add API-side Argon2id password verification and session service, with rate-limit and CSRF/origin contracts. Before exposing endpoints, complete integration tests against disposable PostgreSQL 15/16 using the non-owner runtime role, then add a cloud-only bootstrap branch without changing local route behavior.
