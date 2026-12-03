@@ -121,3 +121,14 @@ These paths are not yet proven equivalent. Before unifying them, create fixtures
 ## 7. Safety boundary
 
 No app source was changed. No test/build was run. No SQL was executed. No cloud database, tenant, shop or user was created. `main` and `pre-production` were not modified.
+
+
+## 7. Cloud implementation status note
+
+The cloud-only API now exposes:
+- GET /api/v2/tenants/:tenantId/shops/:shopId/profile
+- PATCH /api/v2/tenants/:tenantId/shops/:shopId/profile
+
+The read route returns a safe profile DTO. The patch route is restricted by shop.profile.manage, requires an idempotency key, and commits the profile update, audit snapshot and replay response in one PostgreSQL transaction. Both are covered by disposable PostgreSQL 15/16 HTTP integration tests.
+
+The existing frontend is not yet wired to these cloud routes. Local server.ts, JSON persistence and Electron behavior remain unchanged.
