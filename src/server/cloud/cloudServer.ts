@@ -4,6 +4,7 @@ import { createCloudAuthRouter } from "./authRoutes.ts";
 import { readCloudServerConfig, type CloudServerConfig } from "./cloudServerConfig.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
 import { createTenantContextRouter } from "./tenantContextRoutes.ts";
+import { CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
   CloudPgClient,
   CloudPgPool,
@@ -104,6 +105,10 @@ export function createCloudApplication(
   app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (res.headersSent) {
       next(error);
+      return;
+    }
+    if (error instanceof CloudAuthorizationError) {
+      res.status(403).json({ error: "Access denied." });
       return;
     }
     res.status(500).json({ error: "Cloud API request failed." });
