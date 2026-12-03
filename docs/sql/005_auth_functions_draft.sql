@@ -262,3 +262,5 @@ GRANT EXECUTE ON FUNCTION app_private.issue_password_reset_token(uuid, bytea, ti
 GRANT EXECUTE ON FUNCTION app_private.consume_password_reset_token(bytea, text) TO billing_app_runtime;
 
 COMMIT;
+
+-- CI validation marker: paired with PostgreSQL 15/16 auth-function lifecycle tests.
