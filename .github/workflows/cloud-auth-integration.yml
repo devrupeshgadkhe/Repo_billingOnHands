@@ -74,6 +74,7 @@ jobs:
           psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/005_auth_functions_draft.sql
           psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/006_shared_rate_limit.sql
           psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/007_tenant_discovery_functions.sql
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/008_catalog_stock_integrity.sql
 
       - name: Enable disposable runtime login
         run: |
@@ -88,6 +89,9 @@ jobs:
 
       - name: Run tenant and shop discovery isolation tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/006_tenant_discovery_functions.sql
+
+      - name: Run catalog and stock ledger integrity tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/007_catalog_stock_integrity.sql
 
       - name: Run real PostgreSQL authentication API integration test
         run: npx tsx --test src/server/cloud/authPostgres.integration.test.ts
