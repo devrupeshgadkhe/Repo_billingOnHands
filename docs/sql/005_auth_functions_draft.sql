@@ -6,6 +6,7 @@ BEGIN;
 -- The existing NOLOGIN BYPASSRLS guard owns only these narrowly scoped functions.
 -- Its table privileges are limited to identity/session/reset-token operations.
 GRANT SELECT ON public.app_users TO billing_rls_guard;
+GRANT UPDATE (password_hash, updated_at) ON public.app_users TO billing_rls_guard;
 GRANT SELECT, INSERT, UPDATE ON public.app_sessions TO billing_rls_guard;
 GRANT SELECT, INSERT, UPDATE ON public.app_password_reset_tokens TO billing_rls_guard;
 GRANT CREATE ON SCHEMA app_private TO billing_rls_guard;
