@@ -130,3 +130,18 @@ Newly identified schema gaps:
 - The current type mapping does not establish actual API write semantics; server route and frontend persistence inspection remains required.
 
 This is still design-only. No application code, database, cloud resource, customer data, main branch, pre-production branch, installer or release was changed. The SQL remains unexecuted and unvalidated against PostgreSQL.
+
+
+## Phase 2 progress update — runtime workflow inspection
+
+Inspected the 4,900-line `server.ts` from the `main` snapshot and recorded the route-to-collection inventory and current write side effects in `docs/PHASE2_RUNTIME_WORKFLOW_AUDIT.md`.
+
+Key implementation implications:
+- The JSON persistence layer rewrites the entire state and catches write errors without propagating failure; this must not be copied into cloud repository code.
+- Invoice create/edit/delete currently performs stock, party balance, loyalty and source-document mutations in one handler. Cloud posting needs a single transaction and idempotency.
+- Stock transfer and delivery challan routes mutate inventory directly; transfer stock is clamped rather than rejected when insufficient.
+- Main-branch Restaurant table routes persist table metadata and summaries, not durable order-line records.
+- Existing import route uses name/phone/barcode matching and is not suitable as a cloud migration importer.
+- Munimji can mutate multiple collections and therefore must call authorized business services rather than writing a full state snapshot.
+
+The runtime audit is static inspection only. It does not establish behavior on the pre-production branch and no routes/tests were executed. Next: inspect the client call sites and pre-production Restaurant persistence, then revise the schema from confirmed payloads. Still no source-code, main, pre-production, database, cloud-resource, customer-data or release changes.
