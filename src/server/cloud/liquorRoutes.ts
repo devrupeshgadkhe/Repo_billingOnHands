@@ -237,5 +237,14 @@ export function createLiquorRouter(pool: CloudPgPool) {
     } catch (error) { next(error); }
   });
 
+  router.use((error: unknown, _req: import("express").Request, res: import("express").Response, next: import("express").NextFunction) => {
+    const status = (error as { status?: number })?.status;
+    if (status === 404) {
+      res.status(404).json({ error: error instanceof Error ? error.message : "Liquor resource was not found." });
+      return;
+    }
+    next(error);
+  });
+
   return router;
 }
