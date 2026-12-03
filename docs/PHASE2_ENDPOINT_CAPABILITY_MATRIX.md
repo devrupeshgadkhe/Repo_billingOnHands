@@ -198,3 +198,12 @@ These are proposed capability identifiers. Role defaults and any approval thresh
 ## 7. Safety boundary
 
 This document is a design specification only. No middleware, endpoint, database policy, cloud resource, production data, application source behavior, installer, release, `main` or `pre-production` branch was changed by authoring this matrix.
+
+
+## 4. Implementation status update
+
+The first read-only business route is now implemented separately from the local server:
+- GET /api/v2/tenants/:tenantId/shops/:shopId/profile requires an authenticated session, active tenant membership, active shop membership and shop.profile.read.
+- It returns a safe DTO and omits bank/UPI details and regulatory license fields.
+- The route is mounted only in cloudServer.ts and has real PostgreSQL 15/16 integration coverage.
+- No write routes or other business resources are migrated yet. The remaining endpoint matrix stays a deny-by-default design contract.
