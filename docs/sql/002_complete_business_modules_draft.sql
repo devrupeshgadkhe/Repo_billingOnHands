@@ -488,6 +488,21 @@ CREATE TABLE migration_runs (
     REFERENCES shops(tenant_id, id) ON DELETE RESTRICT
 );
 
+-- Cross-document references are added only after all participating tables exist.
+ALTER TABLE invoices
+  ADD CONSTRAINT invoices_source_challan_fk
+  FOREIGN KEY (tenant_id, shop_id, source_challan_id)
+  REFERENCES delivery_challans(tenant_id, shop_id, id) ON DELETE RESTRICT,
+  ADD CONSTRAINT invoices_source_quotation_fk
+  FOREIGN KEY (tenant_id, shop_id, source_quotation_id)
+  REFERENCES quotations(tenant_id, shop_id, id) ON DELETE RESTRICT,
+  ADD CONSTRAINT invoices_restaurant_table_fk
+  FOREIGN KEY (tenant_id, shop_id, table_id)
+  REFERENCES restaurant_tables(tenant_id, shop_id, id) ON DELETE RESTRICT,
+  ADD CONSTRAINT invoices_source_restaurant_order_fk
+  FOREIGN KEY (tenant_id, shop_id, source_restaurant_order_id)
+  REFERENCES restaurant_orders(tenant_id, shop_id, id) ON DELETE RESTRICT;
+
 COMMIT;
 
 -- Deliberately not included here:
