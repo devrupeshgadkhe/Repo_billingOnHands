@@ -116,7 +116,7 @@ Updated 2026-12-03. The Wine/Liquor workflow is **partially implemented on `clou
   - `GET /api/v2/tenants/:tenantId/shops/:shopId/liquor/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD`
   - Daily/monthly purchase and sales summaries, wholesale/party outstanding, TCS components, stock valuation, COGS, gross profit and breakage/wastage expense estimate.
 - All write operations use shop-scoped authorization, idempotency keys and audit logs. Every liquor route checks the selected shop is an active `wine_shop`; non-wine modes are denied.
-- PostgreSQL integration coverage exercises product master, purchase inward/TCS, rate cards, wholesale invoice/party ledger, counter sale, daily close, report totals and non-wine mode denial.
+- PostgreSQL 15 and 16 integration coverage exercises product master/duplicate variants/conversion lock, purchase inward/TCS, rate cards, wholesale invoice/party ledger, counter sales, breakage stock events, daily close/reversal/re-close, report totals and non-wine mode denial. Cloud foundation lint, unit tests and production build also pass.
 
 ### Remaining before production-ready completion
 
