@@ -204,3 +204,5 @@ END $$;
 COMMIT;
 
 RESET ROLE;
+
+-- Keep this inventory synchronized with every CREATE TABLE in drafts 001-003.
