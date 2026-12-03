@@ -604,6 +604,125 @@ export function createLiquorRouter(pool: CloudPgPool) {
     }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Counter sale number or idempotency key already exists."});return;}next(error);}
   });
 
+
+  router.post("/tenants/:tenantId/shops/:shopId/liquor/closings",async(req,res,next)=>{
+    try{
+      const {tenantId,shopId}=req.params,key=req.get("idempotency-key");
+      if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+      if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const body=req.body as Record<string,unknown>|null;
+      if(!body||typeof body!=="object"||Array.isArray(body)){res.status(400).json({error:"A daily closing object is required."});return;}
+      const allowed=new Set(["businessDate","shiftName","godownId","physicalCounts","notes"]);
+      if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Daily closing contains unsupported properties."});return;}
+      const businessDate=typeof body.businessDate==="string"?body.businessDate:"";
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)||Number.isNaN(Date.parse(businessDate+"T00:00:00Z"))){res.status(400).json({error:"Business date is invalid."});return;}
+      const shiftName=typeof body.shiftName==="string"?body.shiftName.trim():"DAY";
+      if(!shiftName||shiftName.length>60||!UUID.test(String(body.godownId??""))){res.status(400).json({error:"Shift name and stock location are required."});return;}
+      const notes=typeof body.notes==="string"?body.notes.trim():"";
+      if(notes.length>2000){res.status(400).json({error:"Closing notes are too long."});return;}
+      if(!Array.isArray(body.physicalCounts)||body.physicalCounts.length>500){res.status(400).json({error:"Physical counts must be an array of at most 500 products."});return;}
+      let counts:Array<{itemId:string;physical:string}>;
+      try{
+        counts=body.physicalCounts.map((v,index)=>{
+          if(!v||typeof v!=="object"||Array.isArray(v))throw new TypeError("Physical count "+(index+1)+" is invalid.");
+          const row=v as Record<string,unknown>,itemId=String(row.itemId??"");
+          const physical=typeof row.physicalBottles==="number"?String(row.physicalBottles):typeof row.physicalBottles==="string"?row.physicalBottles.trim():"";
+          if(!UUID.test(itemId)||! /^(?:0|[1-9]\d{0,12})(?:\.\d{1,3})?$/.test(physical))throw new TypeError("Physical counts need a valid product and non-negative bottle quantity.");
+          return{itemId,physical};
+        });
+        if(new Set(counts.map(x=>x.itemId)).size!==counts.length)throw new TypeError("A product can appear only once in physical counts.");
+      }catch(error){res.status(400).json({error:error instanceof Error?error.message:"Physical counts are invalid."});return;}
+      const canonical={businessDate,shiftName,godownId:body.godownId,physicalCounts:counts,notes};
+      const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
+      const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"liquor.day_close.finalize",async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
+        const prior=await client.query<{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}>(
+          "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);
+        if(prior.rows[0]){
+          const row=prior.rows[0];if(row.request_hash===hash&&row.response_status&&row.response_body)return{status:row.response_status,body:row.response_body};
+          return{status:409,body:{error:"Idempotency key is already used or processing."}};
+        }
+        await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
+        const shop=await client.query<{timezone:string}>("SELECT timezone FROM public.shops WHERE tenant_id=$1 AND id=$2 AND business_type='wine_shop'",[tenantId,shopId]);
+        const timezone=shop.rows[0]?.timezone??"Asia/Kolkata";
+        const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,body.godownId]);
+        if(!godown.rows[0])return{status:400,body:{error:"Stock location was not found for this shop."}};
+        const movementRows=await client.query<Record<string,unknown>>(
+          "SELECT i.id AS item_id, " +
+          "COALESCE(sum(sm.quantity_delta) FILTER(WHERE sm.occurred_at < ($4::date::timestamp AT TIME ZONE $5)),0)::numeric(18,3)::text AS opening_bottles, " +
+          "COALESCE(sum(sm.quantity_delta) FILTER(WHERE sm.occurred_at >= ($4::date::timestamp AT TIME ZONE $5) AND sm.occurred_at < (($4::date+1)::timestamp AT TIME ZONE $5) AND sm.source_type='liquor_purchase_receipt'),0)::numeric(18,3)::text AS received_bottles, " +
+          "COALESCE(sum(-sm.quantity_delta) FILTER(WHERE sm.occurred_at >= ($4::date::timestamp AT TIME ZONE $5) AND sm.occurred_at < (($4::date+1)::timestamp AT TIME ZONE $5) AND sm.source_type='liquor_wholesale_sale'),0)::numeric(18,3)::text AS wholesale_bottles, " +
+          "COALESCE(sum(-sm.quantity_delta) FILTER(WHERE sm.occurred_at >= ($4::date::timestamp AT TIME ZONE $5) AND sm.occurred_at < (($4::date+1)::timestamp AT TIME ZONE $5) AND sm.source_type='liquor_counter_sale'),0)::numeric(18,3)::text AS counter_bottles, " +
+          "COALESCE(sum(sm.quantity_delta) FILTER(WHERE sm.occurred_at >= ($4::date::timestamp AT TIME ZONE $5) AND sm.occurred_at < (($4::date+1)::timestamp AT TIME ZONE $5) AND sm.movement_type='sale_return'),0)::numeric(18,3)::text AS returns_in_bottles, " +
+          "COALESCE(sum(-sm.quantity_delta) FILTER(WHERE sm.occurred_at >= ($4::date::timestamp AT TIME ZONE $5) AND sm.occurred_at < (($4::date+1)::timestamp AT TIME ZONE $5) AND sm.movement_type='purchase_return'),0)::numeric(18,3)::text AS returns_out_bottles, " +
+          "COALESCE(sum(-sm.quantity_delta) FILTER(WHERE sm.occurred_at >= ($4::date::timestamp AT TIME ZONE $5) AND sm.occurred_at < (($4::date+1)::timestamp AT TIME ZONE $5) AND sm.movement_type IN ('breakage','wastage')),0)::numeric(18,3)::text AS breakage_bottles, " +
+          "COALESCE(sum(sm.quantity_delta) FILTER(WHERE sm.occurred_at >= ($4::date::timestamp AT TIME ZONE $5) AND sm.occurred_at < (($4::date+1)::timestamp AT TIME ZONE $5) AND sm.movement_type IN ('adjustment_in','adjustment_out')),0)::numeric(18,3)::text AS adjustment_bottles, " +
+          "COALESCE((SELECT pl.landed_cost_per_bottle FROM public.liquor_purchase_lines pl JOIN public.liquor_purchase_receipts pr ON pr.tenant_id=pl.tenant_id AND pr.shop_id=pl.shop_id AND pr.id=pl.receipt_id WHERE pl.tenant_id=$1 AND pl.shop_id=$2 AND pl.item_id=i.id AND pr.status='posted' AND pr.receipt_date<=$4::date ORDER BY pr.receipt_date DESC,pr.created_at DESC LIMIT 1),0)::numeric(18,4)::text AS unit_cost " +
+          "FROM public.liquor_item_profiles lp JOIN public.items i ON i.tenant_id=lp.tenant_id AND i.shop_id=lp.shop_id AND i.id=lp.item_id " +
+          "LEFT JOIN public.stock_movements sm ON sm.tenant_id=i.tenant_id AND sm.shop_id=i.shop_id AND sm.item_id=i.id AND sm.godown_id=$3 AND sm.batch_id IS NULL " +
+          "WHERE lp.tenant_id=$1 AND lp.shop_id=$2 AND i.is_active=true GROUP BY i.id ORDER BY lower(i.brand),lower(i.name),i.id",
+          [tenantId,shopId,body.godownId,businessDate,timezone]);
+        const countMap=new Map(counts.map(x=>[x.itemId,x.physical]));
+        if(counts.some(x=>!movementRows.rows.some(r=>r.item_id===x.itemId)))return{status:400,body:{error:"Physical count includes a product outside this Wine Shop."}};
+        const lines=movementRows.rows.map(row=>{
+          const opening=Number(row.opening_bottles),received=Number(row.received_bottles),wholesale=Number(row.wholesale_bottles),counter=Number(row.counter_bottles);
+          const returnsIn=Number(row.returns_in_bottles),returnsOut=Number(row.returns_out_bottles),breakage=Number(row.breakage_bottles),adjustment=Number(row.adjustment_bottles);
+          const calculated=Number((opening+received+returnsIn-wholesale-counter-returnsOut-breakage+adjustment).toFixed(3));
+          const physicalRaw=countMap.get(String(row.item_id)),physical=physicalRaw===undefined?null:Number(physicalRaw);
+          return{itemId:String(row.item_id),opening,received,wholesale,counter,returnsIn,returnsOut,breakage,adjustment,calculated,physical,variance:physical===null?null:Number((physical-calculated).toFixed(3)),unitCost:Number(row.unit_cost)};
+        });
+        const counterTotals=await client.query<{cash_total:string;upi_total:string;card_total:string}>(
+          "SELECT COALESCE(sum(cash_total),0)::text AS cash_total,COALESCE(sum(upi_total),0)::text AS upi_total,COALESCE(sum(card_total),0)::text AS card_total FROM public.liquor_counter_sales WHERE tenant_id=$1 AND shop_id=$2 AND business_date=$3 AND shift_name=$4 AND status='posted'",
+          [tenantId,shopId,businessDate,shiftName]);
+        const cash=Number(counterTotals.rows[0]?.cash_total??0),upi=Number(counterTotals.rows[0]?.upi_total??0),card=Number(counterTotals.rows[0]?.card_total??0);
+        const openingValue=lines.reduce((s,x)=>s+x.opening*x.unitCost,0);
+        const calculatedValue=lines.reduce((s,x)=>s+x.calculated*x.unitCost,0);
+        const physicalValue=lines.reduce((s,x)=>s+(x.physical??x.calculated)*x.unitCost,0);
+        const varianceValue=physicalValue-calculatedValue;
+        const closing=await client.query<{id:string}>(
+          "INSERT INTO public.liquor_daily_closings(tenant_id,shop_id,business_date,shift_name,status,opening_total_value,calculated_closing_value,physical_closing_value,variance_value,cash_total,upi_total,card_total,notes,finalized_by,finalized_at) " +
+          "VALUES($1,$2,$3,$4,'finalized',$5,$6,$7,$8,$9,$10,$11,$12,$13,now()) RETURNING id",
+          [tenantId,shopId,businessDate,shiftName,openingValue.toFixed(2),calculatedValue.toFixed(2),physicalValue.toFixed(2),varianceValue.toFixed(2),cash.toFixed(2),upi.toFixed(2),card.toFixed(2),notes||null,userId]);
+        const closingId=closing.rows[0]?.id;if(!closingId)throw new Error("Daily closing could not be finalized.");
+        for(const line of lines){
+          await client.query(
+            "INSERT INTO public.liquor_daily_closing_lines(tenant_id,shop_id,closing_id,item_id,opening_bottles,received_bottles,wholesale_bottles,counter_bottles,returns_in_bottles,returns_out_bottles,breakage_bottles,adjustment_bottles,calculated_closing_bottles,physical_closing_bottles,variance_bottles,unit_cost_snapshot) " +
+            "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+            [tenantId,shopId,closingId,line.itemId,line.opening,line.received,line.wholesale,line.counter,line.returnsIn,line.returnsOut,line.breakage,line.adjustment,line.calculated,line.physical,line.variance,line.unitCost]);
+        }
+        const responseBody={closing:{id:closingId,businessDate,shiftName,status:"finalized",openingTotalValue:openingValue.toFixed(2),calculatedClosingValue:calculatedValue.toFixed(2),physicalClosingValue:physicalValue.toFixed(2),varianceValue:varianceValue.toFixed(2),cashTotal:cash.toFixed(2),upiTotal:upi.toFixed(2),cardTotal:card.toFixed(2),items:lines}};
+        await client.query(
+          "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.daily_close.finalized','liquor_daily_closing',$4,$5::jsonb,$6)",
+          [tenantId,shopId,userId,closingId,JSON.stringify(responseBody),randomUUID()]);
+        await client.query("UPDATE public.idempotency_keys SET response_status=201,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(responseBody)]);
+        return{status:201,body:responseBody};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"A closing already exists for this date and shift."});return;}next(error);}
+  });
+
+  router.get("/tenants/:tenantId/shops/:shopId/liquor/reports/summary",async(req,res,next)=>{
+    try{
+      const {tenantId,shopId}=req.params;
+      if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+      const from=typeof req.query.from==="string"?req.query.from:"",to=typeof req.query.to==="string"?req.query.to:"";
+      const datePattern=/^\d{4}-\d{2}-\d{2}$/;
+      if(!datePattern.test(from)||!datePattern.test(to)||to<from||Number.isNaN(Date.parse(from+"T00:00:00Z"))||Number.isNaN(Date.parse(to+"T00:00:00Z"))){res.status(400).json({error:"A valid from/to date range is required."});return;}
+      const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"reports.operational.read",async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        const [purchases,sales,stock,closings]=await Promise.all([
+          client.query<Record<string,unknown>>("SELECT receipt_date,count(*)::int AS receipt_count,sum(subtotal)::numeric(18,2)::text AS subtotal,sum(charges_total)::numeric(18,2)::text AS charges_total,sum(tax_total)::numeric(18,2)::text AS tax_total,sum(grand_total)::numeric(18,2)::text AS grand_total FROM public.liquor_purchase_receipts WHERE tenant_id=$1 AND shop_id=$2 AND status='posted' AND receipt_date BETWEEN $3::date AND $4::date GROUP BY receipt_date ORDER BY receipt_date",[tenantId,shopId,from,to]),
+          client.query<Record<string,unknown>>("SELECT business_date,count(*)::int AS sale_count,sum(cash_total)::numeric(18,2)::text AS cash_total,sum(upi_total)::numeric(18,2)::text AS upi_total,sum(card_total)::numeric(18,2)::text AS card_total,sum(other_total)::numeric(18,2)::text AS other_total,sum(grand_total)::numeric(18,2)::text AS grand_total FROM public.liquor_counter_sales WHERE tenant_id=$1 AND shop_id=$2 AND status='posted' AND business_date BETWEEN $3::date AND $4::date GROUP BY business_date ORDER BY business_date",[tenantId,shopId,from,to]),
+          client.query<Record<string,unknown>>("SELECT i.id AS item_id,i.brand,i.name,p.volume_ml,p.bottles_per_case,COALESCE(sum(sb.quantity),0)::numeric(18,3)::text AS stock_bottles FROM public.liquor_item_profiles p JOIN public.items i ON i.tenant_id=p.tenant_id AND i.shop_id=p.shop_id AND i.id=p.item_id LEFT JOIN public.stock_balances sb ON sb.tenant_id=p.tenant_id AND sb.shop_id=p.shop_id AND sb.item_id=p.item_id AND sb.batch_id IS NULL WHERE p.tenant_id=$1 AND p.shop_id=$2 AND i.is_active=true GROUP BY i.id,p.volume_ml,p.bottles_per_case ORDER BY lower(i.brand),p.volume_ml",[tenantId,shopId]),
+          client.query<Record<string,unknown>>("SELECT id,business_date,shift_name,status,calculated_closing_value,physical_closing_value,variance_value,cash_total,upi_total,card_total FROM public.liquor_daily_closings WHERE tenant_id=$1 AND shop_id=$2 AND business_date BETWEEN $3::date AND $4::date ORDER BY business_date,shift_name",[tenantId,shopId,from,to])
+        ]);
+        return{purchases:purchases.rows,counterSales:sales.rows,stock:stock.rows,closings:closings.rows};
+      });
+      res.setHeader("Cache-Control","no-store");res.json(result);
+    }catch(error){next(error);}
+  });
+
   router.use((error: unknown, _req: import("express").Request, res: import("express").Response, next: import("express").NextFunction) => {
     const status = (error as { status?: number })?.status;
     if (status === 404) {
