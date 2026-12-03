@@ -186,3 +186,25 @@ Confirmed from `package.json`:
 - Restaurant save/reopen/add/checkout and idempotency scenarios are not represented as a package-level automated test gate in this snapshot.
 
 This is a package-manifest review, not a complete repository file inventory; no claim is made that no test-related files exist elsewhere. No test/build was run and no dependency, workflow, source, database, cloud resource, main/pre-production branch, installer or release was changed.
+
+
+## Phase 2 progress update — schema completion draft and validation plan
+
+Created:
+- `docs/sql/002_complete_business_modules_draft.sql` — additive PostgreSQL draft for shop onboarding metadata, legal/display name separation, party and loyalty ledgers, offer schemes and applied-offer snapshots, quotations, delivery challans, challan charges, stock transfers, restaurant order draft metadata and charges, item availability, document numbering, import mappings/runs, and cross-document foreign keys.
+- `docs/POSTGRESQL_VALIDATION_PLAN.md` — isolated PostgreSQL 15+ apply procedure, catalog checks, positive/negative constraint tests, transaction/concurrency test gates and unresolved business decisions.
+
+Additional integrity constraints in 002:
+- Invoice source references are tenant/shop-scoped.
+- Restaurant order-to-invoice references are tenant/shop-scoped and unique.
+- At most one open/submitted order per table.
+- A batch referenced by a stock balance, movement or transfer line must belong to the same item and shop.
+- Legacy import identity mapping is unique per tenant/shop/source collection/source ID.
+
+Validation status:
+- SQL files were inspected statically only.
+- The current execution environment has no PostgreSQL client/server and no Docker/Podman runtime. The SQL has NOT been executed or parsed by PostgreSQL; syntax and constraint validity remain unverified.
+- No cloud database or project was created.
+- No app source, main, pre-production, customer data, installer or release was changed.
+
+Next gate: validate both DDL files on a fresh disposable PostgreSQL 15+ instance, resolve any SQL errors, then run positive/negative integrity tests. Do not implement cloud persistence until this gate and remaining business decisions are complete.
