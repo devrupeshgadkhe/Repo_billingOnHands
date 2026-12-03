@@ -171,6 +171,20 @@ export function createLiquorRouter(pool: CloudPgPool) {
       const hash = createHash("sha256").update(JSON.stringify(input)).digest("hex");
       const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "catalog.manage", async client => {
         await assertWineShop(client, tenantId, shopId);
+        await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()", [tenantId,shopId,key]);
+        const reserved = await client.query<{ id: string }>(
+          "INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours') ON CONFLICT DO NOTHING RETURNING id",
+          [tenantId,shopId,key,hash]
+        );
+        if (!reserved.rows[0]) {
+          const prior = await client.query<{ request_hash: string; response_status: number | null; response_body: Record<string, unknown> | null }>(
+            "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",
+            [tenantId,shopId,key]
+          );
+          const row = prior.rows[0];
+          if (row?.request_hash === hash && row.response_status && row.response_body) return { status: row.response_status, body: row.response_body };
+          return { status: 409, body: { error: "Idempotency key is already used or processing." } };
+        }
         const existing = await client.query<Record<string, unknown>>(
           "SELECT i.id,i.name,i.brand,i.sku,i.purchase_price::text,i.sale_price::text,i.mrp::text,i.wholesale_price::text,p.volume_ml,p.bottles_per_case,p.pack_description,p.product_category " +
           "FROM public.items i JOIN public.liquor_item_profiles p ON p.tenant_id=i.tenant_id AND p.shop_id=i.shop_id AND p.item_id=i.id " +
@@ -207,11 +221,16 @@ export function createLiquorRouter(pool: CloudPgPool) {
           [tenantId,shopId,itemId,updated.volumeMl,updated.bottlesPerCase,updated.packDescription,updated.productCategory]
         );
         const product = { id: itemId, ...updated, baseUnit: "BTL" };
+        const responseBody = { product };
         await client.query(
           "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.product.updated','liquor_product',$4,$5::jsonb,$6::jsonb,$7)",
           [tenantId,shopId,userId,itemId,JSON.stringify(current),JSON.stringify(product),randomUUID()]
         );
-        return { status: 200, body: { product } };
+        await client.query(
+          "UPDATE public.idempotency_keys SET response_status=200,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",
+          [tenantId,shopId,key,JSON.stringify(responseBody)]
+        );
+        return { status: 200, body: responseBody };
       });
       res.setHeader("Cache-Control", "no-store");
       res.status(result.status).json(result.body);
