@@ -8,6 +8,7 @@ import { hashCloudPassword } from "./passwordService.ts";
 import { createCloudAuthRouter } from "./authRoutes.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
 import { createTenantContextRouter } from "./tenantContextRoutes.ts";
+import { createShopProfileRouter } from "./shopProfileRoutes.ts";
 import { assertCloudRuntimeDatabaseRole } from "./cloudServer.ts";
 import { withAuthorizedShopTransaction, CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
@@ -134,6 +135,13 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         "VALUES ($1, $2, $3, 'cashier', 'active')",
       [tenantId, shopId, userId]
     );
+    await adminPool.query(
+      "INSERT INTO public.business_profiles(" +
+        "tenant_id, shop_id, legal_name, display_name, gstin, address, state, phone, email, signature_text" +
+      ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+      [tenantId, shopId, "Cloud Legal Name", "Cloud Shop", "27AAAAA1111A1Z1",
+       "Akot", "Maharashtra", "+919730632481", "shop@example.test", "For Cloud Shop"]
+    );
 
     const app = express();
     app.set("trust proxy", 1);
@@ -144,6 +152,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       rateLimiter: new PostgresCloudRateLimitGate(cloudPool)
     }));
     app.use("/api/context", createTenantContextRouter(cloudPool));
+    app.use("/api/v2", createShopProfileRouter(cloudPool));
 
     server = createServer(app);
     await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
@@ -253,6 +262,20 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
 
     const unauthenticatedContextResponse = await fetch(baseUrl + "/api/context/tenants");
     assert.equal(unauthenticatedContextResponse.status, 401);
+
+    const profileResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(profileResponse.status, 200);
+    const profileBody = await profileResponse.json() as {
+      profile: { legalName: string; displayName: string; gstin: string; address: string };
+    };
+    assert.equal(profileBody.profile.legalName, "Cloud Legal Name");
+    assert.equal(profileBody.profile.displayName, "Cloud Shop");
+    assert.equal(profileBody.profile.gstin, "27AAAAA1111A1Z1");
+    assert.equal(profileBody.profile.address, "Akot");
+    assert.equal(JSON.stringify(profileBody).includes("bankDetails"), false);
 
     const authorizedShopContext = {
       userId,
