@@ -90,3 +90,26 @@ Prepare Phase 2 database design from the audited `DatabaseState` and business wo
 Latest checklist formatting commit: `66d6469c3a442e46e1d153a98c7f8f36fff37d1c`.
 
 This branch contains documentation only. No source code, tests, package manifests, workflows, installer configuration, secrets, or data files were changed.
+
+
+## Phase 2 progress — database architecture draft
+
+Phase 2 has started as a design-only activity.
+
+Created:
+- `docs/PHASE2_DATABASE_DESIGN.md` — tenant/shop model, module boundaries, data rules, stock ledger, Restaurant order persistence, Liquor Shop schema, security model, JSON import mapping and acceptance gates.
+- `docs/sql/001_initial_schema_draft.sql` — initial PostgreSQL DDL draft for identity, tenants/shops, master data, inventory, invoices/payments, Restaurant orders, Liquor Shop and audit/idempotency foundations.
+
+Important limitations:
+- This is not yet a complete schema for every existing module. Quotations, challans, stock transfers, offers, loyalty ledgers, numbering sequences, tax/TCS compliance configuration and RLS policies are explicitly follow-up migrations after full field/workflow review.
+- SQL has not been executed or integration-tested against PostgreSQL. It must first be tested on an isolated database with migration and rollback/forward-only review.
+- No Neon project, database, credentials or cloud resource was created.
+- No app code, main, pre-production, release, installer or customer data was modified.
+- The SQL is a design draft, not a production-ready migration.
+
+Next Phase 2 tasks:
+1. Complete field-level mapping for every current `DatabaseState` collection and less-visible modules.
+2. Review constraints, indexes, nullability and document numbering rules.
+3. Validate SQL against a disposable PostgreSQL instance once provider approval and isolated environment are available.
+4. Build seed fixtures and migration reconciliation tests.
+5. Only after design approval, implement repository interfaces and test migration tooling.
