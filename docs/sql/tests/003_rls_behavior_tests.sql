@@ -81,22 +81,33 @@ INSERT INTO public.tenants(id,name,slug,status) VALUES
 INSERT INTO public.app_users(id,email,password_hash,display_name) VALUES
  ('a0000000-0000-0000-0000-000000000001','a@example.test','$argon2id$fixture','User A'),
  ('b0000000-0000-0000-0000-000000000002','b@example.test','$argon2id$fixture','User B'),
- ('c0000000-0000-0000-0000-000000000003','c@example.test','$argon2id$fixture','User C');
+ ('c0000000-0000-0000-0000-000000000003','c@example.test','$argon2id$fixture','User C'),
+ ('d0000000-0000-0000-0000-000000000004','d@example.test','$argon2id$fixture','User D'),
+ ('e0000000-0000-0000-0000-000000000005','e@example.test','$argon2id$fixture','User E'),
+ ('f0000000-0000-0000-0000-000000000006','f@example.test','$argon2id$fixture','User F');
 
 INSERT INTO public.tenant_memberships(id,tenant_id,user_id,role,status) VALUES
  ('a1000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001','owner','active'),
  ('b1000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','b0000000-0000-0000-0000-000000000002','member','active'),
- ('c1000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000002','c0000000-0000-0000-0000-000000000003','owner','active');
+ ('c1000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000002','c0000000-0000-0000-0000-000000000003','owner','active'),
+ ('d1000000-0000-0000-0000-000000000004','10000000-0000-0000-0000-000000000001','d0000000-0000-0000-0000-000000000004','member','active'),
+ ('e1000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000001','e0000000-0000-0000-0000-000000000005','member','suspended'),
+ ('f1000000-0000-0000-0000-000000000006','10000000-0000-0000-0000-000000000001','f0000000-0000-0000-0000-000000000006','member','active');
 
 INSERT INTO public.shops(id,tenant_id,name,code,business_type) VALUES
  ('a2000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','Shop A','A','general'),
  ('b2000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','Shop B','B','general'),
- ('c2000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000002','Shop C','C','wine_shop');
+ ('c2000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000002','Shop C','C','wine_shop'),
+ ('d2000000-0000-0000-0000-000000000004','10000000-0000-0000-0000-000000000001','Inactive Shop','D','general');
+UPDATE public.shops SET status='inactive' WHERE id='d2000000-0000-0000-0000-000000000004';
 
 INSERT INTO public.shop_memberships(id,tenant_id,shop_id,user_id,role,status) VALUES
  ('a3000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','a2000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001','shop_owner','active'),
  ('b3000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','b2000000-0000-0000-0000-000000000002','b0000000-0000-0000-0000-000000000002','manager','active'),
- ('c3000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000002','c2000000-0000-0000-0000-000000000003','c0000000-0000-0000-0000-000000000003','shop_owner','active');
+ ('c3000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000002','c2000000-0000-0000-0000-000000000003','c0000000-0000-0000-0000-000000000003','shop_owner','active'),
+ ('d3000000-0000-0000-0000-000000000004','10000000-0000-0000-0000-000000000001','d2000000-0000-0000-0000-000000000004','d0000000-0000-0000-0000-000000000004','manager','active'),
+ ('e3000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000001','a2000000-0000-0000-0000-000000000001','e0000000-0000-0000-0000-000000000005','manager','active'),
+ ('f3000000-0000-0000-0000-000000000006','10000000-0000-0000-0000-000000000001','a2000000-0000-0000-0000-000000000001','f0000000-0000-0000-0000-000000000006','manager','suspended');
 
 INSERT INTO public.parties(id,tenant_id,shop_id,name,party_type) VALUES
  ('a4000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','a2000000-0000-0000-0000-000000000001','Party A','customer'),
@@ -135,6 +146,53 @@ DO $$ BEGIN
     RAISE EXCEPTION 'Cross-shop rows were visible';
   END IF;
 END $$;
+COMMIT;
+
+
+-- Tenant membership alone is insufficient for shop data. Suspended tenant
+-- membership, suspended shop membership and inactive shop all fail closed.
+BEGIN;
+SELECT set_config('app.user_id','d0000000-0000-0000-0000-000000000004',true);
+SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
+SELECT set_config('app.shop_id','a2000000-0000-0000-0000-000000000001',true);
+DO $ BEGIN
+  IF (SELECT count(*) FROM public.parties) <> 0 THEN
+    RAISE EXCEPTION 'Tenant member without shop membership accessed shop rows';
+  END IF;
+END $;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.user_id','e0000000-0000-0000-0000-000000000005',true);
+SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
+SELECT set_config('app.shop_id','a2000000-0000-0000-0000-000000000001',true);
+DO $ BEGIN
+  IF (SELECT count(*) FROM public.parties) <> 0 THEN
+    RAISE EXCEPTION 'Suspended tenant membership accessed shop rows';
+  END IF;
+END $;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.user_id','f0000000-0000-0000-0000-000000000006',true);
+SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
+SELECT set_config('app.shop_id','a2000000-0000-0000-0000-000000000001',true);
+DO $ BEGIN
+  IF (SELECT count(*) FROM public.parties) <> 0 THEN
+    RAISE EXCEPTION 'Suspended shop membership accessed shop rows';
+  END IF;
+END $;
+COMMIT;
+
+BEGIN;
+SELECT set_config('app.user_id','d0000000-0000-0000-0000-000000000004',true);
+SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
+SELECT set_config('app.shop_id','d2000000-0000-0000-0000-000000000004',true);
+DO $ BEGIN
+  IF (SELECT count(*) FROM public.parties) <> 0 THEN
+    RAISE EXCEPTION 'Inactive shop was accessible';
+  END IF;
+END $;
 COMMIT;
 
 -- Cross-tenant context and malformed/missing context fail closed.
@@ -196,6 +254,40 @@ DO $$ BEGIN
 END $$;
 COMMIT;
 
+-- A transaction with no context cannot write shop data.
+BEGIN;
+DO $
+BEGIN
+  BEGIN
+    INSERT INTO public.parties(id,tenant_id,shop_id,name,party_type)
+    VALUES ('a4000000-0000-0000-0000-000000000006','10000000-0000-0000-0000-000000000001','a2000000-0000-0000-0000-000000000001','No context','customer');
+    RAISE EXCEPTION 'Unscoped INSERT unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $;
+COMMIT;
+
+-- Session rows are limited to the authenticated user and store only digests.
+BEGIN;
+SELECT set_config('app.user_id','a0000000-0000-0000-0000-000000000001',true);
+SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
+SELECT set_config('app.shop_id','a2000000-0000-0000-0000-000000000001',true);
+INSERT INTO public.app_sessions(id,user_id,token_hash,idle_expires_at,absolute_expires_at)
+VALUES ('a5000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001',decode(repeat('a',64),'hex'),now()+interval '1 hour',now()+interval '2 hours');
+DO $
+BEGIN
+  IF (SELECT count(*) FROM public.app_sessions) <> 1 THEN
+    RAISE EXCEPTION 'User cannot read own session';
+  END IF;
+  BEGIN
+    INSERT INTO public.app_sessions(id,user_id,token_hash,idle_expires_at,absolute_expires_at)
+    VALUES ('b5000000-0000-0000-0000-000000000002','b0000000-0000-0000-0000-000000000002',decode(repeat('b',64),'hex'),now()+interval '1 hour',now()+interval '2 hours');
+    RAISE EXCEPTION 'Cross-user session INSERT unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $;
+COMMIT;
+
 -- Audit logs are append-only and scoped.
 BEGIN;
 SELECT set_config('app.user_id','a0000000-0000-0000-0000-000000000001',true);
@@ -208,6 +300,11 @@ BEGIN
   BEGIN
     UPDATE public.audit_logs SET action='tampered' WHERE action='test';
     RAISE EXCEPTION 'Audit UPDATE unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM public.audit_logs WHERE action='test';
+    RAISE EXCEPTION 'Audit DELETE unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 END $$;
