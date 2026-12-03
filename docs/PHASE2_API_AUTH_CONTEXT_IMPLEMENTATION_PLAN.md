@@ -290,3 +290,26 @@ Final CI:
 - Cloud auth integration run #2 passed on PostgreSQL 15 and 16: [run #2](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396507).
 
 This proves the auth HTTP flow against the draft SQL and non-owner runtime role on disposable PostgreSQL. It does not prove business routes, tenant/shop data access, target-provider connection/TLS settings, production scaling or deployment. The auth router remains unmounted; local/Electron behavior remains untouched.
+
+
+## 17. Isolated cloud API bootstrap — implemented and CI-verified
+
+Added a dedicated cloud application entry point, separate from the local server and Electron:
+- Strict cloud-prefixed environment validation, PostgreSQL TLS requirement, exact HTTPS origin allowlist and explicit proxy-hop configuration.
+- Strict credentialed CORS, 1 MB JSON body limit, sanitized error responses and cloud health endpoint.
+- Startup verifies database connectivity and rejects superuser/BYPASSRLS logins or logins that are not members of billing_app_runtime.
+- Dedicated cloud:dev, build:cloud and cloud:start commands.
+- Existing auth router is mounted only in the cloud-only application; it is not mounted in server.ts.
+
+## 18. Authenticated tenant/shop discovery — implemented and CI-verified
+
+- Added session-authenticated GET /api/context/tenants and GET /api/context/tenants/:tenantId/shops.
+- Added SQL migration 007 with narrow SECURITY DEFINER functions. Identity is taken from transaction-local app.user_id; no user ID is accepted from the client.
+- Explicit active tenant membership and explicit active shop membership are both required.
+- Added SQL negative/isolation tests and real HTTP integration coverage for allowed tenant/shop discovery, unauthenticated rejection and foreign-tenant denial.
+
+Validation:
+- Cloud foundation run #45 passed lint, cloud unit/configuration tests and production build: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47142925030
+- Cloud auth integration run #22 passed on PostgreSQL 15 and 16, including SQL drafts 001–007, standalone cloud bundle build, tenant/shop discovery isolation and real HTTP auth/context flow: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47142925131
+
+Still pending: tenant/shop context selection for business requests, authorization capabilities, business repositories/routes, transactional workflows, broad tenant/shop RLS integration, password reset HTTP flow, production provider setup and deployment. No persistent cloud database was provisioned.
