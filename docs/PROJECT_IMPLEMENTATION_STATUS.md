@@ -545,4 +545,19 @@ CI:
 - Cloud foundation run #66: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47147010698 — success.
 - Cloud authentication integration run #50: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47147595665 — PostgreSQL 15 and 16 both success, including standalone cloud build, shop-profile read/update, audit logging, idempotent replay and role denial.
 
-The GET route is read-only. An owner-only PATCH route is also implemented: it requires an Idempotency-Key, validates shop.profile.manage, locks/upserts the profile, writes an audit snapshot and stores the replay response in the same transaction. Settings, parties, items, inventory, invoices, restaurant orders and liquor workflows remain unimplemented in cloud APIs.
+The GET route is read-only. An owner-only PATCH route is also implemented: it requires an Idempotency-Key, validates shop.profile.manage, locks/upserts the profile, writes an audit snapshot and stores the replay response in the same transaction. Settings, items, inventory, invoices, restaurant orders and liquor workflows remain unimplemented in cloud APIs. Party search and create endpoints are now implemented separately below.
+
+
+## Phase 2 progress update — first party master APIs
+
+Added src/server/cloud/partyRoutes.ts and mounted it only in cloudServer.ts:
+- GET /api/v2/tenants/:tenantId/shops/:shopId/parties supports safe search by name, phone or GSTIN, party-type filtering and bounded pagination. It requires party.read and returns only safe party fields.
+- POST /api/v2/tenants/:tenantId/shops/:shopId/parties requires party.manage, CSRF validation and Idempotency-Key. It validates party fields, creates the party, writes an audit snapshot and stores the replay response in the same transaction.
+- Same-key/same-payload retries replay the original party; same-key/different-payload returns 409. Opening balances are intentionally not accepted because they must be represented by a proper ledger entry.
+- Integration coverage verifies cashier read access, cashier create denial, shop_owner creation, audit insertion, replay, conflict and subsequent search.
+
+CI:
+- Cloud foundation run #78: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47148913866 — success.
+- Cloud authentication integration run #59: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47148913831 — PostgreSQL 15 and 16 both success, including cloud bundle build and real HTTP/PostgreSQL party and profile workflows.
+
+Frontend is not yet wired to these cloud APIs; local JSON/Electron behavior is unchanged.
