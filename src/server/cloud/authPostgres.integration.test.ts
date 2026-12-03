@@ -158,6 +158,17 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     }));
     app.use("/api/context", createTenantContextRouter(cloudPool));
     app.use("/api/v2", createShopProfileRouter(cloudPool));
+    app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (res.headersSent) {
+        next(error);
+        return;
+      }
+      if (error instanceof CloudAuthorizationError) {
+        res.status(403).json({ error: "Access denied." });
+        return;
+      }
+      res.status(500).json({ error: "Cloud API request failed." });
+    });
 
     server = createServer(app);
     await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
@@ -281,6 +292,53 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(profileBody.profile.gstin, "27AAAAA1111A1Z1");
     assert.equal(profileBody.profile.address, "Akot");
     assert.equal(JSON.stringify(profileBody).includes("bankDetails"), false);
+
+    const deniedProfilePatch = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({ displayName: "Cashier Must Not Edit" })
+      }
+    );
+    assert.equal(deniedProfilePatch.status, 403);
+
+    await adminPool.query(
+      "UPDATE public.shop_memberships SET role = 'shop_owner' " +
+      "WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3",
+      [tenantId, shopId, userId]
+    );
+
+    const profilePatchResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({
+          displayName: "Updated Cloud Shop",
+          signatureText: "For Updated Cloud Shop"
+        })
+      }
+    );
+    assert.equal(profilePatchResponse.status, 200);
+    const updatedProfile = await profilePatchResponse.json() as {
+      profile: { displayName: string; signatureText: string };
+    };
+    assert.equal(updatedProfile.profile.displayName, "Updated Cloud Shop");
+    assert.equal(updatedProfile.profile.signatureText, "For Updated Cloud Shop");
+
+    const profileAudit = await adminPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM public.audit_logs " +
+      "WHERE tenant_id = $1 AND shop_id = $2 AND action = 'shop.profile.updated'",
+      [tenantId, shopId]
+    );
+    assert.equal(Number(profileAudit.rows[0]?.count ?? 0), 1);
 
     const authorizedShopContext = {
       userId,
