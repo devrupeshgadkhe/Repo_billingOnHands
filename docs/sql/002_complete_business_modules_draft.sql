@@ -503,6 +503,25 @@ ALTER TABLE invoices
   FOREIGN KEY (tenant_id, shop_id, source_restaurant_order_id)
   REFERENCES restaurant_orders(tenant_id, shop_id, id) ON DELETE RESTRICT;
 
+-- A batch must belong to the same item as the balance/movement/transfer line.
+CREATE UNIQUE INDEX item_batches_item_identity_idx
+  ON item_batches(tenant_id, shop_id, item_id, id);
+
+ALTER TABLE stock_balances
+  ADD CONSTRAINT stock_balances_batch_item_fk
+  FOREIGN KEY (tenant_id, shop_id, item_id, batch_id)
+  REFERENCES item_batches(tenant_id, shop_id, item_id, id) ON DELETE RESTRICT;
+
+ALTER TABLE stock_movements
+  ADD CONSTRAINT stock_movements_batch_item_fk
+  FOREIGN KEY (tenant_id, shop_id, item_id, batch_id)
+  REFERENCES item_batches(tenant_id, shop_id, item_id, id) ON DELETE RESTRICT;
+
+ALTER TABLE stock_transfer_lines
+  ADD CONSTRAINT stock_transfer_lines_batch_item_fk
+  FOREIGN KEY (tenant_id, shop_id, item_id, batch_id)
+  REFERENCES item_batches(tenant_id, shop_id, item_id, id) ON DELETE RESTRICT;
+
 COMMIT;
 
 -- Deliberately not included here:
