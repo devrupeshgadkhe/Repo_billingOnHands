@@ -1,0 +1,304 @@
+import { createHash, randomUUID } from "node:crypto";
+import { Router } from "express";
+import { createCloudSessionMiddleware } from "./cloudSession.ts";
+import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
+import type { CloudPgPool } from "./tenantTransaction.ts";
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;
+const PARTY_TYPES = new Set(["customer", "supplier", "both"]);
+
+interface PartyRecord {
+  id: string;
+  name: string;
+  party_type: string;
+  phone: string;
+  email: string;
+  address: string;
+  state: string;
+  gstin: string;
+  credit_limit: string | null;
+  credit_days: number | null;
+  is_active: boolean;
+}
+
+function toPartyDto(party: PartyRecord) {
+  return {
+    id: party.id,
+    name: party.name,
+    partyType: party.party_type,
+    phone: party.phone,
+    email: party.email,
+    address: party.address,
+    state: party.state,
+    gstin: party.gstin,
+    creditLimit: party.credit_limit,
+    creditDays: party.credit_days,
+    isActive: party.is_active
+  };
+}
+
+function parsePositiveInteger(value: unknown, fallback: number, max: number): number | null {
+  if (value === undefined || value === null || value === "") return fallback;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) return null;
+  return parsed;
+}
+
+export function createPartyRouter(pool: CloudPgPool) {
+  const router = Router();
+  router.use(createCloudSessionMiddleware(pool));
+
+  router.get("/tenants/:tenantId/shops/:shopId/parties", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      if (!UUID_PATTERN.test(tenantId) || !UUID_PATTERN.test(shopId)) {
+        res.status(400).json({ error: "Valid tenant and shop IDs are required." });
+        return;
+      }
+
+      const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+      if (query.length > 100) {
+        res.status(400).json({ error: "Search query is too long." });
+        return;
+      }
+      const type = typeof req.query.type === "string" ? req.query.type : null;
+      if (type !== null && !PARTY_TYPES.has(type)) {
+        res.status(400).json({ error: "Party type is invalid." });
+        return;
+      }
+      const page = parsePositiveInteger(req.query.page, 1, 100_000);
+      const pageSize = parsePositiveInteger(req.query.pageSize, 50, 100);
+      if (page === null || pageSize === null) {
+        res.status(400).json({ error: "Pagination values are invalid." });
+        return;
+      }
+
+      const result = await withAuthorizedShopTransaction(
+        pool,
+        {
+          userId: String(res.locals.cloudUserId),
+          tenantId,
+          shopId
+        },
+        "party.read",
+        async client => {
+          const values = [tenantId, shopId, query, type];
+          const count = await client.query<{ total: string }>(
+            "SELECT count(*)::text AS total FROM public.parties " +
+              "WHERE tenant_id = $1 AND shop_id = $2 AND is_active = true " +
+              "AND ($3 = '' OR position(lower($3) in lower(name)) > 0 " +
+              "OR position(lower($3) in lower(phone)) > 0 " +
+              "OR position(lower($3) in lower(gstin)) > 0) " +
+              "AND ($4::text IS NULL OR party_type = $4 OR party_type = 'both')",
+            values
+          );
+          const rows = await client.query<PartyRecord>(
+            "SELECT id, name, party_type, phone, email, address, state, gstin, " +
+              "credit_limit::text AS credit_limit, credit_days, is_active " +
+              "FROM public.parties WHERE tenant_id = $1 AND shop_id = $2 AND is_active = true " +
+              "AND ($3 = '' OR position(lower($3) in lower(name)) > 0 " +
+              "OR position(lower($3) in lower(phone)) > 0 " +
+              "OR position(lower($3) in lower(gstin)) > 0) " +
+              "AND ($4::text IS NULL OR party_type = $4 OR party_type = 'both') " +
+              "ORDER BY lower(name), id LIMIT $5 OFFSET $6",
+            [...values, pageSize, (page - 1) * pageSize]
+          );
+          return {
+            items: rows.rows.map(toPartyDto),
+            total: Number(count.rows[0]?.total ?? 0),
+            page,
+            pageSize
+          };
+        }
+      );
+
+      res.setHeader("Cache-Control", "no-store");
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/parties", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      if (!UUID_PATTERN.test(tenantId) || !UUID_PATTERN.test(shopId)) {
+        res.status(400).json({ error: "Valid tenant and shop IDs are required." });
+        return;
+      }
+
+      const idempotencyKey = req.get("idempotency-key");
+      if (!idempotencyKey || !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+        res.status(400).json({ error: "A valid Idempotency-Key header is required." });
+        return;
+      }
+
+      const allowedFields = new Set([
+        "name", "partyType", "phone", "email", "address", "state",
+        "gstin", "creditLimit", "creditDays"
+      ]);
+      const body = req.body as Record<string, unknown> | null;
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        res.status(400).json({ error: "A party object is required." });
+        return;
+      }
+      const keys = Object.keys(body);
+      if (keys.some(key => !allowedFields.has(key))) {
+        res.status(400).json({ error: "Party contains unsupported properties." });
+        return;
+      }
+
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const partyType = typeof body.partyType === "string" ? body.partyType : "";
+      if (!name || name.length > 200 || !PARTY_TYPES.has(partyType)) {
+        res.status(400).json({ error: "Party name and party type are required and must be valid." });
+        return;
+      }
+
+      const stringFields = {
+        phone: { max: 30 },
+        email: { max: 320 },
+        address: { max: 1_000 },
+        state: { max: 100 },
+        gstin: { max: 15 }
+      } as const;
+      const values: Record<string, string> = {};
+      for (const [key, rule] of Object.entries(stringFields)) {
+        const value = body[key];
+        if (value === undefined) {
+          values[key] = "";
+        } else if (typeof value === "string" && value.length <= rule.max) {
+          values[key] = value.trim();
+        } else {
+          res.status(400).json({ error: "Party contact fields must be valid strings within the allowed length." });
+          return;
+        }
+      }
+
+      let creditLimit: string | null = null;
+      if (body.creditLimit !== undefined && body.creditLimit !== null && body.creditLimit !== "") {
+        const raw = String(body.creditLimit);
+        if (!/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(raw)) {
+          res.status(400).json({ error: "Credit limit must be a non-negative amount with up to two decimals." });
+          return;
+        }
+        creditLimit = raw;
+      }
+
+      let creditDays: number | null = null;
+      if (body.creditDays !== undefined && body.creditDays !== null && body.creditDays !== "") {
+        const parsed = Number(body.creditDays);
+        if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 3650) {
+          res.status(400).json({ error: "Credit days must be an integer from 0 to 3650." });
+          return;
+        }
+        creditDays = parsed;
+      }
+
+      const canonicalRequest = JSON.stringify({
+        name,
+        partyType,
+        phone: values.phone,
+        email: values.email,
+        address: values.address,
+        state: values.state,
+        gstin: values.gstin,
+        creditLimit,
+        creditDays
+      });
+      const requestHash = createHash("sha256").update(canonicalRequest).digest("hex");
+      const userId = String(res.locals.cloudUserId);
+
+      const result = await withAuthorizedShopTransaction(
+        pool,
+        { userId, tenantId, shopId },
+        "party.manage",
+        async client => {
+          await client.query(
+            "DELETE FROM public.idempotency_keys " +
+              "WHERE tenant_id = $1 AND shop_id = $2 AND idempotency_key = $3 " +
+              "AND expires_at <= clock_timestamp()",
+            [tenantId, shopId, idempotencyKey]
+          );
+
+          const reservation = await client.query<{ id: string }>(
+            "INSERT INTO public.idempotency_keys(" +
+              "tenant_id, shop_id, idempotency_key, request_hash, expires_at" +
+            ") VALUES ($1, $2, $3, $4, clock_timestamp() + interval '24 hours') " +
+            "ON CONFLICT (tenant_id, shop_id, idempotency_key) DO NOTHING RETURNING id",
+            [tenantId, shopId, idempotencyKey, requestHash]
+          );
+
+          if (!reservation.rows[0]) {
+            const prior = await client.query<{
+              request_hash: string;
+              response_status: number | null;
+              response_body: Record<string, unknown> | null;
+            }>(
+              "SELECT request_hash, response_status, response_body " +
+                "FROM public.idempotency_keys " +
+                "WHERE tenant_id = $1 AND shop_id = $2 AND idempotency_key = $3 FOR UPDATE",
+              [tenantId, shopId, idempotencyKey]
+            );
+            const existing = prior.rows[0];
+            if (!existing || existing.request_hash !== requestHash) {
+              return {
+                status: 409,
+                body: { error: "Idempotency key was already used for a different request." }
+              };
+            }
+            if (existing.response_status && existing.response_body) {
+              return { status: existing.response_status, body: existing.response_body };
+            }
+            return {
+              status: 409,
+              body: { error: "A request with this idempotency key is still processing." }
+            };
+          }
+
+          const inserted = await client.query<PartyRecord>(
+            "INSERT INTO public.parties(" +
+              "tenant_id, shop_id, name, party_type, phone, email, address, state, gstin, " +
+              "credit_limit, credit_days" +
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) " +
+            "RETURNING id, name, party_type, phone, email, address, state, gstin, " +
+              "credit_limit::text AS credit_limit, credit_days, is_active",
+            [
+              tenantId, shopId, name, partyType, values.phone, values.email,
+              values.address, values.state, values.gstin, creditLimit, creditDays
+            ]
+          );
+          const party = inserted.rows[0];
+          if (!party) throw new Error("Party creation returned no row.");
+
+          const responseBody = { party: toPartyDto(party) };
+          await client.query(
+            "INSERT INTO public.audit_logs(" +
+              "tenant_id, shop_id, actor_user_id, action, entity_type, " +
+              "entity_id, after_snapshot, request_id" +
+            ") VALUES ($1, $2, $3, 'party.created', 'party', $4, $5::jsonb, $6)",
+            [
+              tenantId, shopId, userId, party.id,
+              JSON.stringify(responseBody.party), randomUUID()
+            ]
+          );
+          await client.query(
+            "UPDATE public.idempotency_keys SET response_status = 201, response_body = $4::jsonb " +
+              "WHERE tenant_id = $1 AND shop_id = $2 AND idempotency_key = $3",
+            [tenantId, shopId, idempotencyKey, JSON.stringify(responseBody)]
+          );
+          return { status: 201, body: responseBody };
+        }
+      );
+
+      res.setHeader("Cache-Control", "no-store");
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  return router;
+}
