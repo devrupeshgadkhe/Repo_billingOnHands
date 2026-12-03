@@ -208,3 +208,10 @@ Validation status:
 - No app source, main, pre-production, customer data, installer or release was changed.
 
 Next gate: validate both DDL files on a fresh disposable PostgreSQL 15+ instance, resolve any SQL errors, then run positive/negative integrity tests. Do not implement cloud persistence until this gate and remaining business decisions are complete.
+
+
+### Additional schema integrity review
+
+Extended the Phase 2 additive SQL draft to ensure reversal references for stock movements, party-ledger entries and loyalty-ledger entries are constrained to the same tenant and shop. Added the matching negative test to the PostgreSQL validation plan.
+
+This is still unexecuted DDL. The additional constraints improve isolation at the schema layer but do not replace authorization checks or RLS.
