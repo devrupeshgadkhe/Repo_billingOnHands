@@ -545,6 +545,66 @@ ALTER TABLE loyalty_ledger_entries
   FOREIGN KEY (tenant_id, shop_id, reversal_of)
   REFERENCES loyalty_ledger_entries(tenant_id, shop_id, id) ON DELETE RESTRICT;
 
+-- Actor identities must be members of the tenant and the specific shop.
+-- Nullable actor columns remain optional; when present, membership is enforced.
+ALTER TABLE invoices
+  ADD CONSTRAINT invoices_created_by_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, created_by)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE stock_movements
+  ADD CONSTRAINT stock_movements_actor_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, actor_user_id)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE payments
+  ADD CONSTRAINT payments_created_by_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, created_by)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE misc_transactions
+  ADD CONSTRAINT misc_transactions_created_by_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, created_by)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE restaurant_orders
+  ADD CONSTRAINT restaurant_orders_created_by_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, created_by)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE quotations
+  ADD CONSTRAINT quotations_created_by_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, created_by)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE delivery_challans
+  ADD CONSTRAINT delivery_challans_created_by_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, created_by)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE stock_transfers
+  ADD CONSTRAINT stock_transfers_created_by_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, created_by)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE party_ledger_entries
+  ADD CONSTRAINT party_ledger_actor_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, actor_user_id)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE loyalty_ledger_entries
+  ADD CONSTRAINT loyalty_ledger_actor_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, actor_user_id)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE liquor_purchase_receipts
+  ADD CONSTRAINT liquor_purchase_created_by_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, created_by)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE liquor_counter_sales
+  ADD CONSTRAINT liquor_counter_created_by_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, created_by)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+ALTER TABLE liquor_daily_closings
+  ADD CONSTRAINT liquor_closing_finalized_by_shop_member_fk
+  FOREIGN KEY (tenant_id, shop_id, finalized_by)
+  REFERENCES shop_memberships(tenant_id, shop_id, user_id) ON DELETE RESTRICT;
+
+ALTER TABLE audit_logs
+  ADD CONSTRAINT audit_logs_actor_tenant_member_fk
+  FOREIGN KEY (tenant_id, actor_user_id)
+  REFERENCES tenant_memberships(tenant_id, user_id) ON DELETE RESTRICT;
+
 COMMIT;
 
 -- Deliberately not included here:
