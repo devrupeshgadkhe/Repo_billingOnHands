@@ -83,7 +83,7 @@ BEGIN
   -- Cross-shop item reference must be rejected.
   BEGIN
     INSERT INTO invoice_lines (tenant_id, shop_id, invoice_id, line_number, item_id, item_name_snapshot, quantity, unit, unit_price, amount_before_tax, total_amount)
-    VALUES ('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000001', 1, '40000000-0000-4000-8000-000000000002', 'Item B', 1, 'pcs', 10, 10, 10);
+    VALUES ('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000001', 2, '40000000-0000-4000-8000-000000000002', 'Item B', 1, 'pcs', 10, 10, 10);
     RAISE EXCEPTION 'Expected cross-shop invoice item reference to fail';
   EXCEPTION WHEN foreign_key_violation THEN
     NULL;
