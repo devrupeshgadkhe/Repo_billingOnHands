@@ -56,6 +56,33 @@ export function createCloudApplication(
 
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxyHops);
+
+  const allowedOrigins = new Set(config.allowedOrigins);
+  app.use((req, res, next) => {
+    const origin = req.get("origin");
+    if (origin && !allowedOrigins.has(origin)) {
+      res.status(403).json({ error: "Origin is not allowed." });
+      return;
+    }
+    if (origin) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Vary", "Origin");
+    }
+    if (req.method === "OPTIONS") {
+      if (!origin) {
+        res.status(403).json({ error: "Origin is not allowed." });
+        return;
+      }
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token");
+      res.setHeader("Access-Control-Max-Age", "600");
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
   app.use(express.json({ limit: "1mb", strict: true }));
 
   app.get("/health", (_req, res) => {
