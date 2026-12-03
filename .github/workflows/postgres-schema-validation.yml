@@ -69,6 +69,9 @@ jobs:
       - name: Apply shared login rate-limit draft
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/006_shared_rate_limit.sql
 
+      - name: Apply configurable liquor tax/TCS metadata
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/009_liquor_tax_component_support.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
