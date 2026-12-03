@@ -31,12 +31,13 @@ test("cloud bootstrap exposes health and strict credentialed CORS without touchi
       method: "OPTIONS",
       headers: {
         origin: "https://app.example.test",
-        "access-control-request-method": "POST",
-        "access-control-request-headers": "content-type,x-csrf-token"
+        "access-control-request-method": "PATCH",
+        "access-control-request-headers": "content-type,x-csrf-token,idempotency-key"
       }
     });
     assert.equal(preflight.status, 204);
-    assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, POST, OPTIONS");
+    assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, POST, PATCH, OPTIONS");
+    assert.equal(preflight.headers.get("access-control-allow-headers"), "Content-Type, X-CSRF-Token, Idempotency-Key");
 
     const rejected = await fetch(baseUrl + "/health", {
       headers: { origin: "https://untrusted.example.test" }
