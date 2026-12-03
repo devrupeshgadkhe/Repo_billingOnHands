@@ -101,6 +101,14 @@ export function createCloudApplication(
     res.status(404).json({ error: "Cloud API endpoint not found." });
   });
 
+  app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    res.status(500).json({ error: "Cloud API request failed." });
+  });
+
   return {
     app,
     pool,
