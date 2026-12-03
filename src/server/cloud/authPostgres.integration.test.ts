@@ -303,12 +303,27 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(profileBody.profile.address, "Akot");
     assert.equal(JSON.stringify(profileBody).includes("bankDetails"), false);
 
-    const deniedProfilePatch = await fetch(
+    const missingCsrfPatch = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
       {
         method: "PATCH",
         headers: {
           cookie: "__Host-boh_session=" + sessionToken,
+          "content-type": "application/json",
+          "Idempotency-Key": "profile-patch-no-csrf-001"
+        },
+        body: JSON.stringify({ displayName: "CSRF Must Block" })
+      }
+    );
+    assert.equal(missingCsrfPatch.status, 403);
+
+    const deniedProfilePatch = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
           "content-type": "application/json",
           "Idempotency-Key": "profile-patch-cashier-001"
         },
@@ -328,7 +343,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       {
         method: "PATCH",
         headers: {
-          cookie: "__Host-boh_session=" + sessionToken,
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
           "content-type": "application/json",
           "Idempotency-Key": "profile-patch-owner-001"
         },
@@ -350,7 +366,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       {
         method: "PATCH",
         headers: {
-          cookie: "__Host-boh_session=" + sessionToken,
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
           "content-type": "application/json",
           "Idempotency-Key": "profile-patch-owner-001"
         },
@@ -371,7 +388,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       {
         method: "PATCH",
         headers: {
-          cookie: "__Host-boh_session=" + sessionToken,
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf,
           "content-type": "application/json",
           "Idempotency-Key": "profile-patch-owner-001"
         },
