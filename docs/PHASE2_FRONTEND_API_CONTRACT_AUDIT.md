@@ -132,3 +132,6 @@ The cloud-only API now exposes:
 The read route returns a safe profile DTO. The patch route is restricted by shop.profile.manage, requires an idempotency key, and commits the profile update, audit snapshot and replay response in one PostgreSQL transaction. Both are covered by disposable PostgreSQL 15/16 HTTP integration tests.
 
 The existing frontend is not yet wired to these cloud routes. Local server.ts, JSON persistence and Electron behavior remain unchanged.
+
+
+The cloud-only API now also exposes scoped party search and create routes. The current frontend has not been switched to these routes; local API and JSON persistence remain unchanged. Party creation deliberately omits opening balance until ledger posting is implemented.
