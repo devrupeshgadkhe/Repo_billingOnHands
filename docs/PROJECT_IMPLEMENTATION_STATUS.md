@@ -596,6 +596,6 @@ The cloud-only catalog/stock API now also includes:
 - Each transfer emits paired append-only transfer_out and transfer_in stock movements sharing a transfer ID, updates both balance projections atomically, and writes an audit record.
 - Transfer requests require stock.transfer, a reason and an Idempotency-Key. Insufficient source stock is rejected without a partial transfer; same-key retries replay the original response.
 
-Integration coverage was added for batch creation/listing, batch opening stock, transfer movements and idempotent transfer replay. These new changes are pending GitHub Actions verification; do not treat them as release-ready until PostgreSQL 15/16 integration and cloud build jobs pass.
+Integration coverage was added for batch creation/listing, batch opening stock, transfer movements and idempotent transfer replay. Verified successfully on GitHub Actions: Cloud Migration Foundation Validation run #95 and Cloud Authentication PostgreSQL Integration run #79. The integration workflow applied migrations 001–008 and passed the cloud unit/configuration tests, standalone cloud API build, tenant/shop isolation SQL tests, catalog/stock integrity SQL tests, and the real HTTP/PostgreSQL integration test on both PostgreSQL 15 and PostgreSQL 16.
 
 Still not implemented: item update/archive, barcode removal/primary reassignment, batch edit/archive, purchase/sales invoice posting, payment and party ledger posting, frontend API wiring, and cross-business-mode regression. Neon provisioning, deployment and production migration remain deferred.
