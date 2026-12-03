@@ -246,3 +246,9 @@ CI run #9 passed on PostgreSQL 15 and PostgreSQL 16. It applies both draft schem
 ### Transactional service contract prepared
 
 Created `docs/PHASE2_TRANSACTIONAL_SERVICE_CONTRACT.md` defining atomic service behavior for invoice posting, payment allocation, stock transfers, challan dispatch/conversion, restaurant order save/checkout, liquor purchase inward, counter sales and daily close. It also defines idempotency, sequence locking, repository interfaces and local JSON adapter compatibility. This is a design artifact; no API endpoints, repository code or SQL posting procedures have been implemented.
+
+### Endpoint-to-capability authorization mapping
+
+Created `docs/PHASE2_ENDPOINT_CAPABILITY_MATRIX.md` mapping the audited API routes to explicit server-side capability requirements, public/bootstrap exceptions, shop/tenant scope, business-mode gates, destructive-operation controls, local-vs-cloud restrictions and acceptance tests.
+
+Important boundary: this is still a design contract. It does not mean the current API routes are protected. Before middleware implementation, the route inventory must be re-scanned against the exact selected source baseline and compared with pre-production-only routes and Munimji action handlers. Unlisted routes must fail closed.
