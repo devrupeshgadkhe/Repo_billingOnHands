@@ -166,3 +166,18 @@ Every SECURITY DEFINER function must:
 The PostgreSQL schema, session and RLS drafts have passed disposable PostgreSQL 15/16 CI, including the expanded RLS behavior suite. This proves SQL draft application and the listed database-level constraints/policies only.
 
 It does not prove cloud login, cookies, CSRF, API middleware, capabilities, transaction services, local/cloud mode separation or business workflow parity. The next safe coding slice is isolated cloud infrastructure modules: a provider-neutral PostgreSQL pool, transaction-bound tenant/shop context and explicit local/cloud mode separation. Then wire auth/session middleware to the tested functions and add API integration tests before exposing cloud routes.
+
+
+## 10. Cloud transaction foundation — implemented and CI-verified
+
+The first isolated cloud infrastructure slice is now present:
+- `src/server/cloud/runtimeConfig.ts`: explicit local/cloud mode resolution; local default; cloud requires `DATABASE_URL`; no silent fallback.
+- `src/server/cloud/tenantTransaction.ts`: provider-neutral pool/client contracts, transaction lifecycle, rollback behavior and transaction-local RLS context.
+- `src/server/cloud/tenantTransaction.test.ts`: eight unit tests.
+- `npm run test:cloud` and `.github/workflows/cloud-migration-validation.yml` run TypeScript lint, cloud tests and the production build.
+
+The first two CI attempts caught an over-restrictive UUID validator. It was corrected to validate canonical PostgreSQL UUID formatting without imposing UUID version/variant bits. **Run #3** passed: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47119473880). Lint, unit tests and production build all passed.
+
+No database driver, actual pool, cloud route, authentication middleware or server bootstrap integration has been added. Local JSON/Electron behavior remains unchanged.
+
+The next slice requires provider-neutral PostgreSQL client wiring and a request-principal/authentication adapter. Do not wire cloud mode into public routes until provider connection semantics, server-only credentials, session cookie/CSRF behavior, tenant/shop selection and API integration tests are ready.
