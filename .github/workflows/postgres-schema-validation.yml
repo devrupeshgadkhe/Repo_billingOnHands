@@ -57,6 +57,9 @@ jobs:
       - name: Apply additive business modules draft
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/002_complete_business_modules_draft.sql
 
+      - name: Apply authentication session schema draft
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/003_auth_sessions_draft.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
@@ -69,8 +72,8 @@ jobs:
             FROM information_schema.tables
             WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
 
-            IF table_count < 52 THEN
-              RAISE EXCEPTION 'Expected at least 52 tables after both drafts; found %', table_count;
+            IF table_count < 54 THEN
+              RAISE EXCEPTION 'Expected at least 54 tables after all three drafts; found %', table_count;
             END IF;
 
             IF to_regclass('public.quotations') IS NULL
@@ -80,7 +83,9 @@ jobs:
               OR to_regclass('public.loyalty_ledger_entries') IS NULL
               OR to_regclass('public.restaurant_order_charges') IS NULL
               OR to_regclass('public.document_number_sequences') IS NULL
-              OR to_regclass('public.migration_record_mappings') IS NULL THEN
+              OR to_regclass('public.migration_record_mappings') IS NULL
+              OR to_regclass('public.app_sessions') IS NULL
+              OR to_regclass('public.app_password_reset_tokens') IS NULL THEN
               RAISE EXCEPTION 'One or more required Phase 2 tables are missing';
             END IF;
 
@@ -98,6 +103,9 @@ jobs:
 
       - name: Run tenant/shop integrity negative tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/001_schema_integrity_negative_tests.sql
+
+      - name: Run authentication session constraint tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/002_auth_session_constraints.sql
 
       - name: Print applied table inventory
         run: |
