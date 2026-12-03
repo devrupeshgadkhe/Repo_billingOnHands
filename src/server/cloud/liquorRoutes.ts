@@ -171,7 +171,7 @@ export function createLiquorRouter(pool: CloudPgPool) {
       if (Object.keys(body).some(k => !allowed.has(k))) { res.status(400).json({ error: "Purchase receipt contains unsupported properties." }); return; }
       const receiptNumber = typeof body.receiptNumber === "string" ? body.receiptNumber.trim() : "";
       const receiptDate = typeof body.receiptDate === "string" ? body.receiptDate : "";
-      const datePattern = /^\\d{4}-\\d{2}-\\d{2}$/;
+      const datePattern = /^\d{4}-\d{2}-\d{2}$/;
       if (!receiptNumber || receiptNumber.length > 80 || !datePattern.test(receiptDate) || Number.isNaN(Date.parse(receiptDate + "T00:00:00Z"))) { res.status(400).json({ error: "Receipt number and valid receipt date are required." }); return; }
       if (!UUID.test(String(body.godownId ?? ""))) { res.status(400).json({ error: "A valid stock location is required." }); return; }
       const linesRaw = body.lines;
@@ -180,7 +180,7 @@ export function createLiquorRouter(pool: CloudPgPool) {
       if (!Array.isArray(chargesRaw) || chargesRaw.length > 50) { res.status(400).json({ error: "At most 50 purchase charges are allowed." }); return; }
       const money = (v: unknown, field: string, decimals = 2) => {
         const raw = typeof v === "number" ? String(v) : typeof v === "string" ? v.trim() : "";
-        const re = decimals === 4 ? /^(?:0|[1-9]\\d{0,13})(?:\\.\\d{1,4})?$/ : /^(?:0|[1-9]\\d{0,13})(?:\\.\\d{1,2})?$/;
+        const re = decimals === 4 ? /^(?:0|[1-9]\d{0,13})(?:\.\d{1,4})?$/ : /^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/;
         if (!re.test(raw)) throw new TypeError(field + " is invalid.");
         return raw;
       };
@@ -226,6 +226,7 @@ export function createLiquorRouter(pool: CloudPgPool) {
       const userId = String(res.locals.cloudUserId);
       const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "liquor.purchase.manage", async client => {
         await assertWineShop(client, tenantId, shopId);
+        await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()", [tenantId,shopId,key]);
         const existingKey = await client.query<{ request_hash: string; response_status: number | null; response_body: Record<string, unknown> | null }>(
           "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at>clock_timestamp() FOR UPDATE",
           [tenantId,shopId,key]
