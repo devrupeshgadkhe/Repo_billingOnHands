@@ -204,7 +204,7 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
-    'business_profiles','shop_settings','parties','items','item_barcodes',
+    'shop_install_metadata','business_profiles','shop_settings','parties','items','item_barcodes',
     'item_batches','godowns','stock_balances','stock_movements','invoices',
     'invoice_lines','invoice_charges','payments','payment_allocations',
     'misc_transactions','restaurant_tables','restaurant_orders',
