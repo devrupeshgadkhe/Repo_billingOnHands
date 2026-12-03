@@ -522,7 +522,7 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
         if(typeof body.batchNumber!=="string"||!body.batchNumber.trim()||body.batchNumber.trim().length>100){res.status(400).json({error:"Batch number is invalid."});return;}
         patch.batchNumber=body.batchNumber.trim();
       }
-      const datePattern=/^\\d{4}-\\d{2}-\\d{2}$/;
+      const datePattern=/^\d{4}-\d{2}-\d{2}$/;
       const dateOk=(v:string|null)=>v===null||(datePattern.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v);
       for(const field of ["manufactureDate","expiryDate"]){
         if(!Object.prototype.hasOwnProperty.call(body,field))continue;
