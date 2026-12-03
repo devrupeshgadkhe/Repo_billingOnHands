@@ -314,12 +314,16 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
         if(!godown.rows[0])return{status:400,body:{error:"Godown does not belong to this shop."}};
         if(batchId){const batch=await client.query("SELECT id FROM public.item_batches WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND id=$4 FOR SHARE",[tenantId,shopId,itemId,batchId]);
           if(!batch.rows[0])return{status:400,body:{error:"Batch does not belong to this item and shop."}};}
-        if(type==="opening"){
-          const priorOpening=await client.query("SELECT 1 FROM public.stock_movements WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NOT DISTINCT FROM $5::uuid AND movement_type='opening' LIMIT 1",[tenantId,shopId,itemId,godownId,batchId]);
-          if(priorOpening.rows[0])return{status:409,body:{error:"Opening stock has already been recorded for this item, godown and batch."}};
-        }
         const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
         if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
+        if(type==="opening"){
+          const priorOpening=await client.query("SELECT 1 FROM public.stock_movements WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NOT DISTINCT FROM $5::uuid AND movement_type='opening' LIMIT 1",[tenantId,shopId,itemId,godownId,batchId]);
+          if(priorOpening.rows[0]){
+            const conflictBody={error:"Opening stock has already been recorded for this item, godown and batch."};
+            await saveIdempotentResponse(client,tenantId,shopId,key,409,conflictBody);
+            return{status:409,body:conflictBody};
+          }
+        }
         await client.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) "+
           "VALUES($1,$2,$3,$4,$5,0) ON CONFLICT(tenant_id,shop_id,item_id,godown_id,batch_id) DO NOTHING",
           [tenantId,shopId,itemId,godownId,batchId]);
