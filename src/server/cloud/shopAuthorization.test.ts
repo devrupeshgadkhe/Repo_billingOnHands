@@ -15,10 +15,12 @@ test("cashier defaults are narrow and exclude financial/security actions", () =>
   assert.equal(hasShopCapability("cashier", {}, "reports.financial.read"), false);
 });
 
-test("limited and approval-only capabilities fail closed for non-owner roles", () => {
-  assert.equal(hasShopCapability("manager", {}, "stock.adjust"), false);
+test("stock adjustment is limited to operational roles while approval-only actions fail closed", () => {
+  assert.equal(hasShopCapability("manager", {}, "stock.adjust"), true);
+  assert.equal(hasShopCapability("stock_operator", {}, "stock.adjust"), true);
+  assert.equal(hasShopCapability("cashier", {}, "stock.adjust"), false);
   assert.equal(hasShopCapability("manager", {}, "liquor.day_close.finalize"), false);
-  assert.equal(hasShopCapability("stock_operator", {}, "stock.adjust"), false);
+  assert.equal(hasShopCapability("stock_operator", {}, "liquor.day_close.finalize"), false);
   assert.equal(hasShopCapability("accountant", {}, "sales.cancel_posted"), false);
 });
 
