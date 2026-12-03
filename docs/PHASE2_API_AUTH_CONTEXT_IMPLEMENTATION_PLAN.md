@@ -1,6 +1,6 @@
 # Phase 2 — API Authentication and Trusted Database Context Implementation Plan
 
-**Status:** source-audited implementation plan; no application code changed.  
+**Status:** implementation plan with isolated cloud foundation and authentication modules; cloud router is not registered.  
 **Working branch:** `cloud-migration-phase1`.  
 **Inputs:** `PHASE2_AUTH_SESSION_ARCHITECTURE.md`, `PHASE2_RLS_SECURITY_DESIGN.md`, `PHASE2_TENANT_AUTHORIZATION_MATRIX.md`, `PHASE2_ENDPOINT_CAPABILITY_MATRIX.md`, and current `server.ts`.
 
@@ -156,8 +156,8 @@ Every SECURITY DEFINER function must:
 - Provider and free-tier deployment target remain unselected.
 - Provider-specific custom-role, BYPASSRLS, FORCE RLS, SSL and connection-pool semantics need verification.
 - Narrow auth SECURITY DEFINER functions are not yet drafted.
-- The Argon2id password service and server-side login/session creation core now exist. No HTTP login endpoint, cookie handling, CSRF protection or distributed rate limiter is implemented.
-- No API auth/context middleware or cloud route adapter exists.
+- The Argon2id password service, server-side login/session core and isolated HTTP login/logout/CSRF router now exist. The router requires an injected shared-store rate limiter; no provider adapter is selected. Cookie/origin/CSRF behavior is covered with fake-pool HTTP tests, but PostgreSQL API integration tests and bootstrap registration remain pending.
+- Session/tenant middleware and an isolated auth HTTP router exist, but the router is not registered and no business cloud routes exist.
 - No API integration test harness exists.
 - Existing local routes are still insecure if exposed as a public multi-tenant API; do not expose the current server publicly as cloud mode.
 
@@ -231,3 +231,26 @@ Tests include real Argon2id hash/verify, wrong-password rejection, legacy hash r
 CI run #18 passed dependency install, TypeScript lint, cloud unit tests and production build: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47132107219).
 
 No HTTP login/logout routes, cookie issuance, CSRF/origin checks, distributed rate limiting, reset endpoints or server bootstrap registration have been added. Existing local JSON login and password behavior are unchanged. Do not expose this core until the remaining HTTP security controls and PostgreSQL integration tests are implemented.
+
+
+## 14. Secure authentication HTTP router — implemented, not mounted
+
+Added `src/server/cloud/authRoutes.ts` and `authRoutes.test.ts`.
+- `GET /csrf`: exact HTTPS origin, secure HttpOnly CSRF cookie, token returned no-store for in-memory client use.
+- `POST /login`: HTTPS, Origin/Fetch Metadata, CSRF double-submit, request validation, IP + hashed-account rate-limit keys, Argon2id authentication inside a DB transaction, generic 401 and secure HttpOnly session cookie. CSRF token rotates on successful login.
+- `POST /logout`: Origin/CSRF validation, session resolution + revocation in one transaction, secure cookie clearing.
+- Rate limiting is an injected `SharedRateLimitGate` contract only. There is deliberately no unsafe process-local fallback; missing or failed store returns 503. A production shared atomic store adapter remains unselected.
+
+Detailed contract and deployment prerequisites: `docs/PHASE2_AUTH_HTTP_API.md`.
+
+Validation:
+- Initial CI attempts found TypeScript discriminated-union/test-harness issues and one test expectation mismatch for Express cookie clearing. All were corrected using GitHub job logs.
+- Final run #25 passed: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47136735344).
+- TypeScript lint passed; all 39 cloud tests passed; production application build passed.
+
+Not yet done:
+- Router is not mounted in `server.ts` or public cloud bootstrap.
+- No real PostgreSQL 15/16 API integration test has been run with `billing_app_runtime`.
+- No shared rate-limit backend, proxy trust configuration or production origin config is selected.
+- Password reset HTTP flow and operational session management remain to be added.
+- Existing local login and Electron/local JSON behavior remain unchanged.
