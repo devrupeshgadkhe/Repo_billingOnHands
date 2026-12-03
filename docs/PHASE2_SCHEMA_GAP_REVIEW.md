@@ -99,3 +99,8 @@ These are database-level integrity checks, not a substitute for API authorizatio
 - No real customer data has been used.
 - No application source code, `main`, `pre-production`, installer or release has been changed.
 - SQL remains a development schema draft until all gates above pass.
+
+
+### Latest fixture validation result
+
+CI run #9 passed on PostgreSQL 15 and 16. Besides schema application and negative isolation checks, the disposable fixture successfully inserted a valid invoice line, payment allocation, party-ledger entry, loyalty-ledger entry and stock-balance row. This is DDL/constraint fixture coverage only; it does not validate business posting services, balance projections, concurrency, RLS or production data migration.
