@@ -8,6 +8,7 @@ import { hashCloudPassword } from "./passwordService.ts";
 import { createCloudAuthRouter } from "./authRoutes.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
 import { createTenantContextRouter } from "./tenantContextRoutes.ts";
+import { assertCloudRuntimeDatabaseRole } from "./cloudServer.ts";
 import { withAuthorizedShopTransaction, CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
   CloudPgClient,
@@ -58,6 +59,12 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
   let server: Server | undefined;
 
   try {
+    await assertCloudRuntimeDatabaseRole(runtimePgPool);
+    await assert.rejects(
+      assertCloudRuntimeDatabaseRole(adminPool),
+      /NOBYPASSRLS/
+    );
+
     await adminPool.query(
       "DELETE FROM public.shop_memberships WHERE user_id = " +
       "(SELECT id FROM public.app_users WHERE email = $1)",
