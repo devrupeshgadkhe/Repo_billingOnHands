@@ -236,3 +236,8 @@ Added a composite constraint so a restaurant table's `active_order_id` must belo
 ### Authorization design prepared
 
 Created `docs/PHASE2_TENANT_AUTHORIZATION_MATRIX.md` covering trusted tenant/shop request context, tenant and shop role intent, capability defaults, sensitive-operation approvals, business-mode route gates, API guard sequence, RLS implementation contract and required negative security tests. It is a design proposal only; no RLS policies or application middleware have been implemented.
+
+
+### Latest PostgreSQL validation run
+
+CI run #9 passed on PostgreSQL 15 and PostgreSQL 16. It applies both draft schema files, checks expected tables/indexes, inserts valid invoice/payment/party-ledger/loyalty-ledger/stock-balance fixtures, then verifies negative tenant/shop, actor, batch, restaurant order and idempotency constraints. This is schema-level test coverage only; business transaction services, RLS, concurrency and import reconciliation remain unimplemented.
