@@ -39,9 +39,30 @@ INSERT INTO item_batches (id, tenant_id, shop_id, item_id, batch_number)
 VALUES
   ('60000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', 'BATCH-A');
 
-INSERT INTO invoices (id, tenant_id, shop_id, invoice_number, document_type, document_date, created_by)
+INSERT INTO parties (id, tenant_id, shop_id, name, party_type)
+VALUES ('b0000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'Customer A', 'customer');
+
+INSERT INTO invoices (id, tenant_id, shop_id, invoice_number, document_type, document_date, party_id, created_by)
 VALUES
-  ('70000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'A-INV-1', 'sale', CURRENT_DATE, '20000000-0000-4000-8000-000000000001');
+  ('70000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'A-INV-1', 'sale', CURRENT_DATE, 'b0000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001');
+
+INSERT INTO invoice_lines (tenant_id, shop_id, invoice_id, line_number, item_id, item_name_snapshot, quantity, unit, unit_price, amount_before_tax, total_amount)
+VALUES ('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000001', 1, '40000000-0000-4000-8000-000000000001', 'Item A', 2, 'pcs', 10, 20, 20);
+
+INSERT INTO payments (id, tenant_id, shop_id, party_id, payment_date, direction, amount, payment_mode, created_by)
+VALUES ('c0000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', CURRENT_DATE, 'received', 10, 'cash', '20000000-0000-4000-8000-000000000001');
+
+INSERT INTO payment_allocations (tenant_id, shop_id, payment_id, invoice_id, allocated_amount)
+VALUES ('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000001', 10);
+
+INSERT INTO party_ledger_entries (tenant_id, shop_id, party_id, entry_date, entry_type, debit_amount, signed_amount, source_type, source_id, actor_user_id)
+VALUES ('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', CURRENT_DATE, 'sale_invoice', 20, 20, 'invoice', '70000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001');
+
+INSERT INTO loyalty_ledger_entries (tenant_id, shop_id, party_id, entry_date, entry_type, points_delta, source_invoice_id, actor_user_id)
+VALUES ('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', CURRENT_DATE, 'earned', 2, '70000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001');
+
+INSERT INTO stock_balances (tenant_id, shop_id, item_id, godown_id, batch_id, quantity)
+VALUES ('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000001', '60000000-0000-4000-8000-000000000001', 5);
 
 INSERT INTO restaurant_tables (id, tenant_id, shop_id, table_number)
 VALUES
