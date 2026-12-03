@@ -1115,10 +1115,45 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
     );
     assert.equal(liquorStockAfterWholesale.rows[0]?.quantity, "11.000");
+    const liquorStockEventUrl = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/stock-events";
+    const liquorStockEventPayload = {
+      eventType: "breakage", eventDate: "2026-12-03", godownId: godownBody.godown.id,
+      reason: "Broken bottle during shift", reference: "BREAK-001",
+      lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "1" }]
+    };
+    const liquorStockEventResponse = await fetch(liquorStockEventUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-stock-event-001"
+      },
+      body: JSON.stringify(liquorStockEventPayload)
+    });
+    assert.equal(liquorStockEventResponse.status, 201, await liquorStockEventResponse.clone().text());
+    const liquorStockEventBody = await liquorStockEventResponse.json() as { event: { eventType: string; lines: Array<{ quantityDelta: string }> } };
+    assert.equal(liquorStockEventBody.event.eventType, "breakage");
+    assert.equal(liquorStockEventBody.event.lines[0]?.quantityDelta, "-1.000");
+    const liquorStockEventReplay = await fetch(liquorStockEventUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-stock-event-001"
+      },
+      body: JSON.stringify(liquorStockEventPayload)
+    });
+    assert.equal(liquorStockEventReplay.status, 201);
+    assert.deepEqual(await liquorStockEventReplay.json(), liquorStockEventBody);
+    const liquorStockAfterBreakage = await adminPool.query<{ quantity: string }>(
+      "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+      [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
+    );
+    assert.equal(liquorStockAfterBreakage.rows[0]?.quantity, "10.000");
     const liquorClosingUrl = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/closings";
     const liquorClosingPayload = {
       businessDate: "2026-12-03", shiftName: "DAY", godownId: godownBody.godown.id,
-      physicalCounts: [{ itemId: liquorProductBody.product.id, physicalBottles: "10" }],
+      physicalCounts: [{ itemId: liquorProductBody.product.id, physicalBottles: "9" }],
       notes: "Integration daily close"
     };
     const liquorClosingResponse = await fetch(liquorClosingUrl, {
@@ -1133,11 +1168,11 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(liquorClosingResponse.status, 201, await liquorClosingResponse.clone().text());
     const liquorClosingBody = await liquorClosingResponse.json() as { closing: { status: string; calculatedClosingValue: string; physicalClosingValue: string; varianceValue: string; items: Array<{ calculated: number; physical: number; variance: number }> } };
     assert.equal(liquorClosingBody.closing.status, "finalized");
-    assert.equal(liquorClosingBody.closing.items[0]?.calculated, 11);
-    assert.equal(liquorClosingBody.closing.items[0]?.physical, 10);
+    assert.equal(liquorClosingBody.closing.items[0]?.calculated, 10);
+    assert.equal(liquorClosingBody.closing.items[0]?.physical, 9);
     assert.equal(liquorClosingBody.closing.items[0]?.variance, -1);
-    assert.equal(liquorClosingBody.closing.calculatedClosingValue, "5594.29");
-    assert.equal(liquorClosingBody.closing.physicalClosingValue, "5085.71");
+    assert.equal(liquorClosingBody.closing.calculatedClosingValue, "5085.71");
+    assert.equal(liquorClosingBody.closing.physicalClosingValue, "4577.14");
     assert.equal(liquorClosingBody.closing.varianceValue, "-508.57");
     const liquorClosingReplay = await fetch(liquorClosingUrl, {
       method: "POST",
@@ -1161,7 +1196,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(liquorReportBody.wholesaleSales[0]?.total_amount, "610.00");
     assert.equal(liquorReportBody.partySales[0]?.sales_total, "610.00");
     assert.equal(liquorReportBody.partySales[0]?.outstanding_total, "610.00");
-    assert.equal(liquorReportBody.stock[0]?.stock_bottles, "11.000");
+    assert.equal(liquorReportBody.stock[0]?.stock_bottles, "10.000");
     assert.equal(liquorReportBody.stock[0]?.unit_cost, "508.5714");
     assert.equal(liquorReportBody.stock[0]?.stock_value, "5594.29");
     assert.equal(liquorReportBody.taxComponents[0]?.component_code, "TCS");
