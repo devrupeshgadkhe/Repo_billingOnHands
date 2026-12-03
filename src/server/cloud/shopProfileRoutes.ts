@@ -103,7 +103,7 @@ export function createShopProfileRouter(pool: CloudPgPool) {
         return;
       }
       const keys = Object.keys(body);
-      if (keys.length === 0 || keys.some(key => !(key in fieldMap))) {
+      if (keys.length === 0 || keys.some(key => !Object.prototype.hasOwnProperty.call(fieldMap, key))) {
         res.status(400).json({ error: "Profile fields are empty or contain unsupported properties." });
         return;
       }
