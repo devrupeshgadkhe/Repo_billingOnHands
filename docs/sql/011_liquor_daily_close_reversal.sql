@@ -34,7 +34,7 @@ BEGIN
   FROM pg_constraint
   WHERE conrelid = 'public.liquor_daily_closings'::regclass
     AND contype = 'u'
-    AND pg_get_constraintdef(oid) = 'UNIQUE (tenant_id, shop_id, business_date, shift_name)'
+    AND position('(tenant_id, shop_id, business_date, shift_name)' in pg_get_constraintdef(oid)) > 0
   LIMIT 1;
 
   IF unique_constraint_name IS NOT NULL THEN
