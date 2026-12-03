@@ -79,5 +79,11 @@ jobs:
           psql --no-psqlrc -v ON_ERROR_STOP=1 -c \
             "ALTER ROLE billing_app_runtime LOGIN PASSWORD 'runtime_test_only';"
 
+      - name: Run cloud unit and configuration tests
+        run: npm run test:cloud
+
+      - name: Build standalone cloud API bundle
+        run: npm run build:cloud
+
       - name: Run real PostgreSQL authentication API integration test
         run: npx tsx --test src/server/cloud/authPostgres.integration.test.ts
