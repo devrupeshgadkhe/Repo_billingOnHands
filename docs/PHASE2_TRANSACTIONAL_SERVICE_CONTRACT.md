@@ -217,4 +217,4 @@ A first read-only shop profile API now exists at GET /api/v2/tenants/:tenantId/s
 No business write repositories or transactional posting services have been implemented yet. The invoice, payment, stock, challan, restaurant and liquor contracts above remain design requirements, not live endpoints.
 
 
-The shop profile PATCH endpoint now demonstrates the required write pattern: same-transaction tenant/shop membership and capability validation, idempotency reservation/replay, row lock, upsert, audit snapshot and stored response. This is not yet a generalized domain repository or unit-of-work abstraction.
+The shop profile PATCH endpoint demonstrates the required write pattern: same-transaction tenant/shop membership and capability validation, idempotency reservation/replay, row lock, upsert, audit snapshot and stored response. PostgreSQL 15/16 HTTP integration verifies cashier denial, shop_owner success, same-key replay and different-payload conflict. This is not yet a generalized domain repository or unit-of-work abstraction.
