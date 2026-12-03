@@ -601,3 +601,18 @@ The cloud-only catalog/stock API now also includes:
 Integration coverage was added for batch creation/listing, batch opening stock, transfer movements and idempotent transfer replay. Verified successfully on GitHub Actions: Cloud Migration Foundation Validation run #97 and Cloud Authentication PostgreSQL Integration run #81. The integration workflow applied migrations 001–008 and passed the cloud unit/configuration tests, standalone cloud API build, tenant/shop isolation SQL tests, catalog/stock integrity SQL tests, and the real HTTP/PostgreSQL integration test on both PostgreSQL 15 and PostgreSQL 16.
 
 Still not implemented: item update/edit, batch edit/archive, purchase/sales invoice posting, payment and party ledger posting, frontend API wiring, and cross-business-mode regression. Barcode lifecycle and safe item archive are implemented. Neon provisioning, deployment and production migration remain deferred.
+
+
+## Cloud catalog follow-up — item edit API
+
+Implemented on `cloud-migration-phase1`:
+- PATCH `/api/v2/tenants/:tenantId/shops/:shopId/items/:itemId` requires `catalog.manage`, a valid CSRF-protected session and an `Idempotency-Key`.
+- Supports partial updates to item name, SKU, HSN, category, brand, base unit, purchase/sale prices, MRP, wholesale price, GST rate, minimum stock alert and stock-tracking flag.
+- Rejects unknown fields, empty patches, malformed values and GST rates above 100. Nullable SKU/category/brand/MRP/wholesale price can be cleared using null or an empty string where applicable.
+- Updates are tenant/shop scoped, lock the active item row, write before/after audit snapshots and persist the replayable response in the same PostgreSQL transaction.
+- Base unit changes are blocked after stock balance or movement history exists. Disabling stock tracking is blocked while positive stock remains.
+- Integration coverage added for cashier denial, successful partial update, retained fields, idempotent replay, idempotency-key conflict, empty-patch validation and inventory safeguards.
+
+Validation is pending the GitHub Actions run for the new commit. This is a cloud-only route; local JSON persistence, Electron startup and local-mode APIs were not changed. The endpoint is not yet wired to the frontend.
+
+Next catalog work: batch edit/archive, then cloud frontend API wiring and broader business-mode regression. Purchase/sales posting and ledger workflows remain separate later stages. Neon provisioning, secrets, production database migration, merge and deployment remain deferred.
