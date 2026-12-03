@@ -208,3 +208,10 @@ Do not run uncontrolled dual writes to JSON and PostgreSQL. Migration cutover mu
 ## 11. Not implemented
 
 This document defines the target behavior only. No routes, repository interfaces, SQL procedures, RLS policies, UI changes, cloud database or live migration have been created.
+
+
+## 12. Current implementation boundary
+
+A first read-only shop profile API now exists at GET /api/v2/tenants/:tenantId/shops/:shopId/profile. It uses the verified session middleware, withAuthorizedShopTransaction, shop.profile.read and RLS-scoped business_profiles access. The endpoint is integration-tested on PostgreSQL 15 and 16.
+
+No business write repositories or transactional posting services have been implemented yet. The invoice, payment, stock, challan, restaurant and liquor contracts above remain design requirements, not live endpoints.
