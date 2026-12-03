@@ -509,6 +509,81 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
     }catch(error){if(!sendDbConflict(error,res))next(error);}
   });
 
+  router.patch("/tenants/:tenantId/shops/:shopId/items/:itemId/batches/:batchId",async(req,res,next)=>{
+    try{
+      const{tenantId,shopId,itemId,batchId}=req.params,key=idempotencyKey(req),body=req.body as Record<string,unknown>|null;
+      if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(itemId)||!UUID.test(batchId)){res.status(400).json({error:"Valid tenant, shop, item and batch IDs are required."});return;}
+      if(!key){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).length===0){res.status(400).json({error:"At least one batch field is required."});return;}
+      const allowed=new Set(["batchNumber","manufactureDate","expiryDate","purchasePrice","salePrice","mrp"]);
+      if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Batch contains unsupported properties."});return;}
+      const patch:Record<string,unknown>={};
+      if(Object.prototype.hasOwnProperty.call(body,"batchNumber")){
+        if(typeof body.batchNumber!=="string"||!body.batchNumber.trim()||body.batchNumber.trim().length>100){res.status(400).json({error:"Batch number is invalid."});return;}
+        patch.batchNumber=body.batchNumber.trim();
+      }
+      const datePattern=/^\\d{4}-\\d{2}-\\d{2}$/;
+      const dateOk=(v:string|null)=>v===null||(datePattern.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v);
+      for(const field of ["manufactureDate","expiryDate"]){
+        if(!Object.prototype.hasOwnProperty.call(body,field))continue;
+        const value=body[field];
+        if(value===null||value===""){patch[field]=null;continue;}
+        if(typeof value!=="string"||!dateOk(value)){res.status(400).json({error:field+" is invalid."});return;}
+        patch[field]=value;
+      }
+      for(const field of ["purchasePrice","salePrice","mrp"]){
+        if(!Object.prototype.hasOwnProperty.call(body,field))continue;
+        const value=body[field];
+        if(value===null||value===""){patch[field]=null;continue;}
+        const amount=validAmount(value,2);
+        if(amount===null){res.status(400).json({error:field+" is invalid."});return;}
+        patch[field]=amount;
+      }
+      const manufacture=patch.manufactureDate,expiry=patch.expiryDate;
+      if(typeof manufacture==="string"&&typeof expiry==="string"&&expiry<manufacture){res.status(400).json({error:"Expiry date cannot be earlier than manufacture date."});return;}
+      const request=Object.fromEntries(Object.keys(patch).sort().map(k=>[k,patch[k]]));
+      const hash=createHash("sha256").update(JSON.stringify({itemId,batchId,patch:request})).digest("hex");
+      const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"catalog.manage",async client=>{
+        const selected=await client.query(
+          "SELECT id,batch_number,manufacture_date,expiry_date,purchase_price::text,sale_price::text,mrp::text,created_at FROM public.item_batches WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND id=$4 FOR UPDATE",
+          [tenantId,shopId,itemId,batchId]
+        );
+        const current=selected.rows[0];
+        if(!current)return{status:404,body:{error:"Batch was not found for this item."}};
+        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
+        if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};
+        if(reservation.replay)return reservation.replay;
+        if(Object.prototype.hasOwnProperty.call(patch,"batchNumber")&&patch.batchNumber!==current.batch_number||
+           Object.prototype.hasOwnProperty.call(patch,"purchasePrice")&&patch.purchasePrice!==current.purchase_price){
+          const history=await client.query(
+            "SELECT EXISTS(SELECT 1 FROM public.stock_movements WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND batch_id=$4) OR EXISTS(SELECT 1 FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND batch_id=$4 AND quantity<>0) AS has_history",
+            [tenantId,shopId,itemId,batchId]
+          );
+          if(history.rows[0]?.has_history){
+            const out={error:"Batch number and purchase cost cannot be changed after stock movements or balances exist."};
+            await saveIdempotentResponse(client,tenantId,shopId,key,409,out);
+            return{status:409,body:out};
+          }
+        }
+        const columns:Record<string,string>={batchNumber:"batch_number",manufactureDate:"manufacture_date",expiryDate:"expiry_date",purchasePrice:"purchase_price",salePrice:"sale_price",mrp:"mrp"};
+        const values:unknown[]=[tenantId,shopId,itemId,batchId],assignments:string[]=[];
+        for(const field of Object.keys(patch).sort()){values.push(patch[field]);assignments.push(columns[field]+"=$"+values.length);}
+        const updated=await client.query(
+          "UPDATE public.item_batches SET "+assignments.join(",")+" WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND id=$4 RETURNING id,batch_number,manufacture_date,expiry_date,purchase_price::text,sale_price::text,mrp::text,created_at",
+          values
+        );
+        const out={batch:updated.rows[0]};
+        await client.query(
+          "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'catalog.batch.updated','item_batch',$4,$5::jsonb,$6::jsonb,$7)",
+          [tenantId,shopId,String(res.locals.cloudUserId),batchId,JSON.stringify({batch:current}),JSON.stringify(out),randomUUID()]
+        );
+        await saveIdempotentResponse(client,tenantId,shopId,key,200,out);
+        return{status:200,body:out};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){if(!sendDbConflict(error,res))next(error);}
+  });
+
   router.post("/tenants/:tenantId/shops/:shopId/stock/transfers",async(req,res,next)=>{
     try{
       const{tenantId,shopId}=req.params,key=idempotencyKey(req),body=req.body as Record<string,unknown>|null;
