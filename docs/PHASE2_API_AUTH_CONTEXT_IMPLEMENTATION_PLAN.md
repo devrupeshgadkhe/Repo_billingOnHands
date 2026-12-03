@@ -313,3 +313,17 @@ Validation:
 - Cloud auth integration run #22 passed on PostgreSQL 15 and 16, including SQL drafts 001–007, standalone cloud bundle build, tenant/shop discovery isolation and real HTTP auth/context flow: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47142925131
 
 Still pending: tenant/shop context selection for business requests, authorization capabilities, business repositories/routes, transactional workflows, broad tenant/shop RLS integration, password reset HTTP flow, production provider setup and deployment. No persistent cloud database was provisioned.
+
+
+## 19. Transaction-bound tenant/shop authorization and role capabilities
+
+Added:
+- withAuthorizedTenantTransaction validates active tenant membership and optional active shop membership before setting tenant/shop RLS context. Validation and protected work share one transaction and connection.
+- shopAuthorization.ts defines explicit defaults for all six shop roles.
+- withAuthorizedShopTransaction reads the current user's membership under RLS and enforces a requested capability before the callback.
+- Only known boolean permission overrides are accepted. Limited and approval-dependent capabilities fail closed until their workflows are implemented.
+- Authorization failures are converted to a generic HTTP 403 by the cloud bootstrap.
+
+Tests cover transaction order, rollback, role defaults, overrides, malformed permissions and real PostgreSQL capability enforcement. Shop setup metadata was added to the shop RLS policy inventory and regression-tested.
+
+Cloud foundation run #53 passed TypeScript lint, cloud unit tests and production build. PostgreSQL 15/16 integration run #34 was still completing its final PostgreSQL 15 job when this note was drafted; the PostgreSQL 16 job had passed all steps.
