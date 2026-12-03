@@ -231,3 +231,20 @@ This is not yet full production-ready authorization. Remaining gates include ina
 
 
 The inventory follow-up added `shop_install_metadata` to the RLS enable/FORCE and shop-scope policy arrays. The test now compares the complete public base-table catalog against the explicit 54-table inventory so a future table cannot silently be omitted. Run #22 passed on PostgreSQL 15/16; run #23 adds the new catalog completeness assertion (PostgreSQL 15 passed; PostgreSQL 16 was still running at the time of this update).
+
+
+## 12. Expanded membership/session behavior coverage — verified
+
+The RLS test suite now additionally covers:
+- Tenant member with no shop membership cannot access operational rows.
+- Suspended tenant membership cannot access shop data.
+- Suspended shop membership cannot access shop data.
+- An inactive shop cannot be accessed even when a shop-membership row is active.
+- Missing context denies shop INSERT.
+- Session RLS permits a user to create/read their own session row but rejects a session row for another user.
+- Runtime role cannot UPDATE or DELETE audit records.
+- The public base-table catalog is compared against the explicit 54-table RLS inventory to catch newly added tables omitted from policy coverage.
+
+**Final CI:** [Run #27](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47117957343) passed completely on PostgreSQL 15 and PostgreSQL 16. Both jobs passed all workflow steps, including the expanded RLS behavior tests.
+
+The earlier test-only failures were corrected and re-run; no failure was waived or treated as success. This still does not prove the future Express API sets trusted context correctly. API session middleware, transaction-bound context, capability checks, provider-specific deployment roles and end-to-end pooled-connection tests remain the next implementation gate.
