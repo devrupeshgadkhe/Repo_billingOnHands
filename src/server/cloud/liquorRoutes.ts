@@ -217,7 +217,7 @@ export function createLiquorRouter(pool: CloudPgPool) {
           if (componentCode && componentCode.length > 40) throw new TypeError("Tax component code is too long.");
           const taxableBase = row.taxableBase == null || row.taxableBase === "" ? null : money(row.taxableBase, "Taxable base");
           const rateRaw = row.ratePercent == null || row.ratePercent === "" ? null : String(row.ratePercent).trim();
-          if (rateRaw !== null && !/^(?:0|[1-9]\\d{0,2})(?:\\.\\d{1,4})?$/.test(rateRaw)) throw new TypeError("Tax rate percentage is invalid.");
+          if (rateRaw !== null && !/^(?:0|[1-9]\d{0,2})(?:\.\d{1,4})?$/.test(rateRaw)) throw new TypeError("Tax rate percentage is invalid.");
           return { category, description, amount: money(row.amount, "Purchase charge"), allocationMethod: allocationMethod as "quantity" | "value" | "equal", taxTreatment, sourceReference, componentCode, taxableBase, ratePercent: rateRaw };
         });
       } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Purchase receipt values are invalid." }); return; }
