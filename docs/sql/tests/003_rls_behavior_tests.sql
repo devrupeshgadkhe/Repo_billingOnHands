@@ -155,44 +155,44 @@ BEGIN;
 SELECT set_config('app.user_id','d0000000-0000-0000-0000-000000000004',true);
 SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
 SELECT set_config('app.shop_id','a2000000-0000-0000-0000-000000000001',true);
-DO $ BEGIN
+DO $$ BEGIN
   IF (SELECT count(*) FROM public.parties) <> 0 THEN
     RAISE EXCEPTION 'Tenant member without shop membership accessed shop rows';
   END IF;
-END $;
+END $$;
 COMMIT;
 
 BEGIN;
 SELECT set_config('app.user_id','e0000000-0000-0000-0000-000000000005',true);
 SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
 SELECT set_config('app.shop_id','a2000000-0000-0000-0000-000000000001',true);
-DO $ BEGIN
+DO $$ BEGIN
   IF (SELECT count(*) FROM public.parties) <> 0 THEN
     RAISE EXCEPTION 'Suspended tenant membership accessed shop rows';
   END IF;
-END $;
+END $$;
 COMMIT;
 
 BEGIN;
 SELECT set_config('app.user_id','f0000000-0000-0000-0000-000000000006',true);
 SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
 SELECT set_config('app.shop_id','a2000000-0000-0000-0000-000000000001',true);
-DO $ BEGIN
+DO $$ BEGIN
   IF (SELECT count(*) FROM public.parties) <> 0 THEN
     RAISE EXCEPTION 'Suspended shop membership accessed shop rows';
   END IF;
-END $;
+END $$;
 COMMIT;
 
 BEGIN;
 SELECT set_config('app.user_id','d0000000-0000-0000-0000-000000000004',true);
 SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
 SELECT set_config('app.shop_id','d2000000-0000-0000-0000-000000000004',true);
-DO $ BEGIN
+DO $$ BEGIN
   IF (SELECT count(*) FROM public.parties) <> 0 THEN
     RAISE EXCEPTION 'Inactive shop was accessible';
   END IF;
-END $;
+END $$;
 COMMIT;
 
 -- Cross-tenant context and malformed/missing context fail closed.
@@ -264,7 +264,7 @@ BEGIN
     RAISE EXCEPTION 'Unscoped INSERT unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-END $;
+END $$;
 COMMIT;
 
 -- Session rows are limited to the authenticated user and store only digests.
@@ -285,7 +285,7 @@ BEGIN
     RAISE EXCEPTION 'Cross-user session INSERT unexpectedly succeeded';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-END $;
+END $$;
 COMMIT;
 
 -- Audit logs are append-only and scoped.
