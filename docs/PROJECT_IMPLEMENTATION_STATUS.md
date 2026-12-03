@@ -231,3 +231,8 @@ A further run including the new negative integrity tests is in progress. Until i
 Created `docs/PHASE2_SCHEMA_GAP_REVIEW.md` documenting the remaining blockers: RLS/auth context, atomic posting, stock and ledger projections, legacy reconciliation, restaurant checkout semantics, liquor jurisdiction review and operations.
 
 Added a composite constraint so a restaurant table's `active_order_id` must belong to that exact table, not merely to the same shop. Added a negative test for this case and wired it into the PostgreSQL 15/16 CI workflow. Latest run #7 completed successfully on both PostgreSQL 15 and PostgreSQL 16, including the new same-table active-order ownership test.
+
+
+### Authorization design prepared
+
+Created `docs/PHASE2_TENANT_AUTHORIZATION_MATRIX.md` covering trusted tenant/shop request context, tenant and shop role intent, capability defaults, sensitive-operation approvals, business-mode route gates, API guard sequence, RLS implementation contract and required negative security tests. It is a design proposal only; no RLS policies or application middleware have been implemented.
