@@ -1,3 +1,4 @@
+import { hasShopCapability, type ShopCapability } from "./shopAuthorization.ts";
 export interface CloudQueryResult<Row = unknown> {
   rows: Row[];
   rowCount?: number | null;
@@ -149,6 +150,34 @@ export async function withAuthorizedTenantTransaction<T>(
       [context.tenantId, shopId]
     );
 
+    return work(client);
+  });
+}
+
+/**
+ * Adds the role/capability gate after active membership validation and after
+ * RLS context has been established on the same transaction connection.
+ */
+export async function withAuthorizedShopTransaction<T>(
+  pool: CloudPgPool,
+  context: TenantRequestContext & { shopId: string },
+  capability: ShopCapability,
+  work: (client: CloudPgClient) => Promise<T>
+): Promise<T> {
+  return withAuthorizedTenantTransaction(pool, context, async client => {
+    const membership = await client.query<{
+      role: string;
+      permissions: unknown;
+    }>(
+      "SELECT role, permissions FROM public.shop_memberships " +
+        "WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3 AND status = 'active' " +
+        "LIMIT 1",
+      [context.tenantId, context.shopId, context.userId]
+    );
+    const row = membership.rows[0];
+    if (!row || !hasShopCapability(row.role, row.permissions, capability)) {
+      throw new CloudAuthorizationError("The required shop capability is not granted.");
+    }
     return work(client);
   });
 }
