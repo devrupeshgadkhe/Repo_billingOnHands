@@ -159,7 +159,7 @@ async function applyRateLimit(
   let retryAfterSeconds = 1;
   for (const key of keys) {
     const result = await gate.consume(key);
-    if (!result.allowed) {
+    if (result.allowed === false) {
       retryAfterSeconds = Math.max(retryAfterSeconds, result.retryAfterSeconds);
       return { allowed: false, retryAfterSeconds };
     }
