@@ -311,15 +311,18 @@ export function createCloudAuthRouter(options: CloudAuthRouterOptions) {
           const session = await resolveAuthSession(
             client,
             tokenHash,
-            new Date(now().getTime() + 1)
+            new Date(now().getTime() + 12 * 60 * 60 * 1000)
           );
           if (session) {
-            await revokeAuthSession(
+            const revoked = await revokeAuthSession(
               client,
               session.sessionId,
               session.userId,
               "logout"
             );
+            if (!revoked) {
+              throw new Error("Authenticated session could not be revoked.");
+            }
           }
         });
       }
