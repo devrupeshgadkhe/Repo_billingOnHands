@@ -61,3 +61,28 @@ Use the scenarios in LIQUOR_SHOP_REQUIREMENTS.md, including rounding, partial ca
 - Import dry-run must report imported, updated, skipped and rejected rows plus financial/stock reconciliation.
 - Failed imports must be safely retryable without duplicates.
 - Beta must pass common and mode-specific critical tests before a final release.
+
+
+## Verified implementation comparison — 2026-12-03
+
+### Main versus pre-production
+
+The main branch's `RestaurantTable` shape contains table status, current order ID, total and summary, but does not define the full saved line/draft snapshot fields. In the inspected pre-production branch, the implementation adds:
+- `currentOrderItems`, `currentOrderDraft`, invoice number, extra charges, notes and update timestamp.
+- Server normalization and table endpoints that preserve those fields.
+- `restoreTableOrderToPOS()` to restore saved line items and billing/customer metadata, with legacy-summary and total-only recovery fallbacks.
+- A restore guard based on table ID and explicit open-session key, preventing background state refresh from overwriting the active cart.
+- Save-to-table logic that persists the complete cart snapshot and tracks a cart signature to prevent duplicate/lost items.
+- App-level handling that replaces the active table with the server-verified table snapshot after save.
+
+This is a meaningful source-level fix present in pre-production and absent from main. It is not proof that the fix is in production. Do not copy/merge the entire pre-production branch because its Git history has no common ancestor with main; first reconcile history and isolate the minimal tested changes.
+
+### Regression automation available
+
+Pre-production contains `scripts/test-restaurant-table-persistence.cjs` and `scripts/test-munimji-restaurant.cjs`. The first covers Save to Table immediate persistence, reopen/restore, invoice/customer/notes/charges, consecutive saves, multi-table isolation, dirty-cart overwrite guard, KOT, simulated HTTP 500, checkout/cleaning, and retail non-regression. The second covers Munimji table CRUD/order/settlement and related UI navigation.
+
+The current pre-production workflow does not execute either script. `TESTING.md` records previous passes, but the inspected successful GitHub Actions run does not independently prove those scripts ran. Add both to CI using a disposable database/data directory and collect artifacts. Do not run a test that deletes/rewrites a real local `data/db.json`.
+
+### Test evidence boundary
+
+The latest pre-production workflow run 77 passed its configured release-channel test, TypeScript validation, build, Electron smoke test, isolated installer and beta release metadata verification. It did not execute the Restaurant/Munimji E2E scripts. The latest main build workflow passed build/release steps but does not run lint or functional regression tests.
