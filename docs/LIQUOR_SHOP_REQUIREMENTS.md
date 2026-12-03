@@ -88,6 +88,7 @@ Updated 2026-12-03. The Wine/Liquor workflow is **partially implemented on `clou
   - `GET/POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/products`
   - `PATCH /api/v2/tenants/:tenantId/shops/:shopId/liquor/products/:itemId`
   - Brand/name, volume ml, bottle base unit, bottles per case, pack details, SKU and configured prices.
+- Migration `010_liquor_product_identity.sql` backfills and uniquely enforces brand + product name + volume variants.
   - Conversion is locked after stock/purchase/rate-card history; create a new product variant instead.
 - Purchase inward:
   - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/purchases`
@@ -110,6 +111,7 @@ Updated 2026-12-03. The Wine/Liquor workflow is **partially implemented on `clou
   - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/closings`
   - Calculates opening + inward + returns − wholesale − counter − breakage + adjustments, stores physical count/variance and finalizes the close.
   - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/closings/:closingId/reverse` — owner-authorized, reason-required reversal. Reversed closes remain in the audit trail and the date/shift can be closed again.
+  - Migration `011_liquor_daily_close_reversal.sql` adds reversal metadata and a partial unique index so a reversed date/shift can be finalized again.
 - Reports:
   - `GET /api/v2/tenants/:tenantId/shops/:shopId/liquor/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD`
   - Daily/monthly purchase and sales summaries, wholesale/party outstanding, TCS components, stock valuation, COGS, gross profit and breakage/wastage expense estimate.
