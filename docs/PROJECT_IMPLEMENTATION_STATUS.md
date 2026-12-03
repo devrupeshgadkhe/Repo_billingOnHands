@@ -7,7 +7,7 @@ Working branch: `cloud-migration-phase1`
 ## Overall status
 
 - Phase 1 — source audit and architecture baseline: **Completed with explicitly documented external verification limits**.
-- Phase 2 — cloud database foundation: **In progress (design and source field mapping only)**.
+- Phase 2 — cloud database foundation: **In progress (schema, authentication-session and RLS drafts; disposable PostgreSQL 15/16 CI validation passing)**.
 - Application source changes for this cloud migration: **None**.
 - Production/main changes: **None**.
 - Pre-production/Beta changes: **None**.
@@ -17,7 +17,7 @@ Working branch: `cloud-migration-phase1`
 
 - `main`: `524a91b1bbc847f72650b6d27c8a0ef39640c6b0` (package version 1.1.20).
 - `pre-production`: `49bb88d2d8957bace3b295fe60686eb4cfb000e3` (package version 1.1.25).
-- `cloud-migration-phase1`: `268232014d4067d7c2eda0fd00973ebac0846331`.
+- `cloud-migration-phase1`: latest RLS test commit `adc6aa76dc6ae8a5cf2c6117fc965b2fd8d72a9d`.
 
 ## Phase 1 completed work
 
@@ -280,3 +280,24 @@ Authentication schema CI evidence:
 - PostgreSQL 15 and PostgreSQL 16 jobs both passed.
 - Both jobs applied drafts 001, 002 and 003, ran existing tenant/shop integrity negative tests, and ran the new authentication session constraint tests.
 - This validates DDL application and listed constraints only; it does not validate password hashing code, live session middleware, cookie/CSRF behavior, RLS or end-to-end login.
+
+
+## Phase 2 progress update — RLS draft and PostgreSQL 15/16 validation
+
+Created:
+- `docs/sql/004_rls_security_draft.sql` — explicit RLS enable + FORCE coverage for all 53 tables in schema drafts 001–003; global/tenant/shop policies; transaction-local context helper functions; active tenant/shop membership predicates; a NOLOGIN BYPASSRLS guard role that owns only the two SECURITY DEFINER membership predicates; and a NOLOGIN NOBYPASSRLS runtime test role.
+- `docs/sql/tests/003_rls_behavior_tests.sql` — catalog/role assertions and behavior tests for valid Shop A scope, tenant shop metadata, self-only shop membership visibility, cross-shop and cross-tenant isolation, malformed context fail-closed behavior, scoped insert, cross-scope insert/update rejection, transaction-local context cleanup, and append-only audit logging.
+- Updated `.github/workflows/postgres-schema-validation.yml` to apply 004 and run the RLS behavior tests in both PostgreSQL 15 and 16 jobs.
+
+CI evidence:
+- Run #17 failed on the first RLS attempt because the SECURITY DEFINER membership helper lacked execute permission on the private current-user helper. The logs were inspected; the failure was not ignored.
+- Fixed the helper grant and removed an invalid test query against the deliberately ungranted `app_users` table.
+- Run #19: [PostgreSQL Schema Draft Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47116737155) — **success**.
+- PostgreSQL 15 and PostgreSQL 16 jobs both completed successfully. Both applied drafts 001–004 and passed schema/index assertions, tenant/shop integrity tests, auth-session constraint tests and the RLS behavior test step.
+
+Security and implementation limits:
+- RLS SQL is still a reviewed draft validated only against disposable GitHub Actions databases. It has not been applied to a cloud or production database.
+- The CI runtime role is NOLOGIN so the workflow can safely `SET ROLE` to it; a real API login credential/role must be provisioned separately after provider capabilities and deployment design are approved.
+- The current behavior tests cover the scenarios listed above; suspended membership, inactive tenant/shop, password-reset function paths, full pooled API request integration, and capability authorization remain additional gates.
+- The membership guard has BYPASSRLS by design but is NOLOGIN and owns only two narrow membership-check functions. Provider support and least-privilege role provisioning still require provider-specific review.
+- No API middleware, repository code, app source, cloud resource, database credential, production data, installer, release, `main` or `pre-production` was changed.
