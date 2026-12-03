@@ -96,6 +96,9 @@ jobs:
           $$;
           SQL
 
+      - name: Run tenant/shop integrity negative tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/001_schema_integrity_negative_tests.sql
+
       - name: Print applied table inventory
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 -c \
