@@ -66,6 +66,9 @@ jobs:
       - name: Apply authentication functions draft
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/005_auth_functions_draft.sql
 
+      - name: Apply shared login rate-limit draft
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/006_shared_rate_limit.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
@@ -91,7 +94,8 @@ jobs:
               OR to_regclass('public.document_number_sequences') IS NULL
               OR to_regclass('public.migration_record_mappings') IS NULL
               OR to_regclass('public.app_sessions') IS NULL
-              OR to_regclass('public.app_password_reset_tokens') IS NULL THEN
+              OR to_regclass('public.app_password_reset_tokens') IS NULL
+              OR to_regclass('app_private.cloud_rate_limit_buckets') IS NULL THEN
               RAISE EXCEPTION 'One or more required Phase 2 tables are missing';
             END IF;
 
@@ -118,6 +122,9 @@ jobs:
 
       - name: Run authentication function lifecycle tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/004_auth_function_tests.sql
+
+      - name: Run shared login rate-limit tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/005_shared_rate_limit.sql
 
       - name: Print applied table inventory
         run: |
