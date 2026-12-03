@@ -509,3 +509,23 @@ Boundary:
 - No business APIs are migrated yet; there is no cloud CRUD for invoices, inventory, restaurant or liquor workflows.
 - Tenant/shop discovery does not persist a selected shop. Each future shop-scoped API must validate membership and execute business queries inside withTenantTransaction.
 - Existing local JSON persistence, Electron, main and pre-production remain unchanged.
+
+
+## Phase 2 progress update — transaction-bound tenant/shop authorization
+
+Added reusable authorization primitives:
+- withAuthorizedTenantTransaction validates the authenticated user's active tenant membership and, when supplied, active shop membership using the PostgreSQL SECURITY DEFINER predicates.
+- Membership checks, transaction-local app.user_id/app.tenant_id/app.shop_id settings and business work all run on the same checked-out connection and transaction. A failed check rolls back before protected work runs.
+- shopAuthorization.ts defines explicit role defaults for shop_owner, manager, cashier, stock_operator, accountant and viewer.
+- Limited-scope and approval-only actions remain denied for non-owner roles until the corresponding scope/approval workflow exists.
+- Permission overrides accept only explicit booleans for known capabilities; malformed or unknown entries fail closed.
+- withAuthorizedShopTransaction loads the caller's active shop membership under RLS and checks the requested capability before invoking the business callback.
+- Cloud API error handling maps authorization failures to a generic 403 without disclosing SQL or membership details.
+
+Tests cover role defaults, overrides, invalid permissions, transaction ordering, rollback on denied membership/capability and real PostgreSQL shop membership/capability enforcement. The RLS draft was also corrected to include shop_install_metadata in the shop-scoped policy/grant inventory; its regression test now verifies scoped access.
+
+CI:
+- Cloud foundation run #53: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47144708685 — TypeScript lint, cloud unit tests and production build passed.
+- Cloud authentication integration run #34: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47144708944 — PostgreSQL 16 has passed migrations, unit/config tests, standalone cloud build, tenant/shop isolation and real HTTP integration including capability checks; PostgreSQL 15 was still completing at the time of this update.
+
+These helpers are the authorization foundation for future business routes; no invoice, stock, restaurant or liquor CRUD routes have been migrated.
