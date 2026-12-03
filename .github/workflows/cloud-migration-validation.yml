@@ -1,0 +1,49 @@
+name: Cloud Migration Foundation Validation
+
+on:
+  push:
+    branches:
+      - cloud-migration-phase1
+    paths:
+      - "src/server/cloud/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/cloud-migration-validation.yml"
+  pull_request:
+    paths:
+      - "src/server/cloud/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/cloud-migration-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-cloud-foundation:
+    name: Cloud foundation lint, tests and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # The repository's existing package-lock metadata is out of sync with
+      # package.json; npm install reconciles it in the ephemeral runner.
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript lint
+        run: npm run lint
+
+      - name: Cloud foundation unit tests
+        run: npm run test:cloud
+
+      - name: Production application build
+        run: npm run build
