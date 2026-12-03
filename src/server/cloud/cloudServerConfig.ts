@@ -52,7 +52,7 @@ export function readCloudServerConfig(
     try {
       parsed = new URL(origin);
     } catch {
-      throw new Error("CLOUD_ALLOWED_ORIGINS contains an invalid origin.");
+      throw new Error("Every CLOUD_ALLOWED_ORIGINS entry must be an exact HTTPS origin without a path.");
     }
     if (
       parsed.protocol !== "https:" ||
