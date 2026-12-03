@@ -135,3 +135,7 @@ The existing frontend is not yet wired to these cloud routes. Local server.ts, J
 
 
 The cloud-only API now also exposes scoped party search and create routes. The current frontend has not been switched to these routes; local API and JSON persistence remain unchanged. Party creation deliberately omits opening balance until ledger posting is implemented.
+
+
+
+The cloud-only API now exposes item search/create, exact barcode lookup, additional barcode registration, godown list/create, stock balance search, stock movement history and manual stock adjustments. These endpoints are not wired into the React frontend yet; local API/JSON and Electron flows remain unchanged. The frontend contract must preserve the Idempotency-Key and CSRF headers for all unsafe writes.
