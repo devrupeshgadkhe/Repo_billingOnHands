@@ -1074,9 +1074,13 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     });
     assert.equal(liquorWholesaleReplay.status, 201);
     assert.deepEqual(await liquorWholesaleReplay.json(), liquorWholesaleBody);
+    const wholesaleInvoiceLookup = await adminPool.query<{ id: string }>(
+      "SELECT id FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND invoice_number='LIQ-WH-001'",
+      [tenantId,shopId]
+    );
     const liquorWholesaleLedger = await adminPool.query<{ signed_amount: string }>(
       "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='liquor_wholesale_invoice' AND source_id=$3",
-      [tenantId,shopId,liquorWholesaleBody.invoice.rateCardId ? (await adminPool.query<{id:string}>("SELECT id FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND invoice_number='LIQ-WH-001'",[tenantId,shopId])).rows[0]?.id : (await adminPool.query<{id:string}>("SELECT id FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND invoice_number='LIQ-WH-001'",[tenantId,shopId])).rows[0]?.id]
+      [tenantId,shopId,wholesaleInvoiceLookup.rows[0]?.id]
     );
     assert.equal(liquorWholesaleLedger.rows[0]?.signed_amount, "610.00");
     const liquorStockAfterWholesale = await adminPool.query<{ quantity: string }>(
