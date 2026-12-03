@@ -17,7 +17,7 @@ Working branch: `cloud-migration-phase1`
 
 - `main`: `524a91b1bbc847f72650b6d27c8a0ef39640c6b0` (package version 1.1.20).
 - `pre-production`: `49bb88d2d8957bace3b295fe60686eb4cfb000e3` (package version 1.1.25).
-- `cloud-migration-phase1`: latest RLS test commit `adc6aa76dc6ae8a5cf2c6117fc965b2fd8d72a9d`.
+- `cloud-migration-phase1`: latest RLS inventory test commit `015e94040180c05d123ddc05af8622663be158a0`.
 
 ## Phase 1 completed work
 
@@ -301,3 +301,11 @@ Security and implementation limits:
 - The current behavior tests cover the scenarios listed above; suspended membership, inactive tenant/shop, password-reset function paths, full pooled API request integration, and capability authorization remain additional gates.
 - The membership guard has BYPASSRLS by design but is NOLOGIN and owns only two narrow membership-check functions. Provider support and least-privilege role provisioning still require provider-specific review.
 - No API middleware, repository code, app source, cloud resource, database credential, production data, installer, release, `main` or `pre-production` was changed.
+
+
+### RLS inventory completeness follow-up
+
+A second inventory comparison found that `shop_install_metadata`, added by schema draft 002, had not been included in the first RLS policy list. Added it to the RLS enable/FORCE inventory, the shop-scoped policy/grant list and the behavior-test inventory. The behavior test now also fails if any public base table is absent from the explicit RLS inventory.
+
+- Run #22: [PostgreSQL Schema Draft Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47117086810) — **success** on PostgreSQL 15 and 16 with all 54 tables included in the RLS inventory.
+- Run #23: [PostgreSQL Schema Draft Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47117179504) — PostgreSQL 15 **success**; PostgreSQL 16 was still initializing its service container at the time of this status update. This run adds the automatic unclassified-public-table assertion.
