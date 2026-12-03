@@ -134,9 +134,9 @@ export function createLiquorRouter(pool: CloudPgPool) {
         const itemId = inserted.rows[0]?.id;
         if (!itemId) throw new Error("Liquor product insert failed.");
         await client.query(
-          "INSERT INTO public.liquor_item_profiles(tenant_id,shop_id,item_id,volume_ml,base_unit,bottles_per_case,pack_description,product_category) " +
-          "VALUES($1,$2,$3,$4,'BTL',$5,$6,$7)",
-          [tenantId,shopId,itemId,input.volumeMl,input.bottlesPerCase,input.packDescription,input.productCategory]
+          "INSERT INTO public.liquor_item_profiles(tenant_id,shop_id,item_id,volume_ml,base_unit,bottles_per_case,pack_description,product_category,brand_key,product_name_key) " +
+          "VALUES($1,$2,$3,$4,'BTL',$5,$6,$7,$8,$9)",
+          [tenantId,shopId,itemId,input.volumeMl,input.bottlesPerCase,input.packDescription,input.productCategory,input.brand.toLowerCase(),input.name.toLowerCase()]
         );
         const product = { id: itemId, ...input, baseUnit: "BTL" };
         const body = { product };
@@ -400,8 +400,8 @@ export function createLiquorRouter(pool: CloudPgPool) {
           [tenantId,shopId,itemId,updated.name,updated.sku,updated.brand,updated.purchasePrice,updated.salePrice,updated.mrp,updated.wholesalePrice]
         );
         await client.query(
-          "UPDATE public.liquor_item_profiles SET volume_ml=$4,bottles_per_case=$5,pack_description=$6,product_category=$7 WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3",
-          [tenantId,shopId,itemId,updated.volumeMl,updated.bottlesPerCase,updated.packDescription,updated.productCategory]
+          "UPDATE public.liquor_item_profiles SET volume_ml=$4,bottles_per_case=$5,pack_description=$6,product_category=$7,brand_key=$8,product_name_key=$9 WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3",
+          [tenantId,shopId,itemId,updated.volumeMl,updated.bottlesPerCase,updated.packDescription,updated.productCategory,updated.brand.toLowerCase(),updated.name.toLowerCase()]
         );
         const product = { id: itemId, ...updated, baseUnit: "BTL" };
         const responseBody = { product };
@@ -417,7 +417,10 @@ export function createLiquorRouter(pool: CloudPgPool) {
       });
       res.setHeader("Cache-Control", "no-store");
       res.status(result.status).json(result.body);
-    } catch (error) { next(error); }
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") { res.status(409).json({ error: "Another Wine Shop product already uses this brand, name and volume." }); return; }
+      next(error);
+    }
   });
 
 
