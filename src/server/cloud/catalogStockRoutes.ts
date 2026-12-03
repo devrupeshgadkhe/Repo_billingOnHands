@@ -422,5 +422,77 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
     }catch(error){if(!sendDbConflict(error,res))next(error);}
   });
 
+  router.get("/tenants/:tenantId/shops/:shopId/items/:itemId/barcodes",async(req,res,next)=>{
+    try{
+      const{tenantId,shopId,itemId}=req.params;
+      if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(itemId)){res.status(400).json({error:"Valid tenant, shop and item IDs are required."});return;}
+      const rows=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"catalog.read",client=>
+        client.query("SELECT id,barcode,barcode_type,label,is_primary FROM public.item_barcodes WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 ORDER BY is_primary DESC,barcode",[tenantId,shopId,itemId]));
+      res.setHeader("Cache-Control","no-store");res.json({items:rows.rows});
+    }catch(error){next(error);}
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/items/:itemId/barcodes/:barcodeId/primary",async(req,res,next)=>{
+    try{
+      const{tenantId,shopId,itemId,barcodeId}=req.params,key=idempotencyKey(req);
+      if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(itemId)||!UUID.test(barcodeId)){res.status(400).json({error:"Valid tenant, shop, item and barcode IDs are required."});return;}
+      if(!key){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const hash=createHash("sha256").update(JSON.stringify({itemId,barcodeId,action:"set_primary"})).digest("hex");
+      const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"catalog.manage",async client=>{
+        const found=await client.query<BarcodeRow>("SELECT id,barcode,barcode_type,label,is_primary FROM public.item_barcodes WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND id=$4 FOR UPDATE",[tenantId,shopId,itemId,barcodeId]);
+        if(!found.rows[0])return{status:404,body:{error:"Barcode was not found for this item."}};
+        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
+        if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
+        await client.query("UPDATE public.item_barcodes SET is_primary=false WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND is_primary=true",[tenantId,shopId,itemId]);
+        const updated=await client.query<BarcodeRow>("UPDATE public.item_barcodes SET is_primary=true WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND id=$4 RETURNING id,barcode,barcode_type,label,is_primary",[tenantId,shopId,itemId,barcodeId]);
+        const out={barcode:updated.rows[0]};
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'catalog.barcode.primary_changed','item',$4,$5::jsonb,$6)",[tenantId,shopId,String(res.locals.cloudUserId),itemId,JSON.stringify(out),randomUUID()]);
+        await saveIdempotentResponse(client,tenantId,shopId,key,200,out);return{status:200,body:out};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){if(!sendDbConflict(error,res))next(error);}
+  });
+
+  router.delete("/tenants/:tenantId/shops/:shopId/items/:itemId/barcodes/:barcodeId",async(req,res,next)=>{
+    try{
+      const{tenantId,shopId,itemId,barcodeId}=req.params,key=idempotencyKey(req);
+      if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(itemId)||!UUID.test(barcodeId)){res.status(400).json({error:"Valid tenant, shop, item and barcode IDs are required."});return;}
+      if(!key){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const hash=createHash("sha256").update(JSON.stringify({itemId,barcodeId,action:"delete"})).digest("hex");
+      const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"catalog.manage",async client=>{
+        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
+        if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
+        const deleted=await client.query<BarcodeRow>("DELETE FROM public.item_barcodes WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND id=$4 RETURNING id,barcode,barcode_type,label,is_primary",[tenantId,shopId,itemId,barcodeId]);
+        if(!deleted.rows[0]){const out={error:"Barcode was not found for this item."};await saveIdempotentResponse(client,tenantId,shopId,key,404,out);return{status:404,body:out};}
+        const out={deletedBarcode:deleted.rows[0]};
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,request_id) VALUES($1,$2,$3,'catalog.barcode.deleted','item',$4,$5::jsonb,$6)",[tenantId,shopId,String(res.locals.cloudUserId),itemId,JSON.stringify(out),randomUUID()]);
+        await saveIdempotentResponse(client,tenantId,shopId,key,200,out);return{status:200,body:out};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){if(!sendDbConflict(error,res))next(error);}
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/items/:itemId/archive",async(req,res,next)=>{
+    try{
+      const{tenantId,shopId,itemId}=req.params,key=idempotencyKey(req);
+      if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(itemId)){res.status(400).json({error:"Valid tenant, shop and item IDs are required."});return;}
+      if(!key){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const hash=createHash("sha256").update(JSON.stringify({itemId,action:"archive"})).digest("hex");
+      const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"catalog.manage",async client=>{
+        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
+        if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
+        const item=await client.query<{id:string;name:string;is_active:boolean}>("SELECT id,name,is_active FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,itemId]);
+        if(!item.rows[0]){const out={error:"Item was not found."};await saveIdempotentResponse(client,tenantId,shopId,key,404,out);return{status:404,body:out};}
+        const stock=await client.query<{has_stock:boolean}>("SELECT EXISTS(SELECT 1 FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND quantity>0) AS has_stock",[tenantId,shopId,itemId]);
+        if(stock.rows[0]?.has_stock){const out={error:"Item cannot be archived while positive stock remains. Transfer or adjust stock first."};await saveIdempotentResponse(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
+        const updated=await client.query<{id:string;name:string;is_active:boolean;updated_at:Date}>("UPDATE public.items SET is_active=false,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 RETURNING id,name,is_active,updated_at",[tenantId,shopId,itemId]);
+        const out={item:updated.rows[0]};
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'catalog.item.archived','item',$4,$5::jsonb,$6::jsonb,$7)",[tenantId,shopId,String(res.locals.cloudUserId),itemId,JSON.stringify(item.rows[0]),JSON.stringify(out),randomUUID()]);
+        await saveIdempotentResponse(client,tenantId,shopId,key,200,out);return{status:200,body:out};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){next(error);}
+  });
+
   return router;
 }
