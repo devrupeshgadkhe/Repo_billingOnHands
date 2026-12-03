@@ -585,3 +585,17 @@ Validation evidence for this slice:
 - PostgreSQL integration CI run: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47151556794 — PostgreSQL 15 and 16 both passed migrations 001–008, SQL integrity tests, cloud unit tests, standalone cloud build and real HTTP/PostgreSQL integration including catalog/barcode/stock workflows.
 - The new catalog/stock router exists only on cloud-migration-phase1. A check confirmed it is absent from main and pre-production. The main branch was not changed; pre-production has no common ancestor with this working branch and was not touched.
 
+
+
+## Cloud catalog and inventory follow-up
+
+The cloud-only catalog/stock API now also includes:
+- GET/POST item batches with batch number, manufacture date, expiry date and optional batch purchase/sale/MRP snapshots.
+- Batch creation is idempotent and audited; batch reads are shop-scoped and require stock.read.
+- POST stock transfers moves a specified item/batch quantity between two godowns in one authorized PostgreSQL transaction.
+- Each transfer emits paired append-only transfer_out and transfer_in stock movements sharing a transfer ID, updates both balance projections atomically, and writes an audit record.
+- Transfer requests require stock.transfer, a reason and an Idempotency-Key. Insufficient source stock is rejected without a partial transfer; same-key retries replay the original response.
+
+Integration coverage was added for batch creation/listing, batch opening stock, transfer movements and idempotent transfer replay. These new changes are pending GitHub Actions verification; do not treat them as release-ready until PostgreSQL 15/16 integration and cloud build jobs pass.
+
+Still not implemented: item update/archive, barcode removal/primary reassignment, batch edit/archive, purchase/sales invoice posting, payment and party ledger posting, frontend API wiring, and cross-business-mode regression. Neon provisioning, deployment and production migration remain deferred.
