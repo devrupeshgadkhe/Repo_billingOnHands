@@ -616,3 +616,24 @@ Implemented on `cloud-migration-phase1`:
 Validation is pending the GitHub Actions run for the new commit. This is a cloud-only route; local JSON persistence, Electron startup and local-mode APIs were not changed. The endpoint is not yet wired to the frontend.
 
 Next catalog work: batch edit/archive, then cloud frontend API wiring and broader business-mode regression. Purchase/sales posting and ledger workflows remain separate later stages. Neon provisioning, secrets, production database migration, merge and deployment remain deferred.
+
+
+## Cloud catalog follow-up — batch edit API
+
+Implemented on `cloud-migration-phase1`:
+- PATCH `/api/v2/tenants/:tenantId/shops/:shopId/items/:itemId/batches/:batchId` requires `catalog.manage`, CSRF-protected session and `Idempotency-Key`.
+- Supports batch number, manufacture/expiry dates and purchase/sale/MRP price fields with strict validation.
+- Updates are scoped to the owning tenant/shop/item, lock the batch row, write before/after audit snapshots and store idempotent responses transactionally.
+- Batch number and purchase cost cannot be changed after stock movement or non-zero balance history exists, preventing retroactive changes to inventory identity/valuation.
+- Integration tests cover update success, field retention/response values, idempotent replay, invalid date ordering and the stock-history cost guard.
+- Batch archive is intentionally not implemented yet: the current batch schema has no active/archive lifecycle flag. It needs a forward migration and explicit behavior for batches with stock/history before it is safe to expose.
+
+Validation: Cloud Migration Foundation Validation #101 and Cloud Authentication PostgreSQL Integration #85 were triggered by the implementation/test commits and are currently running. Do not mark this slice verified until both workflows finish successfully.
+
+## Wine/Liquor mode implementation status and priority
+
+The wine_shop business type and requirements document do not mean the liquor workflow is implemented. The specific Wine/Liquor requirements remain unimplemented: brand+volume product variants, configurable bottle/case conversion, purchase inward and charge allocation/landed cost, TCS treatment, party-specific bottle/case rate cards, wholesale sales, aggregated counter sales, daily closing, and liquor-specific reports.
+
+These requirements are a committed part of this cloud migration and must be delivered in the dedicated Wine/Liquor mode without changing Restaurant, Kirana, Medical, Krushi Seva or other modes. The next domain-design/implementation slice after the shared catalog work is the liquor product/packaging master and its cloud schema/API, followed by purchase inward/landed cost, rate cards, wholesale/counter sales, immutable daily close and reconciliation reports. Regulatory values and rules remain configurable and must be validated against current Maharashtra excise/tax requirements before production use; no rates or statutory rules are to be hard-coded.
+
+Local JSON persistence and Electron remain unchanged. No Neon provisioning, secrets, merge or deployment is authorized or performed.
