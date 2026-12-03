@@ -52,7 +52,7 @@ Proposed runtime split:
 7. Return the raw token only in an HttpOnly, Secure, SameSite=Lax cookie. Add CSRF protection to state-changing cookie-authenticated requests.
 8. Return a safe user DTO; never return password hashes or internal session digests.
 
-The required narrow authentication function(s) are not yet present in SQL. They must be added with a fixed safe search_path, tightly scoped output, explicit ownership/grants and tests before API login is implemented.
+The narrow authentication function draft now exists in `docs/sql/005_auth_functions_draft.sql`. It provides user lookup, session create/resolve/revoke and reset-token issue/consume operations with fixed safe search_path, guard ownership, revoked PUBLIC execution and runtime-only grants. The lifecycle tests pass in PostgreSQL 15/16 CI. The API still does not call these functions.
 
 ### 3.2 Request authentication
 
@@ -105,7 +105,7 @@ The endpoint capability matrix remains the source for detailed route permissions
 
 ## 6. Required SQL additions before coding login
 
-The current SQL drafts include session and password-reset tables plus RLS, but cloud login cannot yet safely query identity/session records using the ordinary runtime role. Add and test narrow functions for:
+The current SQL drafts include session and password-reset tables, RLS, and tested narrow authentication functions. These functions are database-side only; the API must call them through a trusted pool/transaction layer. Their scope is:
 - Lookup of one user by normalized email for password verification.
 - Resolve session by token digest, rejecting expiry/revocation/disabled user.
 - Create session after successful password verification.
@@ -165,4 +165,4 @@ Every SECURITY DEFINER function must:
 
 The PostgreSQL schema, session and RLS drafts have passed disposable PostgreSQL 15/16 CI, including the expanded RLS behavior suite. This proves SQL draft application and the listed database-level constraints/policies only.
 
-It does not prove cloud login, cookies, CSRF, API middleware, capabilities, transaction services, local/cloud mode separation or business workflow parity. The next safe coding slice is SQL auth function draft 005 with its PostgreSQL 15/16 CI tests, followed by isolated cloud infrastructure modules.
+It does not prove cloud login, cookies, CSRF, API middleware, capabilities, transaction services, local/cloud mode separation or business workflow parity. The next safe coding slice is isolated cloud infrastructure modules: a provider-neutral PostgreSQL pool, transaction-bound tenant/shop context and explicit local/cloud mode separation. Then wire auth/session middleware to the tested functions and add API integration tests before exposing cloud routes.
