@@ -7,6 +7,7 @@ import test from "node:test";
 import { hashCloudPassword } from "./passwordService.ts";
 import { createCloudAuthRouter } from "./authRoutes.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
+import { createTenantContextRouter } from "./tenantContextRoutes.ts";
 import type {
   CloudPgClient,
   CloudPgPool,
@@ -77,6 +78,36 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const userId = userInsert.rows[0]?.id;
     assert.ok(userId);
 
+    const tenantInsert = await adminPool.query<{ id: string }>(
+      "INSERT INTO public.tenants(name, slug, status) VALUES ($1, $2, 'active') RETURNING id",
+      ["Cloud Auth Tenant", "cloud-auth-tenant-integration"]
+    );
+    const tenantId = tenantInsert.rows[0]?.id;
+    assert.ok(tenantId);
+    const foreignTenantInsert = await adminPool.query<{ id: string }>(
+      "INSERT INTO public.tenants(name, slug, status) VALUES ($1, $2, 'active') RETURNING id",
+      ["Foreign Tenant", "foreign-tenant-integration"]
+    );
+    const foreignTenantId = foreignTenantInsert.rows[0]?.id;
+    assert.ok(foreignTenantId);
+    const shopInsert = await adminPool.query<{ id: string }>(
+      "INSERT INTO public.shops(tenant_id, name, code, business_type, status) " +
+        "VALUES ($1, $2, $3, $4, 'active') RETURNING id",
+      [tenantId, "Integration Shop", "AUTH-INT", "general"]
+    );
+    const shopId = shopInsert.rows[0]?.id;
+    assert.ok(shopId);
+    await adminPool.query(
+      "INSERT INTO public.tenant_memberships(tenant_id, user_id, role, status) " +
+        "VALUES ($1, $2, 'owner', 'active')",
+      [tenantId, userId]
+    );
+    await adminPool.query(
+      "INSERT INTO public.shop_memberships(tenant_id, shop_id, user_id, role, status) " +
+        "VALUES ($1, $2, $3, 'shop_owner', 'active')",
+      [tenantId, shopId, userId]
+    );
+
     const app = express();
     app.set("trust proxy", 1);
     app.use(express.json());
@@ -85,6 +116,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       allowedOrigins: [origin],
       rateLimiter: new PostgresCloudRateLimitGate(cloudPool)
     }));
+    app.use("/api/context", createTenantContextRouter(cloudPool));
 
     server = createServer(app);
     await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
@@ -164,6 +196,36 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       createHash("sha256").update(sessionToken).digest()
     );
     assert.equal(sessions.rows[0].revoked_at, null);
+
+    const tenantListResponse = await fetch(baseUrl + "/api/context/tenants", {
+      headers: { cookie: "__Host-boh_session=" + sessionToken }
+    });
+    assert.equal(tenantListResponse.status, 200);
+    const tenantList = await tenantListResponse.json() as {
+      tenants: Array<{ tenant_id: string; tenant_name: string }>;
+    };
+    assert.equal(tenantList.tenants.length, 1);
+    assert.equal(tenantList.tenants[0]?.tenant_id, tenantId);
+
+    const shopListResponse = await fetch(
+      baseUrl + "/api/context/tenants/" + tenantId + "/shops",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(shopListResponse.status, 200);
+    const shopList = await shopListResponse.json() as {
+      shops: Array<{ shop_id: string; shop_name: string }>;
+    };
+    assert.equal(shopList.shops.length, 1);
+    assert.equal(shopList.shops[0]?.shop_id, shopId);
+
+    const foreignTenantResponse = await fetch(
+      baseUrl + "/api/context/tenants/" + foreignTenantId + "/shops",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken }
+    });
+    assert.equal(foreignTenantResponse.status, 403);
+
+    const unauthenticatedContextResponse = await fetch(baseUrl + "/api/context/tenants");
+    assert.equal(unauthenticatedContextResponse.status, 401);
 
     const rateBuckets = await adminPool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM app_private.cloud_rate_limit_buckets"
