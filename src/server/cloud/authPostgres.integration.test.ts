@@ -240,7 +240,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const foreignTenantResponse = await fetch(
       baseUrl + "/api/context/tenants/" + foreignTenantId + "/shops",
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
-    });
+    );
     assert.equal(foreignTenantResponse.status, 403);
 
     const unauthenticatedContextResponse = await fetch(baseUrl + "/api/context/tenants");
