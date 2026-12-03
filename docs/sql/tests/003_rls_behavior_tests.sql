@@ -121,7 +121,9 @@ BEGIN;
 SELECT set_config('app.user_id','a0000000-0000-0000-0000-000000000001',true);
 SELECT set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
 SELECT set_config('app.shop_id','a2000000-0000-0000-0000-000000000001',true);
-DO $$
+INSERT INTO public.shop_install_metadata(tenant_id, shop_id, setup_status)
+VALUES ('10000000-0000-0000-0000-000000000001','a2000000-0000-0000-0000-000000000001','in_progress');
+DO $
 DECLARE n integer;
 BEGIN
   SELECT count(*) INTO n FROM public.parties;
@@ -130,6 +132,8 @@ BEGIN
   IF n <> 3 THEN RAISE EXCEPTION 'Active tenant member should see tenant shop metadata, got %', n; END IF;
   SELECT count(*) INTO n FROM public.shop_memberships;
   IF n <> 1 THEN RAISE EXCEPTION 'User A should see only own selected shop membership, got %', n; END IF;
+  SELECT count(*) INTO n FROM public.shop_install_metadata;
+  IF n <> 1 THEN RAISE EXCEPTION 'User A should read selected shop setup metadata, got %', n; END IF;
   IF has_table_privilege('billing_app_runtime','public.app_users','SELECT') THEN
     RAISE EXCEPTION 'Runtime unexpectedly has direct app_users access';
   END IF;
