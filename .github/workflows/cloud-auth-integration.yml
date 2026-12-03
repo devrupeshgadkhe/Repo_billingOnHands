@@ -1,0 +1,83 @@
+name: Cloud Authentication PostgreSQL Integration
+
+on:
+  push:
+    branches:
+      - cloud-migration-phase1
+    paths:
+      - "src/server/cloud/**"
+      - "docs/sql/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/cloud-auth-integration.yml"
+  pull_request:
+    paths:
+      - "src/server/cloud/**"
+      - "docs/sql/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/cloud-auth-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cloud-auth-postgres:
+    name: Cloud auth integration — PostgreSQL ${{ matrix.postgres }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15", "16"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: schema_test
+          POSTGRES_PASSWORD: schema_test_only
+          POSTGRES_DB: billing_on_hand_auth_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U schema_test -d billing_on_hand_auth_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: schema_test
+      PGPASSWORD: schema_test_only
+      PGDATABASE: billing_on_hand_auth_test
+      TEST_DATABASE_ADMIN_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_auth_test
+      TEST_DATABASE_RUNTIME_URL: postgresql://billing_app_runtime:runtime_test_only@localhost:5432/billing_on_hand_auth_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Apply cloud schema and authentication migrations
+        run: |
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/001_initial_schema_draft.sql
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/002_complete_business_modules_draft.sql
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/003_auth_sessions_draft.sql
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/004_rls_security_draft.sql
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/005_auth_functions_draft.sql
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/006_shared_rate_limit.sql
+
+      - name: Enable disposable runtime login
+        run: |
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -c \
+            "ALTER ROLE billing_app_runtime LOGIN PASSWORD 'runtime_test_only';"
+
+      - name: Run real PostgreSQL authentication API integration test
+        run: npx tsx --test src/server/cloud/authPostgres.integration.test.ts
