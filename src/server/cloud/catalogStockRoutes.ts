@@ -269,6 +269,24 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
     }catch(error){next(error);}
   });
 
+  router.get("/tenants/:tenantId/shops/:shopId/stock/movements",async(req,res,next)=>{
+    try{
+      const{tenantId,shopId}=req.params;
+      if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+      const itemId=typeof req.query.itemId==="string"?req.query.itemId:"";
+      if(itemId&&!UUID.test(itemId)){res.status(400).json({error:"Item ID is invalid."});return;}
+      const limit=Number(req.query.limit??100);
+      if(!Number.isSafeInteger(limit)||limit<1||limit>200){res.status(400).json({error:"Limit must be from 1 to 200."});return;}
+      const rows=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"stock.read",client=>
+        client.query("SELECT m.id,m.item_id,i.name AS item_name,m.godown_id,g.name AS godown_name,m.batch_id,m.movement_type,m.quantity_delta::text AS quantity_delta,m.unit,m.source_type,m.unit_cost::text AS unit_cost,m.occurred_at,m.reason "+
+          "FROM public.stock_movements m JOIN public.items i ON i.tenant_id=m.tenant_id AND i.shop_id=m.shop_id AND i.id=m.item_id "+
+          "JOIN public.godowns g ON g.tenant_id=m.tenant_id AND g.shop_id=m.shop_id AND g.id=m.godown_id "+
+          "WHERE m.tenant_id=$1 AND m.shop_id=$2 AND ($3='' OR m.item_id=$3::uuid) "+
+          "ORDER BY m.occurred_at DESC,m.id DESC LIMIT $4",[tenantId,shopId,itemId,limit]));
+      res.setHeader("Cache-Control","no-store");res.json({items:rows.rows});
+    }catch(error){next(error);}
+  });
+
   router.post("/tenants/:tenantId/shops/:shopId/stock/adjustments",async(req,res,next)=>{
     try{
       const{tenantId,shopId}=req.params,key=idempotencyKey(req),body=req.body as Record<string,unknown>|null;
@@ -308,7 +326,11 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
         const updated=await client.query<{quantity:string}>(
           "UPDATE public.stock_balances SET quantity=quantity+$6,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NOT DISTINCT FROM $5::uuid AND quantity+$6>=0 RETURNING quantity::text AS quantity",
           [tenantId,shopId,itemId,godownId,batchId,signedDelta]);
-        if(!updated.rows[0])return{status:409,body:{error:"Insufficient stock for this adjustment."}};
+        if(!updated.rows[0]){
+          const conflictBody={error:"Insufficient stock for this adjustment."};
+          await saveIdempotentResponse(client,tenantId,shopId,key,409,conflictBody);
+          return{status:409,body:conflictBody};
+        }
         const movement=await client.query<{id:string}>(
           "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,unit_cost,actor_user_id,reason) "+
           "VALUES($1,$2,$3,$4,$5,$6,$7,$8,'manual_adjustment',$9,$10,$11) RETURNING id",
