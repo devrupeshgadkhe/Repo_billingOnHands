@@ -10,6 +10,7 @@ CREATE ROLE billing_app_runtime NOLOGIN NOBYPASSRLS;
 CREATE SCHEMA app_private;
 REVOKE ALL ON SCHEMA app_private FROM PUBLIC;
 GRANT USAGE ON SCHEMA app_private TO billing_app_runtime, billing_rls_guard;
+GRANT CREATE ON SCHEMA app_private TO billing_rls_guard;
 GRANT USAGE ON SCHEMA public TO billing_rls_guard;
 
 -- The guard can inspect only the four membership/tenant tables needed by
@@ -116,6 +117,7 @@ $$;
 
 ALTER FUNCTION app_private.has_active_tenant_membership(uuid) OWNER TO billing_rls_guard;
 ALTER FUNCTION app_private.has_active_shop_membership(uuid, uuid) OWNER TO billing_rls_guard;
+REVOKE CREATE ON SCHEMA app_private FROM billing_rls_guard;
 
 REVOKE ALL ON FUNCTION app_private.current_user_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_private.current_tenant_id() FROM PUBLIC;
@@ -123,7 +125,7 @@ REVOKE ALL ON FUNCTION app_private.current_shop_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_private.has_active_tenant_membership(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_private.has_active_shop_membership(uuid, uuid) FROM PUBLIC;
 
-GRANT EXECUTE ON FUNCTION app_private.current_user_id() TO billing_app_runtime;
+GRANT EXECUTE ON FUNCTION app_private.current_user_id() TO billing_app_runtime, billing_rls_guard;
 GRANT EXECUTE ON FUNCTION app_private.current_tenant_id() TO billing_app_runtime;
 GRANT EXECUTE ON FUNCTION app_private.current_shop_id() TO billing_app_runtime;
 GRANT EXECUTE ON FUNCTION app_private.has_active_tenant_membership(uuid) TO billing_app_runtime;
