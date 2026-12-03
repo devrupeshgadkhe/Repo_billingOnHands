@@ -183,7 +183,7 @@ No database driver, actual pool, cloud route, authentication middleware or serve
 The next slice requires provider-neutral PostgreSQL client wiring and a request-principal/authentication adapter. Do not wire cloud mode into public routes until provider connection semantics, server-only credentials, session cookie/CSRF behavior, tenant/shop selection and API integration tests are ready.
 
 
-## 11. Session and membership middleware — implemented, not registered
+## 11. Session and membership middleware — integrated in isolated cloud context routes
 
 Added:
 - `authRepository.ts` to call the narrow SQL auth/session functions.
@@ -193,7 +193,7 @@ Added:
 
 Unit tests cover valid/invalid/missing sessions, denied membership, malformed tenant/shop identifiers, tenant-only routes and immutable principal attachment. Run #9 passed TypeScript lint, cloud unit tests and the production build: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47120185552).
 
-This middleware is deliberately not registered in `server.ts`. No login/logout endpoint, cookie issuance, CSRF protection, rate limiter, capability enforcement, PostgreSQL pool/driver or cloud route is wired yet. It is an isolated building block, not a deployable cloud API.
+The session middleware is used by the cloud-only tenant context router. Login/logout, secure cookies, CSRF and PostgreSQL shared rate limiting are implemented in later steps. The cloud routes remain separate from `server.ts`; business APIs and provider deployment are still pending.
 
 
 ## 12. PostgreSQL pool and runtime lifecycle — implemented, not bootstrapped
@@ -209,7 +209,7 @@ CI:
 - Runtime run #14 passed: [run #14](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47131443316).
 - Each passed dependency installation, TypeScript lint, cloud tests and production build.
 
-No provider-specific provisioning has occurred. The pool/runtime factory is not wired into `server.ts`; no public cloud route can be reached yet. Provider-specific TLS/CA and connection-pooling behavior still require verification. Local JSON/Electron remains default and untouched.
+No provider-specific provisioning has occurred. The pool/runtime factory is wired into `cloudServer.ts` only, not `server.ts`. The cloud API can be started separately once its environment and database are configured, but no public deployment exists. Provider-specific TLS/CA and connection-pooling behavior still require verification. Local JSON/Electron remains default and untouched.
 
 Next safe slice: add API-side Argon2id password verification and session service, with rate-limit and CSRF/origin contracts. Before exposing endpoints, complete integration tests against disposable PostgreSQL 15/16 using the non-owner runtime role, then add a cloud-only bootstrap branch without changing local route behavior.
 
@@ -249,7 +249,7 @@ Validation:
 - TypeScript lint passed; all 39 cloud tests passed; production application build passed.
 
 Not yet done:
-- Router is not mounted in `server.ts` or public cloud bootstrap.
+- Router is mounted only in `cloudServer.ts`; it is not mounted in `server.ts` or deployed publicly.
 - Real PostgreSQL 15/16 login/rate-limit/logout API integration tests now pass using `billing_app_runtime`; business API integration and tenant/shop transaction tests remain pending.
 - Shared PostgreSQL rate limiting is implemented. Production proxy-hop and HTTPS origin values still require deployment configuration.
 - Password reset HTTP flow and operational session management remain to be added.
