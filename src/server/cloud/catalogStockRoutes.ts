@@ -401,14 +401,14 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
       const request={itemId,fromGodownId,toGodownId,batchId,quantity,reason};
       const hash=createHash("sha256").update(JSON.stringify(request)).digest("hex");
       const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"stock.transfer",async client=>{
-        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
-        if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
         const item=await client.query<{base_unit:string;track_stock:boolean}>("SELECT base_unit,track_stock FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true FOR UPDATE",[tenantId,shopId,itemId]);
         if(!item.rows[0])return{status:404,body:{error:"Active item was not found."}};
         if(!item.rows[0].track_stock)return{status:400,body:{error:"Stock tracking is disabled for this item."}};
         const godowns=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=ANY($3::uuid[]) ORDER BY id FOR SHARE",[tenantId,shopId,[fromGodownId,toGodownId]]);
         if(godowns.rows.length!==2)return{status:400,body:{error:"Both godowns must belong to this shop."}};
         if(batchId){const batch=await client.query("SELECT id FROM public.item_batches WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND id=$4 FOR SHARE",[tenantId,shopId,itemId,batchId]);if(!batch.rows[0])return{status:400,body:{error:"Batch does not belong to this item and shop."}};}
+        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
+        if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
         const source=await client.query("UPDATE public.stock_balances SET quantity=quantity-$6,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NOT DISTINCT FROM $5::uuid AND quantity >= $6 RETURNING quantity::text AS quantity",[tenantId,shopId,itemId,fromGodownId,batchId,quantity]);
         if(!source.rows[0]){const out={error:"Insufficient stock in the source godown."};await saveIdempotentResponse(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
         await client.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(tenant_id,shop_id,item_id,godown_id,batch_id) DO UPDATE SET quantity=public.stock_balances.quantity+EXCLUDED.quantity,updated_at=now()",[tenantId,shopId,itemId,toGodownId,batchId,quantity]);
