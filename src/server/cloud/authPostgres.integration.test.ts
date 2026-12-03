@@ -8,6 +8,7 @@ import { hashCloudPassword } from "./passwordService.ts";
 import { createCloudAuthRouter } from "./authRoutes.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
 import { createTenantContextRouter } from "./tenantContextRoutes.ts";
+import { withAuthorizedShopTransaction, CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
   CloudPgClient,
   CloudPgPool,
@@ -123,7 +124,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     await adminPool.query(
       "INSERT INTO public.shop_memberships(tenant_id, shop_id, user_id, role, status) " +
-        "VALUES ($1, $2, $3, 'shop_owner', 'active')",
+        "VALUES ($1, $2, $3, 'cashier', 'active')",
       [tenantId, shopId, userId]
     );
 
@@ -245,6 +246,34 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
 
     const unauthenticatedContextResponse = await fetch(baseUrl + "/api/context/tenants");
     assert.equal(unauthenticatedContextResponse.status, 401);
+
+    const authorizedShopContext = {
+      userId,
+      tenantId,
+      shopId
+    };
+    const permittedSale = await withAuthorizedShopTransaction(
+      cloudPool,
+      authorizedShopContext,
+      "sales.create",
+      async client => {
+        const result = await client.query<{ count: string }>(
+          "SELECT count(*)::text AS count FROM public.shop_memberships"
+        );
+        return Number(result.rows[0]?.count ?? 0);
+      }
+    );
+    assert.equal(permittedSale, 1);
+
+    await assert.rejects(
+      withAuthorizedShopTransaction(
+        cloudPool,
+        authorizedShopContext,
+        "sales.cancel_posted",
+        async () => "must not run"
+      ),
+      CloudAuthorizationError
+    );
 
     const rateBuckets = await adminPool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM app_private.cloud_rate_limit_buckets"
