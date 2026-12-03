@@ -215,3 +215,12 @@ Next gate: validate both DDL files on a fresh disposable PostgreSQL 15+ instance
 Extended the Phase 2 additive SQL draft to ensure reversal references for stock movements, party-ledger entries and loyalty-ledger entries are constrained to the same tenant and shop. Added the matching negative test to the PostgreSQL validation plan.
 
 This is still unexecuted DDL. The additional constraints improve isolation at the schema layer but do not replace authorization checks or RLS.
+
+
+## PostgreSQL CI validation update
+
+Added `.github/workflows/postgres-schema-validation.yml`, which applies both draft SQL files on disposable PostgreSQL 15 and 16 service containers. It checks expected schema objects and index validity, and now also runs `docs/sql/tests/001_schema_integrity_negative_tests.sql`.
+
+The first CI run exposed a missing composite unique key on `payments(tenant_id, shop_id, id)`; this was fixed in `001_initial_schema_draft.sql`. Follow-up run #3 passed both DDL apply and schema/index assertions on PostgreSQL 15 and 16.
+
+A further run including the new negative integrity tests is in progress. Until it completes, those tests remain unverified. This CI uses ephemeral GitHub Actions service databases only; no cloud database was provisioned and no production/customer data was involved.
