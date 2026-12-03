@@ -186,7 +186,7 @@ export function createLiquorRouter(pool: CloudPgPool) {
         return raw;
       };
       let lines: Array<{ itemId: string; caseQuantity: string; looseBottles: string; rateBasis: "bottle" | "case"; unitRate: string }>;
-      let charges: Array<{ category: string; description: string | null; amount: string; allocationMethod: "quantity" | "value" | "equal"; taxTreatment: string; sourceReference: string | null }>;
+      let charges: Array<{ category: string; description: string | null; amount: string; allocationMethod: "quantity" | "value" | "equal"; taxTreatment: string; sourceReference: string | null; componentCode: string | null; taxableBase: string | null; ratePercent: string | null }>;
       try {
         lines = linesRaw.map((value, index) => {
           if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Purchase line " + (index + 1) + " is invalid.");
@@ -205,14 +205,20 @@ export function createLiquorRouter(pool: CloudPgPool) {
           const category = String(row.category ?? "");
           const allocationMethod = row.allocationMethod;
           const taxTreatment = String(row.taxTreatment ?? "review_required");
-          if (!["freight","hamali","loading","unloading","other"].includes(category)) throw new TypeError("Purchase charge category is invalid.");
+          if (!["freight","hamali","loading","unloading","other","tcs","tax"].includes(category)) throw new TypeError("Purchase charge category is invalid.");
           if (!["quantity","value","equal"].includes(String(allocationMethod))) throw new TypeError("Purchase charge allocation must be quantity, value or equal.");
           if (!["creditable","non_creditable","withheld_receivable","informational","review_required"].includes(taxTreatment)) throw new TypeError("Purchase charge tax treatment is invalid.");
+          if (category === "tcs" && taxTreatment !== "withheld_receivable") throw new TypeError("TCS must use withheld_receivable tax treatment.");
           const description = row.description == null ? null : String(row.description).trim();
           if (description && description.length > 200) throw new TypeError("Purchase charge description is too long.");
           const sourceReference = row.sourceReference == null ? null : String(row.sourceReference).trim();
           if (sourceReference && sourceReference.length > 120) throw new TypeError("Purchase charge source reference is too long.");
-          return { category, description, amount: money(row.amount, "Purchase charge"), allocationMethod: allocationMethod as "quantity" | "value" | "equal", taxTreatment, sourceReference };
+          const componentCode = row.componentCode == null || row.componentCode === "" ? (category === "tcs" ? "TCS" : null) : String(row.componentCode).trim();
+          if (componentCode && componentCode.length > 40) throw new TypeError("Tax component code is too long.");
+          const taxableBase = row.taxableBase == null || row.taxableBase === "" ? null : money(row.taxableBase, "Taxable base");
+          const rateRaw = row.ratePercent == null || row.ratePercent === "" ? null : String(row.ratePercent).trim();
+          if (rateRaw !== null && !/^(?:0|[1-9]\\d{0,2})(?:\\.\\d{1,4})?$/.test(rateRaw)) throw new TypeError("Tax rate percentage is invalid.");
+          return { category, description, amount: money(row.amount, "Purchase charge"), allocationMethod: allocationMethod as "quantity" | "value" | "equal", taxTreatment, sourceReference, componentCode, taxableBase, ratePercent: rateRaw };
         });
       } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Purchase receipt values are invalid." }); return; }
       const supplierPartyId = body.supplierPartyId == null || body.supplierPartyId === "" ? null : String(body.supplierPartyId);
@@ -290,8 +296,8 @@ export function createLiquorRouter(pool: CloudPgPool) {
         if (!receiptId) throw new Error("Purchase receipt could not be created.");
         for (const charge of allocated) {
           await client.query(
-            "INSERT INTO public.liquor_purchase_charges(tenant_id,shop_id,receipt_id,charge_category,description,amount,allocation_method,tax_treatment,source_reference) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-            [tenantId,shopId,receiptId,charge.category,charge.description,charge.amount,charge.allocationMethod,charge.taxTreatment,charge.sourceReference]
+            "INSERT INTO public.liquor_purchase_charges(tenant_id,shop_id,receipt_id,charge_category,description,amount,allocation_method,tax_treatment,source_reference,component_code,taxable_base,rate_percent) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+            [tenantId,shopId,receiptId,charge.category,charge.description,charge.amount,charge.allocationMethod,charge.taxTreatment,charge.sourceReference,charge.componentCode,charge.taxableBase,charge.ratePercent]
           );
         }
         const lineResults = [];
