@@ -522,6 +522,29 @@ ALTER TABLE stock_transfer_lines
   FOREIGN KEY (tenant_id, shop_id, item_id, batch_id)
   REFERENCES item_batches(tenant_id, shop_id, item_id, id) ON DELETE RESTRICT;
 
+-- Reversal references must remain inside the same tenant and shop.
+CREATE UNIQUE INDEX stock_movements_scope_id_idx
+  ON stock_movements(tenant_id, shop_id, id);
+CREATE UNIQUE INDEX party_ledger_scope_id_idx
+  ON party_ledger_entries(tenant_id, shop_id, id);
+CREATE UNIQUE INDEX loyalty_ledger_scope_id_idx
+  ON loyalty_ledger_entries(tenant_id, shop_id, id);
+
+ALTER TABLE stock_movements
+  ADD CONSTRAINT stock_movements_reversal_scope_fk
+  FOREIGN KEY (tenant_id, shop_id, reversal_of)
+  REFERENCES stock_movements(tenant_id, shop_id, id) ON DELETE RESTRICT;
+
+ALTER TABLE party_ledger_entries
+  ADD CONSTRAINT party_ledger_reversal_scope_fk
+  FOREIGN KEY (tenant_id, shop_id, reversal_of)
+  REFERENCES party_ledger_entries(tenant_id, shop_id, id) ON DELETE RESTRICT;
+
+ALTER TABLE loyalty_ledger_entries
+  ADD CONSTRAINT loyalty_ledger_reversal_scope_fk
+  FOREIGN KEY (tenant_id, shop_id, reversal_of)
+  REFERENCES loyalty_ledger_entries(tenant_id, shop_id, id) ON DELETE RESTRICT;
+
 COMMIT;
 
 -- Deliberately not included here:
