@@ -444,3 +444,21 @@ Final CI:
 - Production application build: success.
 
 Important boundary: router is not mounted in `server.ts` or any public cloud bootstrap. Tests use a fake PostgreSQL pool and injected authentication/limiter services; real PostgreSQL 15/16 API integration tests remain required. Express proxy trust must be configured only for known TLS proxy hops before mounting. Local login, local JSON persistence and Electron behavior are unchanged. No database/provider provisioning or deployment occurred.
+
+
+## Phase 2 progress update — shared PostgreSQL login rate limiter
+
+The injected rate-limit contract now has a concrete shared PostgreSQL implementation:
+- `src/server/cloud/postgresRateLimit.ts` hashes each IP/account limiter key with SHA-256 and calls only `app_private.consume_cloud_rate_limit(...)`.
+- IP policy: 30 attempts / 15-minute window / 15-minute block.
+- Account policy: 10 attempts / 15-minute window / 30-minute block.
+- The SQL function uses an atomic `INSERT ... ON CONFLICT DO UPDATE` so all API instances sharing the database use the same counter.
+- Runtime role can execute the function but cannot read or write the underlying private bucket table directly.
+- Added `docs/sql/006_shared_rate_limit.sql` and `docs/sql/tests/005_shared_rate_limit.sql`, plus adapter unit tests.
+- The API router still fails closed if the database-backed limiter errors.
+
+CI:
+- Cloud foundation run #27: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47137479269) — success (lint, cloud tests, production build).
+- PostgreSQL schema run #37: [PostgreSQL Schema Draft Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47137553621) — PostgreSQL 15 and 16 both success. SQL 006 applied; runtime-role privilege and blocked-key behavior tests passed.
+
+This gives the current code a shared-store limiter implementation without selecting Redis or another provider. It still requires the same cloud PostgreSQL database to be provisioned and configured. The auth router remains unmounted; no production database or service was changed.
