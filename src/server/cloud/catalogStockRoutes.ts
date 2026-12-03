@@ -206,6 +206,126 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
     }catch(error){if(!sendDbConflict(error,res))next(error);}
   });
 
+  router.patch("/tenants/:tenantId/shops/:shopId/items/:itemId", async (req,res,next) => {
+    try {
+      const {tenantId,shopId,itemId}=req.params, key=idempotencyKey(req), body=req.body as Record<string,unknown>|null;
+      if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(itemId)){res.status(400).json({error:"Valid tenant, shop and item IDs are required."});return;}
+      if(!key){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).length===0){res.status(400).json({error:"At least one item field is required."});return;}
+      const allowed=new Set(["name","sku","hsn","category","brand","baseUnit","purchasePrice","salePrice","mrp","wholesalePrice","gstRate","minStockAlert","trackStock"]);
+      if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Item contains unsupported properties."});return;}
+
+      const patch:Record<string,unknown>={};
+      const textFields:Record<string,{column:string;max:number;nullable:boolean}> = {
+        name:{column:"name",max:200,nullable:false}, sku:{column:"sku",max:80,nullable:true},
+        hsn:{column:"hsn",max:20,nullable:false}, category:{column:"category",max:100,nullable:true},
+        brand:{column:"brand",max:100,nullable:true}, baseUnit:{column:"base_unit",max:30,nullable:false}
+      };
+      const decimalFields:Record<string,{column:string;scale:number;nullable:boolean}> = {
+        purchasePrice:{column:"purchase_price",scale:2,nullable:false}, salePrice:{column:"sale_price",scale:2,nullable:false},
+        mrp:{column:"mrp",scale:2,nullable:true}, wholesalePrice:{column:"wholesale_price",scale:2,nullable:true},
+        gstRate:{column:"gst_rate",scale:3,nullable:false}, minStockAlert:{column:"min_stock_alert",scale:3,nullable:false}
+      };
+      try {
+        for(const [field,spec] of Object.entries(textFields)) {
+          if(!Object.prototype.hasOwnProperty.call(body,field)) continue;
+          const value=body[field];
+          if(value===null&&spec.nullable){patch[field]=null;continue;}
+          if(typeof value!=="string"){throw new TypeError(field+" must be text.");}
+          const normalized=value.trim();
+          if(!normalized||normalized.length>spec.max){
+            if(spec.nullable&&normalized===""){patch[field]=null;continue;}
+            throw new TypeError(field+" is invalid.");
+          }
+          patch[field]=normalized;
+        }
+        for(const [field,spec] of Object.entries(decimalFields)) {
+          if(!Object.prototype.hasOwnProperty.call(body,field)) continue;
+          const value=body[field];
+          if(value===null&&spec.nullable){patch[field]=null;continue;}
+          if(value===""&&spec.nullable){patch[field]=null;continue;}
+          const normalized=validAmount(value,spec.scale);
+          if(normalized===null) throw new TypeError(field+" is invalid.");
+          if(field==="gstRate"&&Number(normalized)>100) throw new TypeError("GST rate cannot exceed 100.");
+          patch[field]=normalized;
+        }
+        if(Object.prototype.hasOwnProperty.call(body,"trackStock")){
+          if(typeof body.trackStock!=="boolean") throw new TypeError("trackStock must be a boolean.");
+          patch.trackStock=body.trackStock;
+        }
+      } catch(error) {
+        res.status(400).json({error:error instanceof Error?error.message:"Item fields are invalid."});return;
+      }
+
+      const request=Object.fromEntries(Object.keys(patch).sort().map(field=>[field,patch[field]]));
+      const hash=createHash("sha256").update(JSON.stringify({itemId,patch:request})).digest("hex");
+      const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"catalog.manage",async client=>{
+        const currentResult=await client.query<ItemRow>(
+          "SELECT id,name,sku,hsn,category,brand,base_unit,purchase_price::text,sale_price::text,mrp::text,wholesale_price::text,gst_rate::text,min_stock_alert::text,track_stock,is_active,created_at,updated_at "+
+          "FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true FOR UPDATE",
+          [tenantId,shopId,itemId]
+        );
+        const current=currentResult.rows[0];
+        if(!current) return {status:404,body:{error:"Active item was not found."}};
+        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
+        if(reservation.conflict) return {status:409,body:{error:"Idempotency key was already used for a different request or is still processing."}};
+        if(reservation.replay) return reservation.replay;
+
+        if(Object.prototype.hasOwnProperty.call(patch,"baseUnit")&&patch.baseUnit!==current.base_unit) {
+          const history=await client.query<{has_history:boolean}>(
+            "SELECT EXISTS(SELECT 1 FROM public.stock_movements WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3) OR "+
+            "EXISTS(SELECT 1 FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3) AS has_history",
+            [tenantId,shopId,itemId]
+          );
+          if(history.rows[0]?.has_history) {
+            const out={error:"Base unit cannot be changed after stock balances or movement history exist."};
+            await saveIdempotentResponse(client,tenantId,shopId,key,409,out);
+            return {status:409,body:out};
+          }
+        }
+        if(patch.trackStock===false&&current.track_stock) {
+          const positive=await client.query<{has_stock:boolean}>(
+            "SELECT EXISTS(SELECT 1 FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND quantity>0) AS has_stock",
+            [tenantId,shopId,itemId]
+          );
+          if(positive.rows[0]?.has_stock) {
+            const out={error:"Stock tracking cannot be disabled while positive stock remains."};
+            await saveIdempotentResponse(client,tenantId,shopId,key,409,out);
+            return {status:409,body:out};
+          }
+        }
+
+        const columns:Record<string,string> = {
+          name:"name",sku:"sku",hsn:"hsn",category:"category",brand:"brand",baseUnit:"base_unit",
+          purchasePrice:"purchase_price",salePrice:"sale_price",mrp:"mrp",wholesalePrice:"wholesale_price",
+          gstRate:"gst_rate",minStockAlert:"min_stock_alert",trackStock:"track_stock"
+        };
+        const values:unknown[]=[tenantId,shopId,itemId];
+        const assignments:string[]=[];
+        for(const field of Object.keys(patch).sort()) {
+          values.push(patch[field]);
+          assignments.push(columns[field]+"=$"+values.length);
+        }
+        const updatedResult=await client.query<ItemRow>(
+          "UPDATE public.items SET "+assignments.join(",")+",updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 "+
+          "RETURNING id,name,sku,hsn,category,brand,base_unit,purchase_price::text,sale_price::text,mrp::text,wholesale_price::text,gst_rate::text,min_stock_alert::text,track_stock,is_active,created_at,updated_at",
+          values
+        );
+        const updated=updatedResult.rows[0];
+        if(!updated) throw new Error("Item update returned no row.");
+        const out={item:itemDto(updated)};
+        await client.query(
+          "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) "+
+          "VALUES($1,$2,$3,'catalog.item.updated','item',$4,$5::jsonb,$6::jsonb,$7)",
+          [tenantId,shopId,String(res.locals.cloudUserId),itemId,JSON.stringify({item:itemDto(current)}),JSON.stringify(out),randomUUID()]
+        );
+        await saveIdempotentResponse(client,tenantId,shopId,key,200,out);
+        return {status:200,body:out};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    } catch(error) { if(!sendDbConflict(error,res)) next(error); }
+  });
+
   router.post("/tenants/:tenantId/shops/:shopId/items/:itemId/barcodes",async(req,res,next)=>{
     try{
       const {tenantId,shopId,itemId}=req.params,key=idempotencyKey(req),body=req.body as Record<string,unknown>|null;
