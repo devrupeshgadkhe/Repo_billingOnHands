@@ -75,3 +75,18 @@ Before implementing cloud persistence:
 ## Latest next step
 
 Prepare Phase 2 database design from the audited `DatabaseState` and business workflows. Do not create a cloud project, modify application code, merge branches or deploy until Phase 2 is separately approved.
+
+
+## Phase 1 documentation commits
+
+- API security inventory: `8dc7395a13ca22452fa536e162362a2910add779`
+- Branch/release audit: `46a84d280aeb363a36de59134b88481ef07d3675`
+- Persistent status baseline: `5f99f0bec432dfe23a4c861d8ddde96be5803798`
+- Cloud architecture audit addendum: `710ead70400348ac84cd60288e338189090fd45b`
+- Regression audit addendum: `42b29a7220a670226e126e6db640a34b1e77f2e0`
+- Phase 1 checklist completion: `a2eeb6123cf3e7c8b2c3f393e1f4ff562592ae8d`
+- Migration roadmap addendum: `d595a6c9d68b312cc46cc4afd039dc7668ac89c6`
+
+Latest checklist formatting commit: `66d6469c3a442e46e1d153a98c7f8f36fff37d1c`.
+
+This branch contains documentation only. No source code, tests, package manifests, workflows, installer configuration, secrets, or data files were changed.
