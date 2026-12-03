@@ -1,17 +1,19 @@
+import { timingSafeEqual } from "node:crypto";
 import { type Request, type Response, type NextFunction } from "express";
 import { resolveAuthSession } from "./authRepository.ts";
 import { hashOpaqueSessionToken } from "./sessionTokens.ts";
 import { withCloudTransaction, type CloudPgPool } from "./tenantTransaction.ts";
 
 const SESSION_COOKIE_NAME = "__Host-boh_session";
-const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const CSRF_COOKIE_NAME = "__Host-boh_csrf";
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-function readSessionCookie(req: Request): string | null {
+function readCookie(req: Request, cookieName: string): string | null {
   const header = req.get("cookie");
   if (!header) return null;
   for (const part of header.split(";")) {
     const separator = part.indexOf("=");
-    if (separator < 0 || part.slice(0, separator).trim() !== SESSION_COOKIE_NAME) continue;
+    if (separator < 0 || part.slice(0, separator).trim() !== cookieName) continue;
     try {
       return decodeURIComponent(part.slice(separator + 1).trim());
     } catch {
@@ -21,11 +23,33 @@ function readSessionCookie(req: Request): string | null {
   return null;
 }
 
+function hasValidCsrfToken(req: Request): boolean {
+  const cookieToken = readCookie(req, CSRF_COOKIE_NAME);
+  const headerToken = req.get("x-csrf-token");
+  if (
+    !cookieToken ||
+    !headerToken ||
+    !TOKEN_PATTERN.test(cookieToken) ||
+    !TOKEN_PATTERN.test(headerToken)
+  ) {
+    return false;
+  }
+  const cookieBytes = Buffer.from(cookieToken, "utf8");
+  const headerBytes = Buffer.from(headerToken, "utf8");
+  return cookieBytes.length === headerBytes.length &&
+    timingSafeEqual(cookieBytes, headerBytes);
+}
+
 export function createCloudSessionMiddleware(pool: CloudPgPool) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const token = readSessionCookie(req);
-      if (!token || !SESSION_TOKEN_PATTERN.test(token)) {
+      if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && !hasValidCsrfToken(req)) {
+        res.status(403).json({ error: "CSRF validation failed." });
+        return;
+      }
+
+      const token = readCookie(req, SESSION_COOKIE_NAME);
+      if (!token || !TOKEN_PATTERN.test(token)) {
         res.status(401).json({ error: "Authentication required." });
         return;
       }
