@@ -576,6 +576,114 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.ok(movementBody.items.some(row => row.movement_type === "opening" && row.quantity_delta === "10.500"));
     assert.ok(movementBody.items.some(row => row.movement_type === "adjustment_in" && row.quantity_delta === "1.000"));
 
+    const batchCreateResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/batches",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "batch-create-owner-001"
+        },
+        body: JSON.stringify({
+          batchNumber: "RICE-BATCH-001", manufactureDate: "2026-11-01",
+          expiryDate: "2027-11-01", purchasePrice: "29.50", salePrice: "40.00", mrp: "45.00"
+        })
+      }
+    );
+    assert.equal(batchCreateResponse.status, 201);
+    const batchCreated = await batchCreateResponse.json() as { batch: { id: string; batch_number: string; expiry_date: string } };
+    assert.equal(batchCreated.batch.batch_number, "RICE-BATCH-001");
+    assert.equal(String(batchCreated.batch.expiry_date).slice(0, 10), "2027-11-01");
+
+    const batchListResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/batches",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(batchListResponse.status, 200);
+    const batchList = await batchListResponse.json() as { items: Array<{ id: string }> };
+    assert.ok(batchList.items.some(batch => batch.id === batchCreated.batch.id));
+
+    const secondGodownResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/godowns",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "godown-create-owner-002"
+        },
+        body: JSON.stringify({ name: "Secondary Store" })
+      }
+    );
+    assert.equal(secondGodownResponse.status, 201);
+    const secondGodown = await secondGodownResponse.json() as { godown: { id: string } };
+
+    const batchOpeningResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/adjustments",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "stock-batch-opening-001"
+        },
+        body: JSON.stringify({
+          itemId: itemCreatedBody.item.id, godownId: godownBody.godown.id,
+          batchId: batchCreated.batch.id, movementType: "opening", quantity: "5.000",
+          reason: "Batch opening stock"
+        })
+      }
+    );
+    assert.equal(batchOpeningResponse.status, 201);
+
+    const transferResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/transfers",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "stock-transfer-owner-001"
+        },
+        body: JSON.stringify({
+          itemId: itemCreatedBody.item.id, fromGodownId: godownBody.godown.id,
+          toGodownId: secondGodown.godown.id, batchId: batchCreated.batch.id,
+          quantity: "2.000", reason: "Move batch to secondary store"
+        })
+      }
+    );
+    assert.equal(transferResponse.status, 201);
+    const transferBody = await transferResponse.json() as { transferId: string; movementIds: string[] };
+    assert.equal(transferBody.movementIds.length, 2);
+
+    const transferReplay = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/transfers",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "stock-transfer-owner-001"
+        },
+        body: JSON.stringify({
+          reason: "Move batch to secondary store", quantity: "2.000",
+          batchId: batchCreated.batch.id, toGodownId: secondGodown.godown.id,
+          fromGodownId: godownBody.godown.id, itemId: itemCreatedBody.item.id
+        })
+      }
+    );
+    assert.equal(transferReplay.status, 201);
+    assert.deepEqual(await transferReplay.json(), transferBody);
+
+    const transferMovements = await adminPool.query<{ movement_type: string; quantity_delta: string }>(
+      "SELECT movement_type,quantity_delta::text FROM public.stock_movements WHERE tenant_id=$1 AND shop_id=$2 AND source_type='stock_transfer' AND source_id=$3 ORDER BY movement_type",
+      [tenantId, shopId, transferBody.transferId]
+    );
+    assert.equal(transferMovements.rows.length, 2);
+    assert.ok(transferMovements.rows.some(row => row.movement_type === "transfer_out" && row.quantity_delta === "-2.000"));
+    assert.ok(transferMovements.rows.some(row => row.movement_type === "transfer_in" && row.quantity_delta === "2.000"));
+
     const partyCreateResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties",
       {
