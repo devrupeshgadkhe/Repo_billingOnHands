@@ -224,3 +224,10 @@ Added `.github/workflows/postgres-schema-validation.yml`, which applies both dra
 The first CI run exposed a missing composite unique key on `payments(tenant_id, shop_id, id)`; this was fixed in `001_initial_schema_draft.sql`. Follow-up run #3 passed both DDL apply and schema/index assertions on PostgreSQL 15 and 16.
 
 A further run including the new negative integrity tests is in progress. Until it completes, those tests remain unverified. This CI uses ephemeral GitHub Actions service databases only; no cloud database was provisioned and no production/customer data was involved.
+
+
+### Schema gap review and restaurant order ownership
+
+Created `docs/PHASE2_SCHEMA_GAP_REVIEW.md` documenting the remaining blockers: RLS/auth context, atomic posting, stock and ledger projections, legacy reconciliation, restaurant checkout semantics, liquor jurisdiction review and operations.
+
+Added a composite constraint so a restaurant table's `active_order_id` must belong to that exact table, not merely to the same shop. Added a negative test for this case and wired it into the PostgreSQL 15/16 CI workflow. Latest run #7 is in progress at the time of this update; do not claim this newest test passed until run completion.
