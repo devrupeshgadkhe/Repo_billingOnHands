@@ -17,7 +17,7 @@ Working branch: `cloud-migration-phase1`
 
 - `main`: `524a91b1bbc847f72650b6d27c8a0ef39640c6b0` (package version 1.1.20).
 - `pre-production`: `49bb88d2d8957bace3b295fe60686eb4cfb000e3` (package version 1.1.25).
-- `cloud-migration-phase1`: latest auth-function validation commit `50e5634c8531dfcf88bc24e4684d33c73f6200f7`.
+- `cloud-migration-phase1`: latest cloud-foundation validation commit `d45a2f45d7884039e9a78804c45aa548bd61c94d`.
 
 ## Phase 1 completed work
 
@@ -350,3 +350,25 @@ CI evidence:
 - PostgreSQL 15 and 16 jobs both passed every workflow step, including RLS behavior tests and the new authentication function lifecycle tests.
 
 These functions remain draft database artifacts. The Express API does not call them yet; no password hashing package, PostgreSQL driver, cloud credential or live database was added. The next implementation slice is the isolated cloud PostgreSQL pool + transaction/context wrapper, with provider-neutral configuration and explicit local/cloud mode separation. Run lint/build and add API integration tests before registering any cloud routes.
+
+
+## Phase 2 progress update — isolated cloud transaction foundation
+
+Added isolated cloud foundation modules without changing the existing local JSON route behavior:
+- `src/server/cloud/runtimeConfig.ts` — explicit `BOH_STORAGE_MODE=local|cloud` resolution. Local remains the default; cloud mode fails closed without server-side `DATABASE_URL`. The database URL must never be serialized to a renderer/API response.
+- `src/server/cloud/tenantTransaction.ts` — provider-neutral pool/client interfaces, explicit BEGIN/COMMIT/ROLLBACK handling, one-connection transaction scope, UUID validation and transaction-local user/tenant/shop RLS context. Tenant-only transactions explicitly set an empty shop context.
+- `src/server/cloud/tenantTransaction.test.ts` — eight Node test cases for mode selection, missing configuration, invalid UUIDs, transaction ordering, context values, rollback, commit failure and connection release.
+- Added `npm run test:cloud`.
+- Added `.github/workflows/cloud-migration-validation.yml` for cloud foundation lint, tests and production build on `cloud-migration-phase1`.
+
+Build evidence:
+- First two attempts failed because the UUID validator incorrectly required RFC version/variant bits, while PostgreSQL UUID columns accept any canonical 128-bit UUID value used by the existing test fixtures.
+- Relaxed validation to canonical UUID formatting without version/variant restrictions.
+- Run #3: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47119473880) — **success**.
+- Install dependencies, TypeScript lint, all cloud foundation unit tests and the production Vite/Express build all passed.
+
+Important limits:
+- This is an isolated infrastructure abstraction only. It is not yet wired into `server.ts`, no PostgreSQL driver/pool instance is created, and no cloud route is registered.
+- Existing local/Electron JSON persistence remains the default and was not changed.
+- The workflow uses `npm install` because the repository's package-lock root metadata is already inconsistent with package.json; the runner's lockfile reconciliation is ephemeral and no lockfile rewrite was committed.
+- No provider, database, credential, deployment, production data, installer or release was created/changed.
