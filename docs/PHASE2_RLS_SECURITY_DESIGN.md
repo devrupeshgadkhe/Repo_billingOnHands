@@ -1,6 +1,6 @@
 # Phase 2 — PostgreSQL Row-Level Security Design and Test Contract
 
-**Status:** implementation-ready security design; policies and runtime roles are not yet applied to the application schema.  
+**Status:** RLS migration draft and PostgreSQL 15/16 disposable-CI behavior tests are implemented; they are not applied to any application, cloud or production database.  
 **Working branch:** `cloud-migration-phase1`.  
 **Inputs:** `001_initial_schema_draft.sql`, `002_complete_business_modules_draft.sql`, tenant authorization matrix, endpoint capability matrix.
 
@@ -19,7 +19,7 @@ RLS does **not** authenticate a human user by itself. PostgreSQL custom settings
 
 ### Global identity tables
 - `app_users`: global identity record; no tenant/shop columns. Default runtime policy should permit a user to read only their own safe identity row. User administration must use explicit service methods and safe DTOs; broad user-table access is not granted to ordinary runtime queries.
-- Authentication session storage is not currently represented by a durable session table in the reviewed DDL. Add a session/revocation model before implementing API authentication. Session secrets must be hashed at rest, opaque, expiring and revocable.
+- Durable session/revocation storage is drafted in `app_sessions` and `app_password_reset_tokens` by `003_auth_sessions_draft.sql`. Session secrets are represented by 32-byte digests, not raw bearer tokens. Application authentication functions and middleware remain unimplemented.
 
 ### Tenant-scoped tables
 - `tenants`
@@ -56,7 +56,7 @@ Use separate roles with least privilege:
 |---|---:|---:|---|
 | `billing_migration_owner` | No in application | No | Own schema/tables and run reviewed migrations through a controlled migration identity |
 | `billing_rls_guard` | No | Yes, tightly controlled | Owner of narrowly scoped SECURITY DEFINER membership-check functions only; no login and no application grants |
-| `billing_app_runtime` | Yes | No | API connection role; not table owner; no membership in owner/guard roles |
+| `billing_app_runtime` | No in CI draft | No | NOLOGIN test role used with `SET ROLE`; a separately provisioned API login role/credential is still required after provider review |
 | `billing_readonly_ops` | Separate controlled credential | No | Optional operations diagnostics with explicitly scoped grants; not a tenant application identity |
 
 The `BYPASSRLS` attribute on `billing_rls_guard` is a deliberate, high-risk exception needed only if helper functions must inspect membership tables without recursive RLS. It must be NOLOGIN, have no direct application credential, own only the reviewed helper functions, and receive no general table ownership or DDL privileges. If the chosen hosting provider cannot safely support this role model, use a reviewed alternative rather than silently weakening policies.
@@ -210,3 +210,21 @@ RLS design is not considered implemented until:
 The current schema drafts contain no durable session table and no RLS policies. The tenant-owner-to-shop membership rule and provider role capabilities are unresolved. Therefore this document deliberately does not add policy SQL or alter existing DDL.
 
 This commit changes documentation only. It does not create a cloud database, credentials, roles, policies, API middleware, application code, production data, installer or release, and does not modify `main` or `pre-production`.
+
+
+## 11. RLS draft implementation and CI result — 2026-12-03
+
+The policy draft now exists at `docs/sql/004_rls_security_draft.sql`. It enables and forces RLS for the complete 53-table inventory from schema drafts 001–003 and defines:
+- Fail-closed parsing of transaction-local user, tenant and shop UUID context.
+- Active tenant and active shop membership predicates.
+- Separate policies for global identity, tenant metadata, shop membership, operational shop tables, append-only audit logs and user-owned sessions.
+- A NOLOGIN `billing_rls_guard` BYPASSRLS role owning only the two SECURITY DEFINER membership predicates. It receives only the membership-table SELECT privileges required by those functions.
+- A NOLOGIN, NOBYPASSRLS `billing_app_runtime` role for disposable CI impersonation. Direct access to `app_users` and password-reset tokens is not granted; tenant/shop membership rows are not writable by this role.
+
+The test file `docs/sql/tests/003_rls_behavior_tests.sql` asserts the RLS catalog inventory, FORCE RLS, role attributes, helper ownership, forbidden role memberships and selected positive/negative isolation behaviors.
+
+**Verified CI:** [Run #19](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47116737155) passed on PostgreSQL 15 and 16. Both jobs passed all 13 execution steps, including applying RLS draft 004 and running the RLS behavior tests.
+
+A first attempt, run #17, failed because the guard role could not execute `current_user_id()` from the SECURITY DEFINER predicate. The failure was diagnosed from job logs, fixed with a narrow EXECUTE grant, and re-run successfully in #19.
+
+This is not yet full production-ready authorization. Remaining gates include inactive/suspended membership tests, API authentication/session middleware, transaction-context enforcement in pooled API connections, password-reset SECURITY DEFINER functions, column-level grants review, business capability checks, provider-specific role support and an application integration test suite. No cloud database, credentials, application routes, production data or release were changed.
