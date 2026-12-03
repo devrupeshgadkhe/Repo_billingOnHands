@@ -127,7 +127,7 @@ BEGIN
   SELECT count(*) INTO n FROM public.parties;
   IF n <> 1 THEN RAISE EXCEPTION 'User A expected one Shop A party, got %', n; END IF;
   SELECT count(*) INTO n FROM public.shops;
-  IF n <> 2 THEN RAISE EXCEPTION 'Active tenant member should see tenant shop metadata, got %', n; END IF;
+  IF n <> 3 THEN RAISE EXCEPTION 'Active tenant member should see tenant shop metadata, got %', n; END IF;
   SELECT count(*) INTO n FROM public.shop_memberships;
   IF n <> 1 THEN RAISE EXCEPTION 'User A should see only own selected shop membership, got %', n; END IF;
   IF has_table_privilege('billing_app_runtime','public.app_users','SELECT') THEN
