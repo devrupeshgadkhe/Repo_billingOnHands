@@ -758,6 +758,56 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(batchCreated.batch.batch_number, "RICE-BATCH-001");
     assert.equal(String(batchCreated.batch.expiry_date).slice(0, 10), "2027-11-01");
 
+    const batchUpdatePayload = { batchNumber: "RICE-BATCH-001-REV", expiryDate: "2027-12-01", salePrice: "41.50", mrp: "46.00" };
+    const batchUpdateResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/batches/" + batchCreated.batch.id,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "batch-update-owner-001"
+        },
+        body: JSON.stringify(batchUpdatePayload)
+      }
+    );
+    assert.equal(batchUpdateResponse.status, 200);
+    const batchUpdated = await batchUpdateResponse.json() as { batch: { id: string; batch_number: string; expiry_date: string; sale_price: string; mrp: string } };
+    assert.equal(batchUpdated.batch.id, batchCreated.batch.id);
+    assert.equal(batchUpdated.batch.batch_number, "RICE-BATCH-001-REV");
+    assert.equal(String(batchUpdated.batch.expiry_date).slice(0, 10), "2027-12-01");
+    assert.equal(batchUpdated.batch.sale_price, "41.50");
+    assert.equal(batchUpdated.batch.mrp, "46.00");
+
+    const batchUpdateReplay = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/batches/" + batchCreated.batch.id,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "batch-update-owner-001"
+        },
+        body: JSON.stringify(batchUpdatePayload)
+      }
+    );
+    assert.equal(batchUpdateReplay.status, 200);
+    assert.deepEqual(await batchUpdateReplay.json(), batchUpdated);
+
+    const invalidBatchUpdate = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/batches/" + batchCreated.batch.id,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "batch-update-invalid-001"
+        },
+        body: JSON.stringify({ manufactureDate: "2027-12-31", expiryDate: "2027-01-01" })
+      }
+    );
+    assert.equal(invalidBatchUpdate.status, 400);
+
     const batchListResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/batches",
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
@@ -798,6 +848,20 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       }
     );
     assert.equal(batchOpeningResponse.status, 201);
+
+    const blockedBatchCostChange = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id + "/batches/" + batchCreated.batch.id,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "batch-update-cost-guard-001"
+        },
+        body: JSON.stringify({ purchasePrice: "31.00" })
+      }
+    );
+    assert.equal(blockedBatchCostChange.status, 409);
 
     const transferResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/transfers",
