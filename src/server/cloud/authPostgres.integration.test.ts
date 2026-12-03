@@ -1166,7 +1166,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       body: JSON.stringify(liquorClosingPayload)
     });
     assert.equal(liquorClosingResponse.status, 201, await liquorClosingResponse.clone().text());
-    const liquorClosingBody = await liquorClosingResponse.json() as { closing: { status: string; calculatedClosingValue: string; physicalClosingValue: string; varianceValue: string; items: Array<{ calculated: number; physical: number; variance: number }> } };
+    const liquorClosingBody = await liquorClosingResponse.json() as { closing: { id: string; status: string; calculatedClosingValue: string; physicalClosingValue: string; varianceValue: string; items: Array<{ calculated: number; physical: number; variance: number }> } };
     assert.equal(liquorClosingBody.closing.status, "finalized");
     assert.equal(liquorClosingBody.closing.items[0]?.calculated, 10);
     assert.equal(liquorClosingBody.closing.items[0]?.physical, 9);
@@ -1210,6 +1210,44 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(liquorReportBody.profitAndLoss.breakage_expense, "508.57");
     assert.equal(liquorReportBody.profitAndLoss.net_after_breakage, "-104.28");
     assert.equal(liquorReportBody.closings[0]?.status, "finalized");
+    const reverseClosingUrl = liquorClosingUrl + "/" + liquorClosingBody.closing.id + "/reverse";
+    const reverseClosingPayload = { reason: "Supervisor approved correction after physical recount" };
+    const reverseClosingResponse = await fetch(reverseClosingUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-closing-reverse-001"
+      },
+      body: JSON.stringify(reverseClosingPayload)
+    });
+    assert.equal(reverseClosingResponse.status, 200, await reverseClosingResponse.clone().text());
+    const reversedClosingBody = await reverseClosingResponse.json() as { closing: { status: string; reversalReason: string } };
+    assert.equal(reversedClosingBody.closing.status, "reversed");
+    assert.equal(reversedClosingBody.closing.reversalReason, reverseClosingPayload.reason);
+    const reverseClosingReplay = await fetch(reverseClosingUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-closing-reverse-001"
+      },
+      body: JSON.stringify(reverseClosingPayload)
+    });
+    assert.equal(reverseClosingReplay.status, 200);
+    assert.deepEqual(await reverseClosingReplay.json(), reversedClosingBody);
+    const recloseResponse = await fetch(liquorClosingUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-closing-reclose-001"
+      },
+      body: JSON.stringify(liquorClosingPayload)
+    });
+    assert.equal(recloseResponse.status, 201, await recloseResponse.clone().text());
+    const reclosedBody = await recloseResponse.json() as { closing: { status: string } };
+    assert.equal(reclosedBody.closing.status, "finalized");
     await adminPool.query(
       "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
       [tenantId,shopId]
