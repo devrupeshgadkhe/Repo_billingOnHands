@@ -326,4 +326,4 @@ Added:
 
 Tests cover transaction order, rollback, role defaults, overrides, malformed permissions and real PostgreSQL capability enforcement. Shop setup metadata was added to the shop RLS policy inventory and regression-tested.
 
-Cloud foundation run #53 passed TypeScript lint, cloud unit tests and production build. PostgreSQL 15/16 integration run #34 was still completing its final PostgreSQL 15 job when this note was drafted; the PostgreSQL 16 job had passed all steps.
+Cloud foundation run #53 passed TypeScript lint, cloud unit tests and production build. PostgreSQL 15 and 16 integration run #34 both passed migrations, cloud unit/config tests, standalone cloud bundle build, tenant/shop discovery isolation and real HTTP auth/context/capability tests.
