@@ -102,3 +102,28 @@ Workflow `.github/workflows/cloud-auth-integration.yml` runs on disposable Postg
 Both database versions passed in [Cloud Authentication PostgreSQL Integration run #2](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396507). The general cloud lint/unit/build workflow also passed in [run #29](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396488).
 
 This is a disposable CI proof, not a production database or deployment. Broader tenant/shop business-route integration tests remain pending.
+
+
+## 8. Cloud-only bootstrap and tenant context discovery
+
+The router is now mounted in the dedicated cloud-only application at src/server/cloud/cloudServer.ts. It remains deliberately unmounted from the local server.ts and Electron startup path.
+
+The cloud-only entry point:
+- Requires CLOUD_DATABASE_URL with PostgreSQL TLS, exact HTTPS CLOUD_ALLOWED_ORIGINS and explicit CLOUD_TRUST_PROXY_HOPS.
+- Applies strict credentialed CORS only for the origin allowlist.
+- Verifies at startup that the connected login is a non-superuser, NOBYPASSRLS member of billing_app_runtime.
+- Mounts /api/auth and the authenticated /api/context discovery router.
+- Does not execute migrations or create a database.
+
+Tenant discovery routes:
+- GET /api/context/tenants lists active tenant memberships for the authenticated session user.
+- GET /api/context/tenants/:tenantId/shops lists only active shops where the user also has explicit active shop membership.
+- SQL migration 007 adds narrow SECURITY DEFINER list functions. They derive the user from app.user_id and do not accept a caller-supplied user ID.
+- SQL test 006 verifies tenant/shop discovery isolation under billing_app_runtime.
+- The real PostgreSQL HTTP integration test verifies tenant listing, shop listing, unauthenticated rejection and foreign-tenant denial.
+
+CI:
+- Cloud foundation run #45: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47142925030 — success.
+- Cloud auth integration run #22: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47142925131 — PostgreSQL 15 and 16 success, including migrations 001–007, cloud unit/config tests, standalone bundle build and real auth/context HTTP tests.
+
+The bootstrap is not deployed or connected to a persistent database. Neon provisioning and secrets remain deferred. Business data routes are not yet implemented. Tenant/shop discovery does not save a selected shop; future business routes must validate membership and establish transaction-local RLS context.
