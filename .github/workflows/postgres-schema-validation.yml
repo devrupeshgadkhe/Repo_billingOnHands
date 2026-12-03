@@ -60,6 +60,9 @@ jobs:
       - name: Apply authentication session schema draft
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/003_auth_sessions_draft.sql
 
+      - name: Apply row-level security draft
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/004_rls_security_draft.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
@@ -106,6 +109,9 @@ jobs:
 
       - name: Run authentication session constraint tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/002_auth_session_constraints.sql
+
+      - name: Run row-level security behavior tests as runtime role
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/003_rls_behavior_tests.sql
 
       - name: Print applied table inventory
         run: |
