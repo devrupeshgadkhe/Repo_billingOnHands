@@ -1190,7 +1190,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
     );
     assert.equal(liquorReportResponse.status, 200);
-    const liquorReportBody = await liquorReportResponse.json() as { purchases: Array<{ grand_total: string }>; counterSales: Array<{ grand_total: string }>; wholesaleSales: Array<{ total_amount: string }>; partySales: Array<{ sales_total: string; outstanding_total: string }>; stock: Array<{ stock_bottles: string; unit_cost: string; stock_value: string }>; closings: Array<{ status: string }>; taxComponents: Array<{ component_code: string; tax_amount: string }>; monthly: Array<{ purchases: string; counter_sales: string; wholesale_sales: string }>; profitAndLoss: { sales_revenue: string; cost_of_goods_sold: string; gross_profit: string } };
+    const liquorReportBody = await liquorReportResponse.json() as { purchases: Array<{ grand_total: string }>; counterSales: Array<{ grand_total: string }>; wholesaleSales: Array<{ total_amount: string }>; partySales: Array<{ sales_total: string; outstanding_total: string }>; stock: Array<{ stock_bottles: string; unit_cost: string; stock_value: string }>; closings: Array<{ status: string }>; taxComponents: Array<{ component_code: string; tax_amount: string }>; monthly: Array<{ purchases: string; counter_sales: string; wholesale_sales: string }>; profitAndLoss: { sales_revenue: string; cost_of_goods_sold: string; breakage_expense: string; gross_profit: string; net_after_breakage: string } };
     assert.equal(liquorReportBody.purchases[0]?.grand_total, "7130.00");
     assert.equal(liquorReportBody.counterSales[0]?.grand_total, "1320.00");
     assert.equal(liquorReportBody.wholesaleSales[0]?.total_amount, "610.00");
@@ -1207,6 +1207,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(liquorReportBody.profitAndLoss.sales_revenue, "1930.00");
     assert.equal(liquorReportBody.profitAndLoss.cost_of_goods_sold, "1525.71");
     assert.equal(liquorReportBody.profitAndLoss.gross_profit, "404.29");
+    assert.equal(liquorReportBody.profitAndLoss.breakage_expense, "508.57");
+    assert.equal(liquorReportBody.profitAndLoss.net_after_breakage, "-104.28");
     assert.equal(liquorReportBody.closings[0]?.status, "finalized");
     await adminPool.query(
       "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
