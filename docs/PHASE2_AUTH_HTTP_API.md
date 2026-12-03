@@ -44,16 +44,16 @@ Optional test/configuration seams:
 - Clears session and CSRF cookies with matching host-cookie attributes.
 - Is idempotent for missing/expired sessions.
 
-## 3. Required deployment conditions before mounting
+## 3. Required deployment conditions before public deployment
 
 1. Serve only behind HTTPS. The router rejects requests where Express does not consider `req.secure` true.
 2. If TLS terminates at a reverse proxy, configure Express `trust proxy` to the exact known proxy hop/IP ranges. Do not blindly enable trust for arbitrary clients.
 3. Supply only exact production frontend origins through configuration.
-4. Supply a shared, atomic rate-limit store implementation. A process-local in-memory limiter is not suitable for horizontally scaled or restarted deployments.
+4. The shared PostgreSQL rate-limit adapter is implemented; provision the target PostgreSQL database and verify its atomic function before deployment. A process-local in-memory limiter is not used.
 5. Use the dedicated non-owner `billing_app_runtime` PostgreSQL role and apply the reviewed SQL migrations first.
 6. Keep database credentials server-side only.
-7. Add a central error handler that does not disclose SQL, driver, stack or credential details.
-8. Add real PostgreSQL 15/16 API integration tests under the non-owner runtime role before exposing this router.
+7. The cloud bootstrap includes a central sanitized error handler; retain this behavior in any deployment adapter.
+8. Real PostgreSQL 15/16 API integration tests now pass under the non-owner runtime role; repeat them against the reviewed migration set before release.
 9. Add account recovery/password reset and operational session revocation endpoints before calling the authentication lifecycle complete.
 
 ## 4. Test coverage and limitations
