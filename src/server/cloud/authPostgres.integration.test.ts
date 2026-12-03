@@ -934,7 +934,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       lines: [{ itemId: liquorProductBody.product.id, caseQuantity: "1", looseBottles: "2", rateBasis: "bottle", unitRate: "500.00" }],
       charges: [
         { category: "freight", amount: "120.00", allocationMethod: "value", taxTreatment: "non_creditable", description: "Freight" },
-        { category: "other", amount: "10.00", allocationMethod: "value", taxTreatment: "withheld_receivable", description: "TCS" }
+        { category: "tcs", amount: "10.00", allocationMethod: "value", taxTreatment: "withheld_receivable", componentCode: "TCS", taxableBase: "7000.00", description: "Tax collected at source" }
       ]
     };
     const liquorPurchaseResponse = await fetch(liquorPurchaseUrl, {
@@ -954,6 +954,13 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(liquorPurchaseBody.receipt.grandTotal, "7130.00");
     assert.equal(liquorPurchaseBody.receipt.lines[0]?.receivedBottles, 14);
     assert.equal(liquorPurchaseBody.receipt.lines[0]?.landedCostPerBottle, 508.5714);
+    const tcsCharge = await adminPool.query<{ component_code: string; taxable_base: string; tax_treatment: string }>(
+      "SELECT component_code,taxable_base::text,tax_treatment FROM public.liquor_purchase_charges WHERE tenant_id=$1 AND shop_id=$2 AND receipt_id=$3 AND charge_category='tcs'",
+      [tenantId,shopId,liquorPurchaseBody.receipt.id]
+    );
+    assert.equal(tcsCharge.rows[0]?.component_code, "TCS");
+    assert.equal(tcsCharge.rows[0]?.taxable_base, "7000.00");
+    assert.equal(tcsCharge.rows[0]?.tax_treatment, "withheld_receivable");
     const liquorPurchaseReplay = await fetch(liquorPurchaseUrl, {
       method: "POST",
       headers: {
