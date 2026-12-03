@@ -24,12 +24,15 @@ The repository is not ready for public multi-tenant cloud deployment. Critical b
 | CORS | Access-Control-Allow-Origin is set to * | Replace with exact production origin allowlist. |
 | Passwords | Login compares stored passwordHash directly with submitted password; registration/user endpoints store submitted password as-is | Passwords are plaintext, despite the property name. |
 | Session | Login returns session_username_timestamp style token | Predictable and not a secure verifiable session. |
-| Authorization | Inspected Express middleware contains body parsers and CORS only; no global auth guard. User management and data routes have no route-level auth checks in inspected handlers. | UI permissions are not sufficient; enforce access on server for every protected endpoint. |
+| Authorization | Inspected Express middleware contains body parsers and CORS only; no global auth guard. User-management and data routes have no route-level auth checks in inspected handlers. | UI permissions are not sufficient; enforce access on server for every protected endpoint. |
 | Full-state endpoint | GET /api/db returns the complete DatabaseState, including user records | Critical unauthenticated data exposure risk. Must be replaced by scoped APIs; never return password hashes. |
+| User endpoints | GET /api/users returns user records; create/update responses can include the stored passwordHash | Must return safe DTOs only and require owner/admin authorization. |
+| Backups | Backup list/config/trigger/download/restore endpoints are not guarded in inspected route handlers. The config response exposes the webhook URL. | Backup data and restore actions must be tenant-scoped and strongly authorized. |
+| Backup status | Client backup helper can set status to success after a non-OK HTTP response because it only parses response when res.ok and then proceeds to success state | Current UI status is not proof that a cloud backup completed. Verify backup artifact existence and remote receipt. |
+| Backup storage | Server creates local JSON snapshots and attempts webhook/Drive upload | This is a backup workflow, not a transactional cloud database or multi-tenant sync layer. |
+| AI secret | Server contains an encoded bundled Gemini key fallback and writes it to a local key file | Remove embedded secrets from distributable builds; use server-side secret management. |
 | Business modes | wine_shop exists in BusinessProfile and BUSINESS_TYPES. Installation lock fixes one mode per local install. | Cloud mode must be shop/tenant configuration, not a global install lock. |
 | Data model | DatabaseState is a large aggregate with nested arrays | Needs normalized relational schema and compatibility adapters. |
-| Backup | Google Drive backup code and local snapshots exist; a fixed webhook URL/account label appears in client service | End-to-end security, payload correctness, retention and restore reliability need verification. |
-| AI secret | Server contains an encoded bundled Gemini key fallback and writes it to a local key file | Remove embedded secrets from distributable builds; use server-side secret management. |
 | Build/test | package scripts include build and lint; no test script is defined | Add unit/API/E2E automation before migration. |
 | Release | package version 1.1.20; Electron updater points to the repository and allowPrerelease is false | Keep stable and beta update channels separate. |
 
@@ -44,6 +47,7 @@ The repository is not ready for public multi-tenant cloud deployment. Critical b
 7. Replace JSON writes with transactional persistence and concurrency control.
 8. Add immutable stock movement records, idempotency keys and audit logs for financial/inventory actions.
 9. Establish verified backup and restore before production migration.
+10. Treat the current bundled AI key as compromised for future architecture purposes: remove it from source/builds and rotate/revoke the provider credential before any hosted deployment.
 
 ## Recommended target architecture
 
