@@ -241,3 +241,8 @@ Created `docs/PHASE2_TENANT_AUTHORIZATION_MATRIX.md` covering trusted tenant/sho
 ### Latest PostgreSQL validation run
 
 CI run #9 passed on PostgreSQL 15 and PostgreSQL 16. It applies both draft schema files, checks expected tables/indexes, inserts valid invoice/payment/party-ledger/loyalty-ledger/stock-balance fixtures, then verifies negative tenant/shop, actor, batch, restaurant order and idempotency constraints. This is schema-level test coverage only; business transaction services, RLS, concurrency and import reconciliation remain unimplemented.
+
+
+### Transactional service contract prepared
+
+Created `docs/PHASE2_TRANSACTIONAL_SERVICE_CONTRACT.md` defining atomic service behavior for invoice posting, payment allocation, stock transfers, challan dispatch/conversion, restaurant order save/checkout, liquor purchase inward, counter sales and daily close. It also defines idempotency, sequence locking, repository interfaces and local JSON adapter compatibility. This is a design artifact; no API endpoints, repository code or SQL posting procedures have been implemented.
