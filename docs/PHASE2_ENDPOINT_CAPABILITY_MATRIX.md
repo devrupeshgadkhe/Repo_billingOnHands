@@ -214,3 +214,10 @@ The first implemented profile endpoints are:
 - PATCH /api/v2/tenants/:tenantId/shops/:shopId/profile — requires shop.profile.manage and Idempotency-Key; profile update, audit snapshot and replay response commit in one transaction. Same key/same payload replays; same key/different payload returns 409. Cashier denial and shop_owner success are covered by HTTP integration tests.
 
 Both routes are mounted only in cloudServer.ts and are covered by real PostgreSQL 15/16 integration tests. No other business endpoint in this matrix should be treated as implemented.
+
+
+The following party endpoints are also implemented:
+- GET /api/v2/tenants/:tenantId/shops/:shopId/parties — party.read; safe search, party-type filter and bounded pagination.
+- POST /api/v2/tenants/:tenantId/shops/:shopId/parties — party.manage; CSRF, Idempotency-Key, validation, audit snapshot and stored replay response.
+- Opening balance is intentionally excluded from party creation until its ledger-entry posting flow is implemented.
+Both endpoints are covered by PostgreSQL 15/16 HTTP integration tests. No party update/archive or ledger/payment endpoints are implemented yet.
