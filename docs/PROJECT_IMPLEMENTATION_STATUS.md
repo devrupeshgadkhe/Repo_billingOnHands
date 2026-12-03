@@ -561,3 +561,21 @@ CI:
 - Cloud authentication integration run #59: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47148913831 — PostgreSQL 15 and 16 both success, including cloud bundle build and real HTTP/PostgreSQL party and profile workflows.
 
 Frontend is not yet wired to these cloud APIs; local JSON/Electron behavior is unchanged.
+
+
+
+## Phase 2 progress update — catalog, barcode and stock ledger foundation
+
+Implemented in `src/server/cloud/catalogStockRoutes.ts`, mounted only in `cloudServer.ts`:
+- Item search/list with bounded pagination and name/SKU/barcode matching; tenant/shop scoped and requires `catalog.read`.
+- Item creation with validated prices, GST, units, SKU and optional first barcode; requires `catalog.manage`, CSRF and Idempotency-Key. Item + barcode + audit snapshot + replay response commit atomically.
+- Barcode lookup by exact scanned value and additional barcode registration. Shop-level barcode uniqueness is enforced by the schema.
+- Godown list/create. The first godown is marked default; a partial unique index prevents multiple defaults under concurrent creation.
+- Stock balance lookup by item and godown, and append-only movement history.
+- Manual opening/increase/decrease adjustments require `stock.adjust`, positive quantity and a reason. Item/godown/batch ownership is checked; a conditional balance update prevents negative stock; movement, balance projection, audit and idempotency response commit in one transaction.
+- Opening stock is one-time per item/godown/batch; same-key retries replay safely. Insufficient stock returns 409 without changing the ledger.
+- Manager and stock_operator receive `stock.adjust`; cashier and viewer remain denied. Runtime database role cannot UPDATE or DELETE stock movement rows; corrections must be compensating movements.
+
+PostgreSQL 15/16 HTTP integration covers cashier denial, item creation/replay/search, barcode lookup, default godown creation, opening stock replay, stock_operator adjustment, insufficient-stock rejection, balances and movement history.
+
+Not implemented yet: item update/archive, barcode deletion/primary reassignment, batch management, inter-godown transfers, purchase/sales posting and frontend wiring. These must be added before calling catalog/stock migration complete. Local JSON and Electron behavior remain unchanged.
