@@ -181,3 +181,16 @@ The first two CI attempts caught an over-restrictive UUID validator. It was corr
 No database driver, actual pool, cloud route, authentication middleware or server bootstrap integration has been added. Local JSON/Electron behavior remains unchanged.
 
 The next slice requires provider-neutral PostgreSQL client wiring and a request-principal/authentication adapter. Do not wire cloud mode into public routes until provider connection semantics, server-only credentials, session cookie/CSRF behavior, tenant/shop selection and API integration tests are ready.
+
+
+## 11. Session and membership middleware — implemented, not registered
+
+Added:
+- `authRepository.ts` to call the narrow SQL auth/session functions.
+- `sessionTokens.ts` to create 32-byte opaque base64url tokens and SHA-256 digests.
+- `tenantMembership.ts` to verify active tenant/shop membership within transaction-local RLS context.
+- `authMiddleware.ts` to resolve the session cookie, validate tenant/shop headers, reject inactive memberships and attach a frozen `req.cloudPrincipal`.
+
+Unit tests cover valid/invalid/missing sessions, denied membership, malformed tenant/shop identifiers, tenant-only routes and immutable principal attachment. Run #9 passed TypeScript lint, cloud unit tests and the production build: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47120185552).
+
+This middleware is deliberately not registered in `server.ts`. No login/logout endpoint, cookie issuance, CSRF protection, rate limiter, capability enforcement, PostgreSQL pool/driver or cloud route is wired yet. It is an isolated building block, not a deployable cloud API.
