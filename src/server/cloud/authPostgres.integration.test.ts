@@ -61,6 +61,11 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
 
   try {
     await assertCloudRuntimeDatabaseRole(runtimePgPool);
+    await adminPool.query(
+      "DELETE FROM public.audit_logs WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
     await assert.rejects(
       assertCloudRuntimeDatabaseRole(adminPool),
       /NOBYPASSRLS/
@@ -433,6 +438,11 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.ok(revoked.rows[0]?.revoked_at);
   } finally {
+    await adminPool.query(
+      "DELETE FROM public.audit_logs WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    ).catch(() => undefined);
     await adminPool.query(
       "DELETE FROM public.shop_memberships WHERE user_id = " +
       "(SELECT id FROM public.app_users WHERE email = $1)",
