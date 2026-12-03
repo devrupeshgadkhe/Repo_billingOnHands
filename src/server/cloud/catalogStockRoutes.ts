@@ -349,5 +349,78 @@ export function createCatalogStockRouter(pool: CloudPgPool) {
     }catch(error){if(!sendDbConflict(error,res))next(error);}
   });
 
+  router.get("/tenants/:tenantId/shops/:shopId/items/:itemId/batches",async(req,res,next)=>{
+    try{
+      const{tenantId,shopId,itemId}=req.params;
+      if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(itemId)){res.status(400).json({error:"Valid tenant, shop and item IDs are required."});return;}
+      const rows=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"stock.read",client=>
+        client.query("SELECT id,batch_number,manufacture_date,expiry_date,purchase_price::text,sale_price::text,mrp::text,created_at FROM public.item_batches WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 ORDER BY expiry_date NULLS LAST,batch_number",[tenantId,shopId,itemId]));
+      res.setHeader("Cache-Control","no-store");res.json({items:rows.rows});
+    }catch(error){next(error);}
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/items/:itemId/batches",async(req,res,next)=>{
+    try{
+      const{tenantId,shopId,itemId}=req.params,key=idempotencyKey(req),body=req.body as Record<string,unknown>|null;
+      if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(itemId)){res.status(400).json({error:"Valid tenant, shop and item IDs are required."});return;}
+      if(!key){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const batchNumber=typeof body?.batchNumber==="string"?body.batchNumber.trim():"";
+      const manufactureDate=body?.manufactureDate===undefined||body.manufactureDate===null||body.manufactureDate===""?null:typeof body.manufactureDate==="string"?body.manufactureDate:"invalid";
+      const expiryDate=body?.expiryDate===undefined||body.expiryDate===null||body.expiryDate===""?null:typeof body.expiryDate==="string"?body.expiryDate:"invalid";
+      const datePattern=/^\\d{4}-\\d{2}-\\d{2}$/;
+      const dateOk=(v:string|null)=>v===null||(datePattern.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v);
+      if(!batchNumber||batchNumber.length>100||!dateOk(manufactureDate)||!dateOk(expiryDate)||(manufactureDate&&expiryDate&&expiryDate<manufactureDate)){res.status(400).json({error:"Batch number and valid manufacture/expiry dates are required."});return;}
+      const amount=(v:unknown)=>v===undefined||v===null||v===""?null:validAmount(v,2);
+      const purchasePrice=amount(body?.purchasePrice),salePrice=amount(body?.salePrice),mrp=amount(body?.mrp);
+      if([body?.purchasePrice,body?.salePrice,body?.mrp].some((v,i)=>v!==undefined&&v!==null&&v!==""&&[purchasePrice,salePrice,mrp][i]===null)){res.status(400).json({error:"Batch prices are invalid."});return;}
+      const request={itemId,batchNumber,manufactureDate,expiryDate,purchasePrice,salePrice,mrp};
+      const hash=createHash("sha256").update(JSON.stringify(request)).digest("hex");
+      const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"catalog.manage",async client=>{
+        const item=await client.query("SELECT id FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true FOR SHARE",[tenantId,shopId,itemId]);
+        if(!item.rows[0])return{status:404,body:{error:"Active item was not found."}};
+        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
+        if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
+        const inserted=await client.query("INSERT INTO public.item_batches(tenant_id,shop_id,item_id,batch_number,manufacture_date,expiry_date,purchase_price,sale_price,mrp) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,batch_number,manufacture_date,expiry_date,purchase_price::text,sale_price::text,mrp::text,created_at",[tenantId,shopId,itemId,batchNumber,manufactureDate,expiryDate,purchasePrice,salePrice,mrp]);
+        const batch=inserted.rows[0];const out={batch};
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'catalog.batch.created','item_batch',$4,$5::jsonb,$6)",[tenantId,shopId,String(res.locals.cloudUserId),batch.id,JSON.stringify(out),randomUUID()]);
+        await saveIdempotentResponse(client,tenantId,shopId,key,201,out);return{status:201,body:out};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){if(!sendDbConflict(error,res))next(error);}
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/stock/transfers",async(req,res,next)=>{
+    try{
+      const{tenantId,shopId}=req.params,key=idempotencyKey(req),body=req.body as Record<string,unknown>|null;
+      if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+      if(!key){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const itemId=typeof body?.itemId==="string"?body.itemId:"",fromGodownId=typeof body?.fromGodownId==="string"?body.fromGodownId:"",toGodownId=typeof body?.toGodownId==="string"?body.toGodownId:"";
+      const batchId=body?.batchId===undefined||body.batchId===null||body.batchId===""?null:typeof body.batchId==="string"?body.batchId:"invalid";
+      const quantity=validAmount(body?.quantity,3,false),reason=typeof body?.reason==="string"?body.reason.trim():"";
+      if(!UUID.test(itemId)||!UUID.test(fromGodownId)||!UUID.test(toGodownId)||fromGodownId===toGodownId||(batchId!==null&&!UUID.test(batchId))||!quantity||!reason||reason.length>500){res.status(400).json({error:"Item, different source and destination godowns, positive quantity and reason are required."});return;}
+      const request={itemId,fromGodownId,toGodownId,batchId,quantity,reason};
+      const hash=createHash("sha256").update(JSON.stringify(request)).digest("hex");
+      const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"stock.transfer",async client=>{
+        const reservation=await reserveIdempotency(client,tenantId,shopId,key,hash);
+        if(reservation.conflict)return{status:409,body:{error:"Idempotency key conflict."}};if(reservation.replay)return reservation.replay;
+        const item=await client.query<{base_unit:string;track_stock:boolean}>("SELECT base_unit,track_stock FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true FOR UPDATE",[tenantId,shopId,itemId]);
+        if(!item.rows[0])return{status:404,body:{error:"Active item was not found."}};
+        if(!item.rows[0].track_stock)return{status:400,body:{error:"Stock tracking is disabled for this item."}};
+        const godowns=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=ANY($3::uuid[]) ORDER BY id FOR SHARE",[tenantId,shopId,[fromGodownId,toGodownId]]);
+        if(godowns.rows.length!==2)return{status:400,body:{error:"Both godowns must belong to this shop."}};
+        if(batchId){const batch=await client.query("SELECT id FROM public.item_batches WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND id=$4 FOR SHARE",[tenantId,shopId,itemId,batchId]);if(!batch.rows[0])return{status:400,body:{error:"Batch does not belong to this item and shop."}};}
+        const source=await client.query("UPDATE public.stock_balances SET quantity=quantity-$6,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NOT DISTINCT FROM $5::uuid AND quantity >= $6 RETURNING quantity::text AS quantity",[tenantId,shopId,itemId,fromGodownId,batchId,quantity]);
+        if(!source.rows[0]){const out={error:"Insufficient stock in the source godown."};await saveIdempotentResponse(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
+        await client.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(tenant_id,shop_id,item_id,godown_id,batch_id) DO UPDATE SET quantity=public.stock_balances.quantity+EXCLUDED.quantity,updated_at=now()",[tenantId,shopId,itemId,toGodownId,batchId,quantity]);
+        const transferId=randomUUID();
+        const movements=await client.query<{id:string}>("INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,actor_user_id,reason) VALUES($1,$2,$3,$4,$5,'transfer_out',-$6,$7,'stock_transfer',$8,$9,$10),($1,$2,$3,$11,$5,'transfer_in',$6,$7,'stock_transfer',$8,$9,$10) RETURNING id",[tenantId,shopId,itemId,fromGodownId,batchId,quantity,item.rows[0].base_unit,transferId,String(res.locals.cloudUserId),reason,toGodownId]);
+        const out={transferId,itemId,fromGodownId,toGodownId,batchId,quantity,unit:item.rows[0].base_unit,movementIds:movements.rows.map(x=>x.id)};
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,reason,after_snapshot,request_id) VALUES($1,$2,$3,'stock.transferred','stock_transfer',$4,$5,$6::jsonb,$7)",[tenantId,shopId,String(res.locals.cloudUserId),transferId,reason,JSON.stringify(out),randomUUID()]);
+        await saveIdempotentResponse(client,tenantId,shopId,key,201,out);return{status:201,body:out};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){if(!sendDbConflict(error,res))next(error);}
+  });
+
   return router;
 }
