@@ -538,7 +538,7 @@ Added a first cloud business endpoint without changing the local client:
 - Added GET /api/v2/tenants/:tenantId/shops/:shopId/profile in src/server/cloud/shopProfileRoutes.ts.
 - The route derives user identity from the HttpOnly session cookie, validates active tenant and shop membership in the same PostgreSQL transaction, enforces shop.profile.read, and queries business_profiles under RLS.
 - The response is a safe profile DTO only: legal/display name, GSTIN, address, state/city/pincode, phone/email, signature text and logo URL. Bank and UPI details and regulatory license fields are not exposed.
-- The route is mounted only in cloudServer.ts. Its PATCH operation requires Idempotency-Key, enforces shop.profile.manage, updates the profile and audit log atomically, and replays same-key/same-payload responses while rejecting key reuse with a different payload. Existing local server, Electron and frontend calls are unchanged.
+- The route is mounted only in cloudServer.ts. Unsafe requests require a constant-time double-submit CSRF token check. Its PATCH operation requires Idempotency-Key, enforces shop.profile.manage, updates the profile and audit log atomically, and replays same-key/same-payload responses while rejecting key reuse with a different payload. Cloud CORS explicitly allows PATCH and the Idempotency-Key header for trusted origins. Existing local server, Electron and frontend calls are unchanged.
 - Real PostgreSQL 15/16 HTTP integration seeds a profile, authenticates a cashier, verifies safe profile read and cashier write denial, promotes the test membership to shop_owner, verifies audited profile update, same-key replay and different-payload conflict.
 
 CI:
