@@ -10,6 +10,7 @@ export type RuntimeEnvironment = Readonly<Record<string, string | undefined>>;
  * Resolve persistence mode without an implicit fallback.
  * Local remains the default so existing Electron/offline startup is unchanged.
  * Cloud mode fails closed when its server-only connection string is missing.
+ * Never serialize this configuration into an API response or renderer payload.
  */
 export function resolvePersistenceConfig(
   env: RuntimeEnvironment
