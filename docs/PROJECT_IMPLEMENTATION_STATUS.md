@@ -591,6 +591,8 @@ Validation evidence for this slice:
 
 The cloud-only catalog/stock API now also includes:
 - GET/POST item batches with batch number, manufacture date, expiry date and optional batch purchase/sale/MRP snapshots.
+- GET item barcodes, change the primary barcode, and remove an obsolete barcode with an audited, idempotent request.
+- Safe item archive endpoint: archival is blocked while positive stock remains, preserving historical references.
 - Batch creation is idempotent and audited; batch reads are shop-scoped and require stock.read.
 - POST stock transfers moves a specified item/batch quantity between two godowns in one authorized PostgreSQL transaction.
 - Each transfer emits paired append-only transfer_out and transfer_in stock movements sharing a transfer ID, updates both balance projections atomically, and writes an audit record.
@@ -598,4 +600,4 @@ The cloud-only catalog/stock API now also includes:
 
 Integration coverage was added for batch creation/listing, batch opening stock, transfer movements and idempotent transfer replay. Verified successfully on GitHub Actions: Cloud Migration Foundation Validation run #95 and Cloud Authentication PostgreSQL Integration run #79. The integration workflow applied migrations 001–008 and passed the cloud unit/configuration tests, standalone cloud API build, tenant/shop isolation SQL tests, catalog/stock integrity SQL tests, and the real HTTP/PostgreSQL integration test on both PostgreSQL 15 and PostgreSQL 16.
 
-Still not implemented: item update/archive, barcode removal/primary reassignment, batch edit/archive, purchase/sales invoice posting, payment and party ledger posting, frontend API wiring, and cross-business-mode regression. Neon provisioning, deployment and production migration remain deferred.
+Still not implemented: item update/edit, batch edit/archive, purchase/sales invoice posting, payment and party ledger posting, frontend API wiring, and cross-business-mode regression. Barcode lifecycle and safe item archive are implemented. Neon provisioning, deployment and production migration remain deferred.
