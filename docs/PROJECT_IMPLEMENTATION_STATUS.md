@@ -478,3 +478,34 @@ Final CI:
 The initial integration run #1 exposed the logout timestamp issue; it was fixed and both versions passed on run #2. This is the first end-to-end API/database proof for cloud authentication. It does not prove business API routes, tenant/shop business data workflows, production provider configuration or public deployment.
 
 The router remains unmounted. Local JSON/Electron mode is unchanged. No real cloud database, credentials, deployment, `main` or `pre-production` changes were made.
+
+
+## Phase 2 progress update — isolated cloud API bootstrap and tenant/shop discovery
+
+Added a separate cloud-only Express entry point:
+- src/server/cloud/cloudServerConfig.ts validates CLOUD_DATABASE_URL (PostgreSQL with TLS required), exact HTTPS origins, CLOUD_PORT and an explicit bounded CLOUD_TRUST_PROXY_HOPS value.
+- src/server/cloud/cloudServer.ts builds a separate API app. It does not import/start server.ts, Vite, Electron, local JSON persistence or local backup jobs.
+- src/server/cloud/cloudServerEntry.ts is the dedicated executable entry point.
+- package scripts: cloud:dev, build:cloud and cloud:start.
+- Cloud bootstrap mounts the existing auth router and authenticated /api/context tenant/shop discovery routes. It applies strict credentialed CORS to the configured origin allowlist and sanitized error responses.
+- Before opening the HTTP listener, startup checks the PostgreSQL connection and verifies the login is a non-superuser, NOBYPASSRLS member of billing_app_runtime.
+- Added docs/PHASE2_CLOUD_API_BOOTSTRAP.md with environment and security boundaries.
+
+Added tenant/shop discovery:
+- src/server/cloud/tenantContextRoutes.ts authenticates the Secure session cookie and resolves/extends the session using the narrow PostgreSQL auth function.
+- GET /api/context/tenants lists only active tenant memberships for the authenticated user.
+- GET /api/context/tenants/:tenantId/shops lists only shops with active explicit shop membership; foreign or inactive tenant membership returns 403.
+- docs/sql/007_tenant_discovery_functions.sql adds SECURITY DEFINER discovery functions that derive identity from app.user_id and accept no caller-supplied user ID.
+- docs/sql/tests/006_tenant_discovery_functions.sql verifies tenant/shop discovery isolation using billing_app_runtime.
+- authPostgres.integration.test.ts now exercises tenant list, shop list, unauthenticated access and foreign-tenant denial over real HTTP/PostgreSQL.
+
+CI evidence:
+- Cloud foundation run #45: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47142925030 — success (TypeScript lint, cloud unit tests, production build).
+- Cloud authentication integration run #22: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47142925131 — PostgreSQL 15 and 16 both success. Both versions applied SQL drafts 001–007, passed cloud unit/config tests, built the standalone cloud bundle, passed tenant/shop discovery SQL isolation tests and real HTTP auth/context integration.
+
+Boundary:
+- Cloud API bootstrap is implemented but has not been started or deployed against a persistent provider.
+- No Neon database/project, credentials or secrets were created.
+- No business APIs are migrated yet; there is no cloud CRUD for invoices, inventory, restaurant or liquor workflows.
+- Tenant/shop discovery does not persist a selected shop. Each future shop-scoped API must validate membership and execute business queries inside withTenantTransaction.
+- Existing local JSON persistence, Electron, main and pre-production remain unchanged.
