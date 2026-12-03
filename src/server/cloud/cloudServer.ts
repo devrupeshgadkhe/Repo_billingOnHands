@@ -7,6 +7,7 @@ import { createTenantContextRouter } from "./tenantContextRoutes.ts";
 import { createShopProfileRouter } from "./shopProfileRoutes.ts";
 import { createPartyRouter } from "./partyRoutes.ts";
 import { createCatalogStockRouter } from "./catalogStockRoutes.ts";
+import { createLiquorRouter } from "./liquorRoutes.ts";
 import { CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
   CloudPgClient,
@@ -103,6 +104,7 @@ export function createCloudApplication(
   app.use("/api/v2", createShopProfileRouter(cloudPool));
   app.use("/api/v2", createPartyRouter(cloudPool));
   app.use("/api/v2", createCatalogStockRouter(cloudPool));
+  app.use("/api/v2", createLiquorRouter(cloudPool));
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Cloud API endpoint not found." });
