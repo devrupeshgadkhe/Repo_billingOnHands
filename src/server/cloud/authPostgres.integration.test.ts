@@ -833,7 +833,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         })
       }
     );
-    assert.equal(batchCreateResponse.status, 201);
+    assert.equal(batchCreateResponse.status, 201, await batchCreateResponse.clone().text());
     const batchCreated = await batchCreateResponse.json() as { batch: { id: string; batch_number: string; expiry_date: string } };
     assert.equal(batchCreated.batch.batch_number, "RICE-BATCH-001");
     assert.equal(String(batchCreated.batch.expiry_date).slice(0, 10), "2027-11-01");
