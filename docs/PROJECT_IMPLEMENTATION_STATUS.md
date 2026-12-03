@@ -462,3 +462,19 @@ CI:
 - PostgreSQL schema run #37: [PostgreSQL Schema Draft Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47137553621) — PostgreSQL 15 and 16 both success. SQL 006 applied; runtime-role privilege and blocked-key behavior tests passed.
 
 This gives the current code a shared-store limiter implementation without selecting Redis or another provider. It still requires the same cloud PostgreSQL database to be provisioned and configured. The auth router remains unmounted; no production database or service was changed.
+
+
+## Phase 2 progress update — real PostgreSQL authentication API integration
+
+Added:
+- `src/server/cloud/authPostgres.integration.test.ts`: boots a real Express HTTP server, uses an actual PostgreSQL runtime login role, inserts an Argon2id test user through a disposable admin connection, and exercises CSRF bootstrap, wrong-password rejection, successful login, session digest persistence, shared PostgreSQL rate-limit buckets and logout revocation.
+- `.github/workflows/cloud-auth-integration.yml`: runs the integration test against disposable PostgreSQL 15 and 16 service containers. It applies SQL drafts 001-006, grants LOGIN only to the disposable test role and connects the application pool as `billing_app_runtime`; it does not use a table-owner connection for application requests.
+- The integration test found a logout edge case: a one-millisecond future expiry could become past by the time PostgreSQL evaluated it, so the session lookup returned no row and logout did not revoke. Updated logout to use the normal 12-hour idle extension inside the same transaction, then require revocation to return true.
+
+Final CI:
+- Cloud foundation run #29: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396488) — success (TypeScript lint, cloud unit tests and production build).
+- Cloud auth integration run #2: [Cloud Authentication PostgreSQL Integration](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47138396507) — PostgreSQL 15 **success**, PostgreSQL 16 **success**. Both applied all six SQL drafts and passed real login/rate-limit/logout HTTP integration.
+
+The initial integration run #1 exposed the logout timestamp issue; it was fixed and both versions passed on run #2. This is the first end-to-end API/database proof for cloud authentication. It does not prove business API routes, tenant/shop business data workflows, production provider configuration or public deployment.
+
+The router remains unmounted. Local JSON/Electron mode is unchanged. No real cloud database, credentials, deployment, `main` or `pre-production` changes were made.
