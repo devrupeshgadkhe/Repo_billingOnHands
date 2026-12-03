@@ -1,6 +1,6 @@
 # Phase 2 — API Endpoint-to-Capability Matrix
 
-**Status:** design contract; not implemented in application middleware.  
+**Status:** design contract with common session/membership/capability enforcement implemented and the first shop profile read/update endpoints live in the cloud-only API; remaining audited routes are not migrated.  
 **Source baseline:** `docs/API_SECURITY_INVENTORY.md` (main snapshot `524a91b1bbc847f72650b6d27c8a0ef39640c6b0`) and `docs/PHASE2_TENANT_AUTHORIZATION_MATRIX.md`.  
 **Working branch:** `cloud-migration-phase1`.
 
@@ -207,3 +207,10 @@ The first read-only business route is now implemented separately from the local 
 - It returns a safe DTO and omits bank/UPI details and regulatory license fields.
 - The route is mounted only in cloudServer.ts and has real PostgreSQL 15/16 integration coverage.
 - No write routes or other business resources are migrated yet. The remaining endpoint matrix stays a deny-by-default design contract.
+
+
+The first implemented profile endpoints are:
+- GET /api/v2/tenants/:tenantId/shops/:shopId/profile — requires shop.profile.read.
+- PATCH /api/v2/tenants/:tenantId/shops/:shopId/profile — requires shop.profile.manage, Idempotency-Key, and writes an audit snapshot in the same transaction. Reusing a key with the same payload replays the original response; reusing it with a different payload returns 409.
+
+Both routes are mounted only in cloudServer.ts and are covered by real PostgreSQL 15/16 integration tests. No other business endpoint in this matrix should be treated as implemented.
