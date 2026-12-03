@@ -1246,8 +1246,9 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       body: JSON.stringify(liquorClosingPayload)
     });
     assert.equal(recloseResponse.status, 201, await recloseResponse.clone().text());
-    const reclosedBody = await recloseResponse.json() as { closing: { status: string } };
+    const reclosedBody = await recloseResponse.json() as { closing: { status: string; reversalOf: string | null } };
     assert.equal(reclosedBody.closing.status, "finalized");
+    assert.equal(reclosedBody.closing.reversalOf, liquorClosingBody.closing.id);
     await adminPool.query(
       "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
       [tenantId,shopId]
