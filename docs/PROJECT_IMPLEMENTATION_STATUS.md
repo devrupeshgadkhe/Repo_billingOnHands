@@ -17,7 +17,7 @@ Working branch: `cloud-migration-phase1`
 
 - `main`: `524a91b1bbc847f72650b6d27c8a0ef39640c6b0` (package version 1.1.20).
 - `pre-production`: `49bb88d2d8957bace3b295fe60686eb4cfb000e3` (package version 1.1.25).
-- `cloud-migration-phase1`: latest RLS inventory test commit `015e94040180c05d123ddc05af8622663be158a0`.
+- `cloud-migration-phase1`: latest RLS behavior-test commit `3b4a66d91a6dc56ef0813f816300fc6a0b17505a`.
 
 ## Phase 1 completed work
 
@@ -309,3 +309,24 @@ A second inventory comparison found that `shop_install_metadata`, added by schem
 
 - Run #22: [PostgreSQL Schema Draft Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47117086810) — **success** on PostgreSQL 15 and 16 with all 54 tables included in the RLS inventory.
 - Run #23: [PostgreSQL Schema Draft Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47117179504) — PostgreSQL 15 **success**; PostgreSQL 16 was still initializing its service container at the time of this status update. This run adds the automatic unclassified-public-table assertion.
+
+
+### Expanded RLS behavior suite — final verification
+
+Expanded `docs/sql/tests/003_rls_behavior_tests.sql` to cover:
+- Active tenant membership without shop membership (must not access shop rows).
+- Suspended tenant membership and suspended shop membership (must fail closed).
+- Active membership against an inactive shop (must fail closed).
+- Unscoped INSERT denial.
+- Session-row self-scope and rejection of cross-user session creation.
+- Audit-log UPDATE and DELETE denial.
+- Complete public base-table inventory comparison against the explicit 54-table RLS inventory.
+
+The expanded suite initially exposed a mistaken expected count for tenant-level shop metadata and malformed anonymous-block delimiters in the new test cases. Both were fixed after inspecting GitHub Actions logs.
+
+Final evidence:
+- Run #27: [PostgreSQL Schema Draft Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47117957343) — **success**.
+- PostgreSQL 15 and PostgreSQL 16 jobs both passed every step: schema drafts 001–004, object/index assertions, tenant/shop integrity tests, authentication-session constraints, expanded RLS behavior tests, and table inventory output.
+- The RLS tests run under `SET ROLE billing_app_runtime`, not as the schema owner.
+
+Run #27 is the current verified CI gate for this RLS draft. Application middleware, cloud provider-specific role provisioning, database credentials, live API integration and production deployment remain unimplemented and unauthorized.
