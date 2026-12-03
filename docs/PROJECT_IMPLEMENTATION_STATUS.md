@@ -17,7 +17,7 @@ Working branch: `cloud-migration-phase1`
 
 - `main`: `524a91b1bbc847f72650b6d27c8a0ef39640c6b0` (package version 1.1.20).
 - `pre-production`: `49bb88d2d8957bace3b295fe60686eb4cfb000e3` (package version 1.1.25).
-- `cloud-migration-phase1`: latest RLS behavior-test commit `3b4a66d91a6dc56ef0813f816300fc6a0b17505a`.
+- `cloud-migration-phase1`: latest auth-function validation commit `50e5634c8531dfcf88bc24e4684d33c73f6200f7`.
 
 ## Phase 1 completed work
 
@@ -330,3 +330,23 @@ Final evidence:
 - The RLS tests run under `SET ROLE billing_app_runtime`, not as the schema owner.
 
 Run #27 is the current verified CI gate for this RLS draft. Application middleware, cloud provider-specific role provisioning, database credentials, live API integration and production deployment remain unimplemented and unauthorized.
+
+
+## Phase 2 progress update — narrow authentication functions
+
+Created:
+- `docs/sql/005_auth_functions_draft.sql` — narrow SECURITY DEFINER functions for auth-user lookup, session creation, session resolution with idle refresh, single-session revocation, bulk revocation, reset-token issuance and atomic password-reset consumption.
+- `docs/sql/tests/004_auth_function_tests.sql` — function ownership/ACL assertions and lifecycle tests for login lookup, active session creation/resolution, logout revocation, reset-token one-time use, password-hash replacement, session revocation after reset, locked-account rejection and invalid digest rejection.
+- Updated `.github/workflows/postgres-schema-validation.yml` to apply draft 005 and run auth-function lifecycle tests on PostgreSQL 15 and 16.
+
+Privilege boundary:
+- The NOLOGIN `billing_rls_guard` role receives only SELECT on `app_users`, SELECT/INSERT/UPDATE on session/reset-token tables, and column-level UPDATE on `app_users(password_hash, updated_at)` for the reset function.
+- The ordinary runtime role receives EXECUTE on the narrow functions, not direct SELECT on `app_users` or direct access to reset-token rows.
+- All seven functions are owned by the NOLOGIN guard role, use a fixed `pg_catalog` search_path, revoke PUBLIC execution and grant execution to the runtime role.
+
+CI evidence:
+- Initial attempts exposed invalid UUID test data and then a missing column-level password UPDATE grant. Both were fixed after inspecting job logs.
+- Run #33: [PostgreSQL Schema Draft Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47118837064) — **success**.
+- PostgreSQL 15 and 16 jobs both passed every workflow step, including RLS behavior tests and the new authentication function lifecycle tests.
+
+These functions remain draft database artifacts. The Express API does not call them yet; no password hashing package, PostgreSQL driver, cloud credential or live database was added. The next implementation slice is the isolated cloud PostgreSQL pool + transaction/context wrapper, with provider-neutral configuration and explicit local/cloud mode separation. Run lint/build and add API integration tests before registering any cloud routes.
