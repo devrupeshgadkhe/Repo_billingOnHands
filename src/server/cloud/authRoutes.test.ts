@@ -90,6 +90,7 @@ async function startApp(options: {
     baseUrl: `http://127.0.0.1:${address.port}`,
     pool,
     gate,
+    gateKeys: gate instanceof AllowRateLimit ? gate.keys : [],
     close: () => new Promise<void>((resolve, reject) =>
       server.close((error) => error ? reject(error) : resolve())
     )
@@ -160,7 +161,7 @@ test("login rejects missing CSRF and cross-origin requests before database acces
       body: JSON.stringify({ email: "user@example.test", password: "correct-password" })
     });
     assert.equal(crossOrigin.status, 403);
-    assert.equal(app.gate.keys.length, 0);
+    assert.equal(app.gateKeys.length, 0);
   } finally {
     await app.close();
   }
@@ -188,7 +189,7 @@ test("successful login sets secure HttpOnly session cookie and rotates CSRF toke
     assert.match(cookies, /SameSite=Lax/);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(app.gate.keys.length, 2);
-    assert.ok(app.gate.keys.some(key => key.startsWith("cloud-login:ip:")));
+    assert.ok(app.gateKeys.some(key => key.startsWith("cloud-login:ip:")));
     assert.ok(app.gate.keys.some(key => key.startsWith("cloud-login:account:")));
   } finally {
     await app.close();
