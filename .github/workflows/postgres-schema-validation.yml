@@ -1,0 +1,102 @@
+name: PostgreSQL Schema Draft Validation
+
+on:
+  push:
+    branches:
+      - cloud-migration-phase1
+    paths:
+      - "docs/sql/**"
+      - ".github/workflows/postgres-schema-validation.yml"
+  pull_request:
+    paths:
+      - "docs/sql/**"
+      - ".github/workflows/postgres-schema-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-schema:
+    name: PostgreSQL ${{ matrix.postgres }} schema apply
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15", "16"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: schema_test
+          POSTGRES_PASSWORD: schema_test_only
+          POSTGRES_DB: billing_on_hand_schema_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U schema_test -d billing_on_hand_schema_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: schema_test
+      PGPASSWORD: schema_test_only
+      PGDATABASE: billing_on_hand_schema_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show PostgreSQL version
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -c "SELECT version();"
+
+      - name: Apply initial schema draft
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/001_initial_schema_draft.sql
+
+      - name: Apply additive business modules draft
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/002_complete_business_modules_draft.sql
+
+      - name: Assert expected schema objects and valid indexes
+        run: |
+          psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            table_count integer;
+            invalid_index_count integer;
+          BEGIN
+            SELECT count(*) INTO table_count
+            FROM information_schema.tables
+            WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
+
+            IF table_count < 52 THEN
+              RAISE EXCEPTION 'Expected at least 52 tables after both drafts; found %', table_count;
+            END IF;
+
+            IF to_regclass('public.quotations') IS NULL
+              OR to_regclass('public.delivery_challans') IS NULL
+              OR to_regclass('public.stock_transfers') IS NULL
+              OR to_regclass('public.party_ledger_entries') IS NULL
+              OR to_regclass('public.loyalty_ledger_entries') IS NULL
+              OR to_regclass('public.restaurant_order_charges') IS NULL
+              OR to_regclass('public.document_number_sequences') IS NULL
+              OR to_regclass('public.migration_record_mappings') IS NULL THEN
+              RAISE EXCEPTION 'One or more required Phase 2 tables are missing';
+            END IF;
+
+            SELECT count(*) INTO invalid_index_count
+            FROM pg_index
+            WHERE indrelid::regclass::text LIKE 'public.%'
+              AND NOT indisvalid;
+
+            IF invalid_index_count <> 0 THEN
+              RAISE EXCEPTION 'Found % invalid indexes', invalid_index_count;
+            END IF;
+          END
+          $$;
+          SQL
+
+      - name: Print applied table inventory
+        run: |
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -c \
+            "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name;"
