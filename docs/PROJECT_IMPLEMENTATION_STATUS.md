@@ -263,3 +263,14 @@ Created `docs/PHASE2_RLS_SECURITY_DESIGN.md` after classifying the current DDL t
 - PostgreSQL 15/16 positive/negative RLS test matrix, role/catalog assertions and connection-pool context-leak tests.
 
 This is design-only. No RLS policies, roles, session table, API middleware or cloud resources were created. Existing schema validation CI remains unchanged. The next implementation gate is to settle the API session/context contract and owner-to-shop membership rule, then add the RLS migration and disposable CI tests.
+
+### Authentication/session foundation draft
+
+Created `docs/PHASE2_AUTH_SESSION_ARCHITECTURE.md` defining Argon2id password storage, safe handling of legacy plaintext credentials, opaque 256-bit session tokens with SHA-256 digests, cookie/CSRF rules, idle and absolute expiry proposals, session revocation/rotation, tenant/shop context resolution and authentication test requirements.
+
+Added draft SQL objects:
+- `docs/sql/003_auth_sessions_draft.sql`: `app_sessions` and `app_password_reset_tokens`, with digest-length, expiry, revocation-consistency constraints and supporting indexes.
+- `docs/sql/tests/002_auth_session_constraints.sql`: positive and negative constraint fixtures.
+- Updated PostgreSQL 15/16 schema validation workflow to apply the third draft and run the new tests.
+
+The SQL is still a draft and is validated only through disposable CI. It is not connected to the application; no real user/session data was changed. Cloud login must not accept legacy plaintext credentials; the proposed safe cutover is forced password reset and revocation of legacy sessions. Session lifetimes and Electron credential transport remain decisions requiring approval.
