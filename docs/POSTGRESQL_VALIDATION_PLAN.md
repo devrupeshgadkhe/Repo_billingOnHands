@@ -135,3 +135,12 @@ The schema alone does not prove posting safety. After service procedures exist, 
 - No application source, `main`, `pre-production`, installer or release was changed.
 
 **Exit gate:** do not begin production data migration or change application persistence until both migrations apply cleanly to a fresh PostgreSQL 15+ database, all negative/positive tests pass, and the open business decisions are signed off.
+
+
+## 9. CI validation observations (2026-12-03)
+
+- First PostgreSQL 15/16 CI attempt exposed a real DDL defect: `payment_allocations` referenced `payments(tenant_id, shop_id, id)`, but the referenced composite key was not unique. The first run failed at `001_initial_schema_draft.sql` while creating `payment_allocations`.
+- Fixed `payments` by adding `UNIQUE (tenant_id, shop_id, id)` to the initial schema draft.
+- Follow-up run **#3** applied both SQL drafts and passed schema-object/index assertions on PostgreSQL 15 and PostgreSQL 16.
+- Added `docs/sql/tests/001_schema_integrity_negative_tests.sql` and wired it into the CI workflow to test cross-shop item references, shop actor membership, item/batch mismatch, duplicate active restaurant orders, duplicate idempotency keys and cross-shop stock reversals.
+- The negative-test CI run is currently in progress; do not count those tests as passed until the workflow reports success.
