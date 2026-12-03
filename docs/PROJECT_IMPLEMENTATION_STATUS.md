@@ -7,7 +7,7 @@ Working branch: `cloud-migration-phase1`
 ## Overall status
 
 - Phase 1 — source audit and architecture baseline: **Completed with explicitly documented external verification limits**.
-- Phase 2 — cloud database foundation: **Not started**.
+- Phase 2 — cloud database foundation: **In progress (design and source field mapping only)**.
 - Application source changes for this cloud migration: **None**.
 - Production/main changes: **None**.
 - Pre-production/Beta changes: **None**.
@@ -113,3 +113,20 @@ Next Phase 2 tasks:
 3. Validate SQL against a disposable PostgreSQL instance once provider approval and isolated environment are available.
 4. Build seed fixtures and migration reconciliation tests.
 5. Only after design approval, implement repository interfaces and test migration tooling.
+
+
+## Phase 2 progress update — 2026-12-03
+
+Completed a source-type-level field mapping using `src/types.ts` from `main` and compared it against the current PostgreSQL DDL draft.
+
+Created:
+- `docs/PHASE2_FIELD_MAPPING.md` — maps every root `DatabaseState` collection and nested business, item, party, invoice, quotation, challan, stock-transfer, loyalty and restaurant types to proposed relational destinations; records gaps and reconciliation rules.
+
+Newly identified schema gaps:
+- The initial SQL draft still lacks quotations, delivery challans, stock transfers, offers, party/loyalty ledgers and shop installation metadata.
+- Several invoice promotion/loyalty snapshots are not yet represented.
+- Item availability, legal/display business name separation, payment compatibility, document numbering and actor membership scoping need decisions.
+- Stock balance non-negative constraints must be checked against actual existing workflows/data before being retained.
+- The current type mapping does not establish actual API write semantics; server route and frontend persistence inspection remains required.
+
+This is still design-only. No application code, database, cloud resource, customer data, main branch, pre-production branch, installer or release was changed. The SQL remains unexecuted and unvalidated against PostgreSQL.
