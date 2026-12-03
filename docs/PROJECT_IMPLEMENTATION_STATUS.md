@@ -17,7 +17,7 @@ Working branch: `cloud-migration-phase1`
 
 - `main`: `524a91b1bbc847f72650b6d27c8a0ef39640c6b0` (package version 1.1.20).
 - `pre-production`: `49bb88d2d8957bace3b295fe60686eb4cfb000e3` (package version 1.1.25).
-- `cloud-migration-phase1`: latest cloud runtime validation commit `1468ec2ccc3c78b4cf158e7adb2e3588edb075c5`.
+- `cloud-migration-phase1`: latest Argon2id auth-service validation commit `851b3b75fcb7e3ad8555da4fd4867b56f772467f`.
 
 ## Phase 1 completed work
 
@@ -410,3 +410,18 @@ Boundary:
 - No provider account/database/credential has been provisioned.
 - SSL uses strict certificate verification. Provider-specific CA requirements and connection limits still need confirmation before deployment.
 - Existing local JSON/Electron persistence remains the default and unchanged.
+
+
+## Phase 2 progress update — Argon2id password service and login core
+
+Added:
+- `argon2` dependency.
+- `src/server/cloud/passwordService.ts` — Argon2id hashing and verification, 19 MiB memory cost, time cost 2, parallelism 1, 32-byte hash; new password validation (12–1024 UTF-8 bytes). Verification fails closed for non-Argon2id/invalid hashes. No plaintext fallback.
+- `src/server/cloud/authService.ts` — normalized email lookup, active-account requirement, password verification, opaque token generation and session creation. Default session expiry proposals remain 12-hour idle / 7-day absolute. Raw token is returned only to trusted server-side caller for future cookie handling.
+- `src/server/cloud/authService.test.ts` — real Argon2id hash/verify plus generic failure behavior and session creation tests.
+
+CI evidence:
+- Run #18: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47132107219) — **success**.
+- Dependency installation, TypeScript lint, all cloud unit tests and production build passed.
+
+Not yet implemented: login/logout HTTP routes, secure cookie issuance/clearing, CSRF/origin validation, distributed rate limiting, account recovery endpoints, and actual cloud bootstrap registration. Auth service is an isolated server module; no existing local login route or password behavior was changed. Legacy plaintext local passwords are not migrated or accepted by this cloud-only service.
