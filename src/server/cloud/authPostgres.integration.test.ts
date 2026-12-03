@@ -467,6 +467,29 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(liquorProductList.status, 200);
     const liquorProductListBody = await liquorProductList.json() as { items: Array<{ id: string }> };
     assert.ok(liquorProductListBody.items.some(item => item.id === liquorProductBody.product.id));
+    const liquorProductPatch = await fetch(liquorProductUrl + "/" + liquorProductBody.product.id, {
+      method: "PATCH",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-product-patch-001"
+      },
+      body: JSON.stringify({ salePrice: "660.00" })
+    });
+    assert.equal(liquorProductPatch.status, 200);
+    const liquorProductPatchedBody = await liquorProductPatch.json() as { product: { salePrice: string } };
+    assert.equal(liquorProductPatchedBody.product.salePrice, "660.00");
+    const liquorProductPatchReplay = await fetch(liquorProductUrl + "/" + liquorProductBody.product.id, {
+      method: "PATCH",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-product-patch-001"
+      },
+      body: JSON.stringify({ salePrice: "660.00" })
+    });
+    assert.equal(liquorProductPatchReplay.status, 200);
+    assert.deepEqual(await liquorProductPatchReplay.json(), liquorProductPatchedBody);
     await adminPool.query(
       "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
       [tenantId,shopId]
