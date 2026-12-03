@@ -1,6 +1,6 @@
 # Phase 2 — Transactional Service Contract
 
-**Status:** target API/service design only; no application endpoints or repositories implemented.  
+**Status:** target business API/service design. The first shop profile read/update endpoints are implemented; invoice, payment, inventory, restaurant and liquor repositories/posting services remain unimplemented.  
 **Purpose:** define atomic business operations before replacing the JSON snapshot store with PostgreSQL.
 
 ## 1. Core rules
@@ -215,3 +215,6 @@ This document defines the target behavior only. No routes, repository interfaces
 A first read-only shop profile API now exists at GET /api/v2/tenants/:tenantId/shops/:shopId/profile. It uses the verified session middleware, withAuthorizedShopTransaction, shop.profile.read and RLS-scoped business_profiles access. The endpoint is integration-tested on PostgreSQL 15 and 16.
 
 No business write repositories or transactional posting services have been implemented yet. The invoice, payment, stock, challan, restaurant and liquor contracts above remain design requirements, not live endpoints.
+
+
+The shop profile PATCH endpoint now demonstrates the required write pattern: same-transaction tenant/shop membership and capability validation, idempotency reservation/replay, row lock, upsert, audit snapshot and stored response. This is not yet a generalized domain repository or unit-of-work abstraction.
