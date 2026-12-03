@@ -1189,7 +1189,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/reports/summary?from=2026-12-03&to=2026-12-03",
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
     );
-    assert.equal(liquorReportResponse.status, 200);
+    assert.equal(liquorReportResponse.status, 200, await liquorReportResponse.clone().text());
     const liquorReportBody = await liquorReportResponse.json() as { purchases: Array<{ grand_total: string }>; counterSales: Array<{ grand_total: string }>; wholesaleSales: Array<{ total_amount: string }>; partySales: Array<{ sales_total: string; outstanding_total: string }>; stock: Array<{ stock_bottles: string; unit_cost: string; stock_value: string }>; closings: Array<{ status: string }>; taxComponents: Array<{ component_code: string; tax_amount: string }>; monthly: Array<{ purchases: string; counter_sales: string; wholesale_sales: string }>; profitAndLoss: { sales_revenue: string; cost_of_goods_sold: string; breakage_expense: string; gross_profit: string; net_after_breakage: string } };
     assert.equal(liquorReportBody.purchases[0]?.grand_total, "7130.00");
     assert.equal(liquorReportBody.counterSales[0]?.grand_total, "1320.00");
