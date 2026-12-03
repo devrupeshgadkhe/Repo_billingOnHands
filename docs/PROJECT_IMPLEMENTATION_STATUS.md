@@ -538,11 +538,11 @@ Added a first cloud business endpoint without changing the local client:
 - Added GET /api/v2/tenants/:tenantId/shops/:shopId/profile in src/server/cloud/shopProfileRoutes.ts.
 - The route derives user identity from the HttpOnly session cookie, validates active tenant and shop membership in the same PostgreSQL transaction, enforces shop.profile.read, and queries business_profiles under RLS.
 - The response is a safe profile DTO only: legal/display name, GSTIN, address, state/city/pincode, phone/email, signature text and logo URL. Bank and UPI details and regulatory license fields are not exposed.
-- The route is mounted only in cloudServer.ts. Existing local server, Electron and frontend calls are unchanged.
-- Real PostgreSQL 15/16 HTTP integration seeds a profile, authenticates a cashier, reads the profile under RLS and verifies the response does not include bankDetails.
+- The route is mounted only in cloudServer.ts. Its PATCH operation requires Idempotency-Key, enforces shop.profile.manage, updates the profile and audit log atomically, and replays same-key/same-payload responses while rejecting key reuse with a different payload. Existing local server, Electron and frontend calls are unchanged.
+- Real PostgreSQL 15/16 HTTP integration seeds a profile, authenticates a cashier, verifies safe profile read and cashier write denial, promotes the test membership to shop_owner, verifies audited profile update, same-key replay and different-payload conflict.
 
 CI:
-- Cloud foundation run #60: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47146065856 — success.
-- Cloud authentication integration run #41: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47146065871 — PostgreSQL 15 and 16 both success, including standalone cloud build and real shop-profile HTTP read under RLS.
+- Cloud foundation run #66: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47147010698 — success.
+- Cloud authentication integration run #50: https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47147595665 — PostgreSQL 15 and 16 both success, including standalone cloud build, shop-profile read/update, audit logging, idempotent replay and role denial.
 
 The GET route is read-only. An owner-only PATCH route is also implemented: it requires an Idempotency-Key, validates shop.profile.manage, locks/upserts the profile, writes an audit snapshot and stores the replay response in the same transaction. Settings, parties, items, inventory, invoices, restaurant orders and liquor workflows remain unimplemented in cloud APIs.
