@@ -1,0 +1,168 @@
+# Phase 2 — API Authentication and Trusted Database Context Implementation Plan
+
+**Status:** source-audited implementation plan; no application code changed.  
+**Working branch:** `cloud-migration-phase1`.  
+**Inputs:** `PHASE2_AUTH_SESSION_ARCHITECTURE.md`, `PHASE2_RLS_SECURITY_DESIGN.md`, `PHASE2_TENANT_AUTHORIZATION_MATRIX.md`, `PHASE2_ENDPOINT_CAPABILITY_MATRIX.md`, and current `server.ts`.
+
+## 1. Exact current-source findings
+
+The current branch still contains the local/offline Express application source. The cloud database draft is not wired into it.
+
+Verified in `server.ts`:
+- Express 4 application setup uses wildcard CORS and has no global authentication middleware.
+- `/api/auth/login` loads the JSON database, compares `passwordHash === password`, and returns a predictable `session_<username>_<timestamp>` token.
+- `/api/auth/register`, `/api/auth/update`, and user administration routes persist raw password values in `passwordHash`.
+- `GET /api/users` returns the user objects, including passwordHash.
+- `GET /api/db` returns the complete DatabaseState without a global auth gate.
+- `writeDb()` catches filesystem errors and logs them without propagating failure to the route.
+- Local JSON database access is spread across many route handlers; a repo-wide rewrite would create unnecessary regression risk.
+
+Verified in `package.json`:
+- Express 4.21.2 and TypeScript 5.8 are present.
+- There is no PostgreSQL client dependency, Argon2 dependency, test runner or Playwright command in the package scripts.
+- Existing `lint` and `build` scripts are available.
+
+These findings apply to the source inspected on `cloud-migration-phase1`; they do not mean a cloud API has been implemented.
+
+## 2. Non-negotiable compatibility boundary
+
+1. Preserve the existing Electron/local JSON mode as the offline-compatible mode.
+2. Cloud mode must be an explicit server-side runtime configuration, not an automatic replacement for local persistence.
+3. The Electron renderer, browser frontend and customer devices must never receive PostgreSQL credentials.
+4. No cloud request may call `readDb()` or `writeDb()` as a fallback.
+5. No local request may silently switch from JSON persistence to cloud persistence.
+6. Do not migrate or rewrite existing local user passwords in place.
+7. Do not change main, pre-production, releases, installer configuration or customer data.
+
+Proposed runtime split:
+- `local`: existing JSON persistence and current offline workflow remain isolated.
+- `cloud`: PostgreSQL repositories, session authentication, tenant/shop context and route capability checks are mandatory.
+- Invalid or missing cloud configuration must fail startup; it must not silently fall back to local JSON or a demo admin account.
+
+## 3. Cloud authentication flow
+
+### 3.1 Login
+
+1. Accept normalized email/username and password over HTTPS only.
+2. Apply IP + account rate limits before credential verification.
+3. Call a narrow database authentication function to retrieve only the matching user ID, password hash and account status. Do not grant broad runtime SELECT access to `app_users`.
+4. Verify the password with Argon2id in the trusted API process.
+5. On success, generate a cryptographically random 32-byte opaque token.
+6. Store only SHA-256(token) in `app_sessions`; never store or log the raw token.
+7. Return the raw token only in an HttpOnly, Secure, SameSite=Lax cookie. Add CSRF protection to state-changing cookie-authenticated requests.
+8. Return a safe user DTO; never return password hashes or internal session digests.
+
+The required narrow authentication function(s) are not yet present in SQL. They must be added with a fixed safe search_path, tightly scoped output, explicit ownership/grants and tests before API login is implemented.
+
+### 3.2 Request authentication
+
+1. Read the session cookie and hash the token in the API.
+2. Resolve the digest through a narrow SECURITY DEFINER function that returns only the minimal session/user identity and validity state.
+3. Reject expired, revoked, disabled-account or invalid sessions.
+4. Resolve active tenant membership and the selected active shop membership.
+5. Do not trust tenant/shop IDs supplied by the client without verifying membership.
+6. Create a request principal containing immutable user, tenant, shop and capability data.
+7. For database work, open one transaction, set transaction-local `app.user_id`, `app.tenant_id`, and `app.shop_id`, execute all repository operations through that same transaction, then commit/rollback.
+8. Do not use session-persistent PostgreSQL `SET`; transaction-local context must disappear on commit/rollback and pooled connection reuse.
+
+### 3.3 Logout and revocation
+
+- Logout revokes the current session and clears the cookie.
+- Password reset/change revokes all active sessions for that user.
+- Account disable and membership removal/suspension must revoke or invalidate affected sessions.
+- Session rotation must preserve a one-way lineage and reject reuse of revoked tokens.
+- Password-reset tokens are verified only through narrow authentication functions; the runtime role receives no direct table grant.
+
+## 4. Proposed code boundaries
+
+Avoid a broad rewrite of the 4,900-line `server.ts`. Introduce isolated cloud modules and wire them through a small bootstrap branch:
+
+- `src/server/cloud/dbPool.ts`: PostgreSQL pool lifecycle and startup validation.
+- `src/server/cloud/authRepository.ts`: narrow authentication/session function calls.
+- `src/server/cloud/sessionService.ts`: token generation, hashing, expiry, revocation.
+- `src/server/cloud/authMiddleware.ts`: session validation and immutable request principal.
+- `src/server/cloud/tenantTransaction.ts`: transaction wrapper and transaction-local context.
+- `src/server/cloud/capabilityMiddleware.ts`: route capability enforcement.
+- `src/server/cloud/cloudRoutes.ts`: cloud-only route registration.
+- `src/server/local/localRoutes.ts` (or an equivalent isolated registration boundary): preserve existing local route behavior without moving all handlers at once.
+
+Use a provider-neutral PostgreSQL driver only after confirming the target provider's connection, SSL, pooling and role-membership behavior. The provider has not been selected or provisioned.
+
+## 5. Route classification before middleware rollout
+
+| Route group | Cloud-mode policy |
+|---|---|
+| Login/session resolve | Public entry point with strict rate limits; session resolution through narrow DB functions |
+| Register/tenant bootstrap | Disabled by default; explicit invitation or first-owner bootstrap service only |
+| User listing/creation/role changes | Authenticated admin capability; safe DTOs; never expose password hashes |
+| `/api/db` full state | Local-mode only; no equivalent cloud full-database endpoint |
+| Backup/restore/reset | Local-only or separate audited cloud export/import service; never inherit local file semantics |
+| Business/stock/invoice/restaurant/liquor APIs | Authenticated tenant + shop principal, capability checks, business-mode gates, RLS transaction |
+| Munimji/AI actions | Same user/shop capability and transaction rules as equivalent manual operations |
+| Health/readiness | Minimal non-sensitive status only; no tenant or secret information |
+
+The endpoint capability matrix remains the source for detailed route permissions. Route inventory must be rescanned before each implementation slice; unknown cloud routes fail closed.
+
+## 6. Required SQL additions before coding login
+
+The current SQL drafts include session and password-reset tables plus RLS, but cloud login cannot yet safely query identity/session records using the ordinary runtime role. Add and test narrow functions for:
+- Lookup of one user by normalized email for password verification.
+- Resolve session by token digest, rejecting expiry/revocation/disabled user.
+- Create session after successful password verification.
+- Revoke one session and revoke all sessions for a user.
+- Consume a password-reset token and update the password hash atomically.
+- Resolve active tenant/shop memberships without exposing unrestricted membership tables.
+
+Every SECURITY DEFINER function must:
+- Have a fixed safe search_path and fully qualified table references.
+- Have a tightly scoped NOLOGIN owner.
+- Revoke EXECUTE from PUBLIC.
+- Grant EXECUTE only to the intended runtime role.
+- Return only the minimum fields required by the caller.
+- Be covered by positive, negative and catalog/grant tests on PostgreSQL 15 and 16.
+
+## 7. Implementation sequence and build gates
+
+### Slice A — database auth functions
+- Add SQL draft 005 and negative/positive tests.
+- Validate PostgreSQL 15 and 16 in GitHub Actions.
+- Do not touch app routes in this slice.
+
+### Slice B — cloud infrastructure modules
+- Add PostgreSQL pool and transaction wrapper with dependency injection.
+- Add unit tests for rollback, commit, context setting and context cleanup.
+- Run `npm run lint` and `npm run build`.
+- Keep modules unused by local mode until cloud bootstrap is explicitly selected.
+
+### Slice C — authentication/session API
+- Implement Argon2id verification, opaque session cookie, CSRF, rate limiting and revocation.
+- Add API integration tests using disposable PostgreSQL 15/16.
+- Test login failure, locked user, expired/revoked session, reset, logout, rotation and session leakage.
+- Run lint, build and all PostgreSQL CI jobs.
+
+### Slice D — tenant/shop context and route protection
+- Register cloud-only routes behind auth, membership and capability middleware.
+- Add cross-tenant, cross-shop and role-capability negative API tests.
+- Verify pooled connections do not leak context.
+- Keep local JSON route behavior and Electron workflows unchanged; run their existing lint/build/smoke gates.
+
+### Slice E — module-by-module migration
+- Migrate one vertical at a time with transaction services and idempotency.
+- Start with master data and simple transactions; invoice, stock, Restaurant and Liquor workflows follow only after service-level regression tests.
+- Do not dual-write JSON and PostgreSQL until reconciliation, idempotency and conflict handling are proven.
+
+## 8. Current blockers and safety gates
+
+- Provider and free-tier deployment target remain unselected.
+- Provider-specific custom-role, BYPASSRLS, FORCE RLS, SSL and connection-pool semantics need verification.
+- Narrow auth SECURITY DEFINER functions are not yet drafted.
+- No PostgreSQL driver or Argon2 package is installed.
+- No API auth/context middleware or cloud route adapter exists.
+- No API integration test harness exists.
+- Existing local routes are still insecure if exposed as a public multi-tenant API; do not expose the current server publicly as cloud mode.
+
+## 9. Current completion statement
+
+The PostgreSQL schema, session and RLS drafts have passed disposable PostgreSQL 15/16 CI, including the expanded RLS behavior suite. This proves SQL draft application and the listed database-level constraints/policies only.
+
+It does not prove cloud login, cookies, CSRF, API middleware, capabilities, transaction services, local/cloud mode separation or business workflow parity. The next safe coding slice is SQL auth function draft 005 with its PostgreSQL 15/16 CI tests, followed by isolated cloud infrastructure modules.
