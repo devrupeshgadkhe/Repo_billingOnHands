@@ -218,3 +218,10 @@ No business write repositories or transactional posting services have been imple
 
 
 The shop profile PATCH endpoint demonstrates the required write pattern: same-transaction tenant/shop membership and capability validation, idempotency reservation/replay, row lock, upsert, audit snapshot and stored response. PostgreSQL 15/16 HTTP integration verifies cashier denial, shop_owner success, same-key replay and different-payload conflict. This is not yet a generalized domain repository or unit-of-work abstraction.
+
+
+The first party master APIs now demonstrate the same transaction pattern:
+- Scoped party search runs under party.read and RLS.
+- Party creation requires party.manage, CSRF and Idempotency-Key; it creates the party, audit event and idempotent response atomically.
+- Opening balance is not accepted on party creation because it must post a corresponding party-ledger entry in the same transaction.
+PostgreSQL 15/16 integration covers role denial, creation, audit, replay, conflicting key reuse and search. This does not implement invoice/payment ledger posting or party balance mutation.
