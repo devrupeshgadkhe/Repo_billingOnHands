@@ -395,6 +395,20 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.equal(cashierItemCreate.status, 403);
 
+    const cashierItemUpdate = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/00000000-0000-4000-8000-000000000001",
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "item-update-cashier-001"
+        },
+        body: JSON.stringify({ name: "Cashier Must Not Edit" })
+      }
+    );
+    assert.equal(cashierItemUpdate.status, 403);
+
     await adminPool.query(
       "UPDATE public.shop_memberships SET role = 'shop_owner' " +
       "WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3",
@@ -442,6 +456,73 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.equal(itemReplayResponse.status, 201);
     assert.deepEqual(await itemReplayResponse.json(), itemCreatedBody);
+
+    const itemUpdatePayload = { name: "Integration Rice Premium", salePrice: "42.50", mrp: "49.00", category: null };
+    const itemUpdateResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "item-update-owner-001"
+        },
+        body: JSON.stringify(itemUpdatePayload)
+      }
+    );
+    assert.equal(itemUpdateResponse.status, 200);
+    const itemUpdatedBody = await itemUpdateResponse.json() as {
+      item: { id: string; name: string; salePrice: string; mrp: string | null; category: string | null; purchasePrice: string };
+    };
+    assert.equal(itemUpdatedBody.item.id, itemCreatedBody.item.id);
+    assert.equal(itemUpdatedBody.item.name, "Integration Rice Premium");
+    assert.equal(itemUpdatedBody.item.salePrice, "42.50");
+    assert.equal(itemUpdatedBody.item.mrp, "49.00");
+    assert.equal(itemUpdatedBody.item.category, null);
+    assert.equal(itemUpdatedBody.item.purchasePrice, "30.00");
+
+    const itemUpdateReplay = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "item-update-owner-001"
+        },
+        body: JSON.stringify(itemUpdatePayload)
+      }
+    );
+    assert.equal(itemUpdateReplay.status, 200);
+    assert.deepEqual(await itemUpdateReplay.json(), itemUpdatedBody);
+
+    const itemUpdateConflict = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "item-update-owner-001"
+        },
+        body: JSON.stringify({ name: "Different Payload" })
+      }
+    );
+    assert.equal(itemUpdateConflict.status, 409);
+
+    const emptyItemUpdate = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "item-update-empty-001"
+        },
+        body: JSON.stringify({})
+      }
+    );
+    assert.equal(emptyItemUpdate.status, 400);
 
     const itemSearchResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items?q=Rice",
@@ -549,6 +630,34 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const openingBody = await openingStock.json() as { balance: string; movementId: string };
     assert.equal(openingBody.balance, "10.500");
     assert.ok(openingBody.movementId);
+
+    const blockedBaseUnitChange = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "item-unit-change-guard-001"
+        },
+        body: JSON.stringify({ baseUnit: "pcs" })
+      }
+    );
+    assert.equal(blockedBaseUnitChange.status, 409);
+
+    const blockedStockTrackingChange = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items/" + itemCreatedBody.item.id,
+      {
+        method: "PATCH",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "item-stock-tracking-guard-001"
+        },
+        body: JSON.stringify({ trackStock: false })
+      }
+    );
+    assert.equal(blockedStockTrackingChange.status, 409);
 
     const openingReplay = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/adjustments",
