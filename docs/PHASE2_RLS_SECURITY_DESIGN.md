@@ -214,7 +214,7 @@ This commit changes documentation only. It does not create a cloud database, cre
 
 ## 11. RLS draft implementation and CI result — 2026-12-03
 
-The policy draft now exists at `docs/sql/004_rls_security_draft.sql`. It enables and forces RLS for the complete 53-table inventory from schema drafts 001–003 and defines:
+The policy draft now exists at `docs/sql/004_rls_security_draft.sql`. It enables and forces RLS for the complete 54-table inventory from schema drafts 001–003 and defines:
 - Fail-closed parsing of transaction-local user, tenant and shop UUID context.
 - Active tenant and active shop membership predicates.
 - Separate policies for global identity, tenant metadata, shop membership, operational shop tables, append-only audit logs and user-owned sessions.
@@ -228,3 +228,6 @@ The test file `docs/sql/tests/003_rls_behavior_tests.sql` asserts the RLS catalo
 A first attempt, run #17, failed because the guard role could not execute `current_user_id()` from the SECURITY DEFINER predicate. The failure was diagnosed from job logs, fixed with a narrow EXECUTE grant, and re-run successfully in #19.
 
 This is not yet full production-ready authorization. Remaining gates include inactive/suspended membership tests, API authentication/session middleware, transaction-context enforcement in pooled API connections, password-reset SECURITY DEFINER functions, column-level grants review, business capability checks, provider-specific role support and an application integration test suite. No cloud database, credentials, application routes, production data or release were changed.
+
+
+The inventory follow-up added `shop_install_metadata` to the RLS enable/FORCE and shop-scope policy arrays. The test now compares the complete public base-table catalog against the explicit 54-table inventory so a future table cannot silently be omitted. Run #22 passed on PostgreSQL 15/16; run #23 adds the new catalog completeness assertion (PostgreSQL 15 passed; PostgreSQL 16 was still running at the time of this update).
