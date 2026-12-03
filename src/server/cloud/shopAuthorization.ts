@@ -46,7 +46,7 @@ const ROLE_DEFAULTS: Readonly<Record<ShopRole, ReadonlySet<ShopCapability>>> = {
     "shop.profile.read", "staff.read", "catalog.read", "catalog.manage",
     "party.read", "party.manage", "sales.create", "sales.edit_draft",
     "purchase.create", "payment.receive", "payment.make", "stock.read",
-    "stock.transfer", "reports.operational.read", "offers.manage",
+    "stock.adjust", "stock.transfer", "reports.operational.read", "offers.manage",
     "restaurant.order.manage", "restaurant.kot.manage",
     "liquor.purchase.manage", "liquor.counter_sale.create"
   ]),
@@ -56,7 +56,7 @@ const ROLE_DEFAULTS: Readonly<Record<ShopRole, ReadonlySet<ShopCapability>>> = {
     "restaurant.kot.manage", "liquor.counter_sale.create"
   ]),
   stock_operator: new Set([
-    "shop.profile.read", "catalog.read", "stock.read", "stock.transfer"
+    "shop.profile.read", "catalog.read", "stock.read", "stock.adjust", "stock.transfer"
   ]),
   accountant: new Set([
     "shop.profile.read", "catalog.read", "party.read", "purchase.create",
