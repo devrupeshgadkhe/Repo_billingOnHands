@@ -605,6 +605,16 @@ ALTER TABLE audit_logs
   FOREIGN KEY (tenant_id, actor_user_id)
   REFERENCES tenant_memberships(tenant_id, user_id) ON DELETE RESTRICT;
 
+-- If a table stores an active_order_id, that order must belong to that exact table.
+CREATE UNIQUE INDEX restaurant_orders_table_order_identity_idx
+  ON restaurant_orders(tenant_id, shop_id, table_id, id);
+
+ALTER TABLE restaurant_tables
+  ADD CONSTRAINT restaurant_tables_active_order_same_table_fk
+  FOREIGN KEY (tenant_id, shop_id, id, active_order_id)
+  REFERENCES restaurant_orders(tenant_id, shop_id, table_id, id)
+  ON DELETE RESTRICT;
+
 COMMIT;
 
 -- Deliberately not included here:
