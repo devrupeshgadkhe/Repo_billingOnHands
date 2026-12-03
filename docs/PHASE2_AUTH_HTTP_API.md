@@ -76,3 +76,16 @@ These tests validate HTTP behavior and dependency orchestration. They do not pro
 - No shared rate-limit provider has been selected or configured.
 - No provider database or secrets have been provisioned.
 - No production deployment or changes to `main` / `pre-production`.
+
+
+## 6. Shared rate-limit implementation
+
+The `SharedRateLimitGate` contract now has a PostgreSQL implementation:
+- `PostgresCloudRateLimitGate` hashes keys with SHA-256 and calls `app_private.consume_cloud_rate_limit`.
+- IP keys use 30 attempts per 15 minutes with a 15-minute block.
+- Account keys use 10 attempts per 15 minutes with a 30-minute block.
+- The database function performs atomic upserts, so counters are shared across all API instances using the same database.
+- The API runtime role receives EXECUTE on the function only; direct access to the private bucket table is denied.
+- SQL migration 006 and SQL behavior tests run in PostgreSQL 15 and 16 CI.
+
+Operational follow-up: schedule retention cleanup for old bucket rows and monitor limiter storage before a sustained public rollout. The adapter is not active until a cloud database is provisioned and the router is mounted in a cloud-only bootstrap.
