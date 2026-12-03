@@ -52,3 +52,14 @@
 - Pre-production/beta builds use a separate branch and distinct update channel.
 - Existing stable Electron updater remains unchanged until beta update behavior is tested.
 - Phase 1 creates documentation only; no app version bump or release artifact.
+
+
+## Additional Phase 1 findings and prerequisites
+
+- Complete endpoint/security inventory: `docs/API_SECURITY_INVENTORY.md`.
+- Branch and release topology: `docs/BRANCH_AND_RELEASE_AUDIT.md`.
+- Persistent handover: `docs/PROJECT_IMPLEMENTATION_STATUS.md`.
+- The pre-production branch has no common ancestor with main; branch reconciliation is a prerequisite before moving its Restaurant fixes into production.
+- The main branch is still JSON-backed and has no automated test script. Pre-production has stronger CI but its Restaurant/Munimji E2E scripts are not included in the workflow.
+- The package lockfile mismatch must be resolved before relying on clean/reproducible CI.
+- Phase 2 must begin with a reviewed PostgreSQL schema and sanitized migration fixtures. No cloud account/schema should be created until provider/cost approval.
