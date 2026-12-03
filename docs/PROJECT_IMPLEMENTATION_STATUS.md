@@ -174,3 +174,15 @@ Confirmed:
 - A separate `restaurant_order_charges` table, order versioning, source-order uniqueness and an atomic checkout use case are needed in the proposed cloud model.
 
 No source code, SQL, tests, cloud resources, main/pre-production branch, installer or release was changed. The audit is static source review; tests remain to be run.
+
+
+## Phase 2 progress update — test/CI readiness
+
+Reviewed the `pre-production` package manifest and recorded current test exposure and the minimum regression gates in `docs/PHASE2_TEST_CI_READINESS.md`.
+
+Confirmed from `package.json`:
+- Available checks include TypeScript lint, build, release-channel test and Electron smoke test.
+- No top-level `test`, `test:e2e`, `test:restaurant` or Playwright command is declared.
+- Restaurant save/reopen/add/checkout and idempotency scenarios are not represented as a package-level automated test gate in this snapshot.
+
+This is a package-manifest review, not a complete repository file inventory; no claim is made that no test-related files exist elsewhere. No test/build was run and no dependency, workflow, source, database, cloud resource, main/pre-production branch, installer or release was changed.
