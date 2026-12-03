@@ -17,7 +17,7 @@ Working branch: `cloud-migration-phase1`
 
 - `main`: `524a91b1bbc847f72650b6d27c8a0ef39640c6b0` (package version 1.1.20).
 - `pre-production`: `49bb88d2d8957bace3b295fe60686eb4cfb000e3` (package version 1.1.25).
-- `cloud-migration-phase1`: latest cloud-foundation validation commit `d45a2f45d7884039e9a78804c45aa548bd61c94d`.
+- `cloud-migration-phase1`: latest auth middleware validation commit `ac8f60a8f649da2ba9902553dfb4518c670f9bb9`.
 
 ## Phase 1 completed work
 
@@ -372,3 +372,19 @@ Important limits:
 - Existing local/Electron JSON persistence remains the default and was not changed.
 - The workflow uses `npm install` because the repository's package-lock root metadata is already inconsistent with package.json; the runner's lockfile reconciliation is ephemeral and no lockfile rewrite was committed.
 - No provider, database, credential, deployment, production data, installer or release was created/changed.
+
+
+## Phase 2 progress update — cloud session and membership middleware
+
+Added isolated, currently unregistered cloud authentication components:
+- `src/server/cloud/authRepository.ts` — typed calls to the narrow SQL auth/session functions; no direct query against `app_users`.
+- `src/server/cloud/sessionTokens.ts` — 32-byte cryptographically random base64url tokens and SHA-256 digest generation.
+- `src/server/cloud/tenantMembership.ts` — verifies active tenant and selected shop membership through the RLS helper predicates inside transaction-local context.
+- `src/server/cloud/authMiddleware.ts` — Express middleware resolves the secure session cookie, validates tenant/shop identifiers, checks active membership and attaches an immutable `cloudPrincipal`. Supports tenant-only routes when explicitly configured.
+- Added unit tests for token generation, repository calls, missing/invalid/expired sessions, denied memberships, malformed context, valid principal attachment and tenant-only context.
+
+CI evidence:
+- Run #9: [Cloud Migration Foundation Validation](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47120185552) — **success**.
+- Dependency installation, TypeScript lint, all cloud foundation tests and production application build passed.
+
+Not yet implemented: actual PostgreSQL pool/driver, login/logout HTTP endpoints, cookie issuance/clearing, CSRF/origin protection, rate limiting, route capability checks, cloud route registration or server bootstrap selection. The middleware is not wired into the existing local routes. Local JSON/Electron mode remains unchanged.
