@@ -221,3 +221,17 @@ The following party endpoints are also implemented:
 - POST /api/v2/tenants/:tenantId/shops/:shopId/parties — party.manage; CSRF, Idempotency-Key, validation, audit snapshot and stored replay response.
 - Opening balance is intentionally excluded from party creation until its ledger-entry posting flow is implemented.
 Both endpoints are covered by PostgreSQL 15/16 HTTP integration tests. No party update/archive or ledger/payment endpoints are implemented yet.
+
+
+
+Catalog and stock endpoints now implemented in the cloud-only API:
+- GET /api/v2/tenants/:tenantId/shops/:shopId/items — catalog.read; name/SKU/barcode search with bounded pagination.
+- GET /api/v2/tenants/:tenantId/shops/:shopId/items/barcode/:barcode — catalog.read; exact barcode lookup.
+- POST /api/v2/tenants/:tenantId/shops/:shopId/items — catalog.manage; validated item creation, optional first barcode, audit and idempotency.
+- POST /api/v2/tenants/:tenantId/shops/:shopId/items/:itemId/barcodes — catalog.manage; additional barcode registration with audit and idempotency.
+- GET/POST /api/v2/tenants/:tenantId/shops/:shopId/godowns — stock.read / stock.adjust; list and create stock locations.
+- GET /api/v2/tenants/:tenantId/shops/:shopId/stock — stock.read; current item/godown/batch balances.
+- GET /api/v2/tenants/:tenantId/shops/:shopId/stock/movements — stock.read; append-only movement history.
+- POST /api/v2/tenants/:tenantId/shops/:shopId/stock/adjustments — stock.adjust; one-time opening stock or reasoned in/out adjustment, atomic balance+movement+audit+idempotency.
+
+Manager and stock_operator default roles include stock.adjust; cashier and viewer do not. Stock movement UPDATE/DELETE are revoked from billing_app_runtime. Item update/archive, barcode removal/primary reassignment, batch management, transfers, and invoice/purchase-driven stock posting are not implemented.
