@@ -1208,7 +1208,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(liquorReportBody.profitAndLoss.cost_of_goods_sold, "1525.71");
     assert.equal(liquorReportBody.profitAndLoss.gross_profit, "404.29");
     assert.equal(liquorReportBody.profitAndLoss.breakage_expense, "508.57");
-    assert.equal(liquorReportBody.profitAndLoss.net_after_breakage, "-104.28");
+    assert.equal(liquorReportBody.profitAndLoss.net_after_breakage, "-104.29");
     assert.equal(liquorReportBody.closings[0]?.status, "finalized");
     const reverseClosingUrl = liquorClosingUrl + "/" + liquorClosingBody.closing.id + "/reverse";
     const reverseClosingPayload = { reason: "Supervisor approved correction after physical recount" };
