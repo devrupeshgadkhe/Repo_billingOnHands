@@ -11,7 +11,7 @@ export default function CloudApp(){
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState(""),[formOpen,setFormOpen]=useState(false);
  const [form,setForm]=useState({name:"",brand:"",volumeMl:"750",bottlesPerCase:"12",productCategory:"Spirits",packDescription:"750 ml bottle",sku:"",purchasePrice:"0",salePrice:"0",mrp:"",wholesalePrice:""});
  const shop=shops.find(s=>s.shop_id===shopId),wine=shop?.business_type==="wine_shop";
- useEffect(()=>{initializeCsrf().then(()=>setReady(true)).catch(e=>{setError(e.message);setReady(true);});},[]);
+ useEffect(()=>{initializeCsrf().then(()=>getTenants().then(r=>{setTenants(r.tenants);setAuth(true);}).catch(()=>{})).catch(e=>setError(e.message)).finally(()=>setReady(true));},[]);
  useEffect(()=>{if(auth)getTenants().then(r=>{setTenants(r.tenants);if(r.tenants.length===1)setTenantId(r.tenants[0].tenant_id);}).catch(e=>setError(e.message));},[auth]);
  useEffect(()=>{if(!tenantId){setShops([]);setShopId("");return;}getShops(tenantId).then(r=>{setShops(r.shops);setShopId(r.shops.length===1?r.shops[0].shop_id:"");}).catch(e=>setError(e.message));},[tenantId]);
  const refresh=async()=>{if(!tenantId||!shopId||!wine)return;setBusy(true);try{const [p,r]=await Promise.all([getLiquorProducts(tenantId,shopId,search),getRateCards(tenantId,shopId)]);setProducts(p.items);setRateCards(r.items.length);}catch(e){setError(e instanceof Error?e.message:"Unable to load cloud data.");}finally{setBusy(false);}};
