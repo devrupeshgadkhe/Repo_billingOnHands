@@ -19,7 +19,8 @@ The cloud frontend currently includes:
 - Daily Closing with physical bottle counts, immutable close records and owner-only reversal.
 - Date-filtered purchase, counter sale, wholesale, outstanding, stock valuation, closing, tax/TCS and P&L reports.
 - Cloud API client with credentialed requests, CSRF header and idempotency keys.
-- CI validation for TypeScript, the production multi-page build, and Playwright Chromium browser flows for cloud session restoration, Wine Shop product editing and formal Sale Return, plus general-mode product/party/stock/invoice/payment workflows.
+- CI validation for TypeScript, the production multi-page build, Playwright Chromium browser flows for cloud session restoration, Wine Shop product editing and formal Sale Return, plus general-mode product/party/stock/invoice/payment workflows.
+- Separate `Dockerfile.cloud` and minimal `package.cloud.json` for the Cloud API container, database-backed `/health/ready` endpoint and container healthcheck. See `docs/PRODUCTION_OPERATIONS_RUNBOOK.md` for environment, rollout, backup, restore and rollback requirements.
 
 These are connected cloud workflows, not placeholders. They have not yet been proven against a provisioned production-like database or browser-based end-to-end tests.
 
