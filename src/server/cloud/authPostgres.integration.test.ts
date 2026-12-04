@@ -1391,6 +1391,18 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
     );
     assert.equal(returnedStock.rows[0]?.quantity, "11.000");
+
+    const returnsReportResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/reports/summary?from=2026-12-03&to=2026-12-03",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(returnsReportResponse.status, 200);
+    const returnsReportBody = await returnsReportResponse.json() as { returns: Array<{ document_type: string; total_amount: string }>; profitAndLoss: { sales_revenue: string; cost_of_goods_sold: string; gross_profit: string } };
+    assert.equal(returnsReportBody.returns.length, 2);
+    assert.equal(returnsReportBody.profitAndLoss.sales_revenue, "1320.00");
+    assert.equal(returnsReportBody.profitAndLoss.cost_of_goods_sold, "1017.14");
+    assert.equal(returnsReportBody.profitAndLoss.gross_profit, "302.86");
+
     await adminPool.query(
       "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
       [tenantId,shopId]
