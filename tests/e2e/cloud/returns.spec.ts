@@ -38,6 +38,35 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
   });
 }
 
+
+async function mockGeneralCloudApi(page: import("@playwright/test").Page) {
+  const generalShopId = "99999999-9999-4999-8999-999999999999";
+  const generalProductId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  let createdItem: any = null;
+  await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "general-e2e-csrf" } }));
+  await page.route("**/api/context/tenants", route => route.fulfill({
+    json: { tenants: [{ tenant_id: tenantId, tenant_name: "E2E Organization", tenant_slug: "e2e", tenant_role: "owner" }] }
+  }));
+  await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
+    json: { shops: [{ shop_id: generalShopId, shop_name: "E2E General Store", shop_code: "E2E-GEN", business_type: "general", operation_mode: "both", currency_code: "INR", shop_role: "shop_owner" }] }
+  }));
+  await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + generalShopId + "/**", async route => {
+    const url = new URL(route.request().url()),path=url.pathname,method=route.request().method();
+    if(path.endsWith("/items")&&method==="GET")return route.fulfill({json:{items:createdItem?[createdItem]:[],total:createdItem?1:0,page:1,pageSize:50}});
+    if(path.endsWith("/items")&&method==="POST"){
+      const body=route.request().postDataJSON();
+      createdItem={id:generalProductId,name:body.name,sku:body.sku||null,hsn:body.hsn||"",category:body.category||null,brand:body.brand||null,baseUnit:body.baseUnit,purchasePrice:body.purchasePrice,salePrice:body.salePrice,mrp:null,wholesalePrice:null,gstRate:body.gstRate,minStockAlert:body.minStockAlert,trackStock:body.trackStock};
+      return route.fulfill({status:201,json:{item:createdItem,barcode:null}});
+    }
+    if(path.endsWith("/parties")&&method==="GET")return route.fulfill({json:{items:[]}});
+    if(path.endsWith("/parties")&&method==="POST")return route.fulfill({status:201,json:{party:{id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",name:"E2E Supplier",partyType:"supplier",phone:"",email:"",address:"",state:"Maharashtra",gstin:"",creditLimit:null,creditDays:null,isActive:true}}});
+    if(path.endsWith("/godowns"))return route.fulfill({json:{items:[{id:"cccccccc-cccc-4ccc-8ccc-cccccccccccc",name:"Main Store",is_default:true}]}});
+    if(path.endsWith("/stock")&&method==="GET")return route.fulfill({json:{items:[]}});
+    if(path.endsWith("/stock/adjustments")&&method==="POST")return route.fulfill({status:201,json:{movementId:"dddddddd-dddd-4ddd-8ddd-dddddddddddd",balance:"5.000"}});
+    return route.fulfill({status:404,json:{error:"Unexpected general-mode E2E request: "+method+" "+path}});
+  });
+}
+
 test("restores a cloud session and posts a formal sale return", async ({ page }) => {
   await mockCloudApi(page);
   await page.goto("/cloud.html");
@@ -65,4 +94,32 @@ test("edits a Wine Shop product without changing its bottle conversion", async (
   await page.getByLabel("Sale price per bottle").fill("700");
   await page.getByRole("button", { name: "Update product" }).click();
   await expect(page.getByText("Product updated successfully.")).toBeVisible();
+});
+
+test("general business mode supports shared product, party and stock workflows", async ({ page }) => {
+  await mockGeneralCloudApi(page);
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "E2E General Store" })).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Product Master" }).click();
+  await page.getByRole("button", { name: "Add product" }).click();
+  await page.getByLabel("Product name").fill("General Store Rice");
+  await page.getByLabel("Base unit").fill("kg");
+  await page.getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByText("Product created successfully.")).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Party Master" }).click();
+  await page.getByRole("button", { name: "Add party" }).click();
+  await page.getByLabel("Party name").fill("E2E Supplier");
+  await page.getByLabel("Party type").selectOption("supplier");
+  await page.getByRole("button", { name: "Save party" }).click();
+  await expect(page.getByText("Party created successfully.")).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Stock Management" }).click();
+  await page.getByLabel("Product").selectOption("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  await page.getByLabel("Stock location").selectOption("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+  await page.getByLabel("Quantity").fill("5");
+  await page.getByLabel("Reason").fill("Opening inventory count");
+  await page.getByRole("button", { name: "Post stock movement" }).click();
+  await expect(page.getByText("Stock movement posted successfully.")).toBeVisible();
 });
