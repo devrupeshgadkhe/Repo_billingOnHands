@@ -2,7 +2,7 @@ import { createHash,randomUUID } from "node:crypto";
 import { Router } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
-import type { CloudPgClient,CloudPgPool } from "./tenantTransaction.ts";
+import type { CloudPgPool } from "./tenantTransaction.ts";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY=/^[A-Za-z0-9._:-]{16,128}$/;
 const MONEY=/^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/;
