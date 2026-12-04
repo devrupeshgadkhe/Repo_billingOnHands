@@ -3,6 +3,7 @@ import { Router } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgClient, CloudPgPool } from "./tenantTransaction.ts";
+import { hasShopCapability } from "./shopAuthorization.ts";
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY=/^[A-Za-z0-9._:-]{16,128}$/;
@@ -79,6 +80,12 @@ export function createInvoiceRouter(pool:CloudPgPool){
     const idem=await reserve(client,tenantId,shopId,key,hash);
     if("conflict" in idem)return{status:409,body:{error:"Idempotency key conflict."}};
     if("replay" in idem)return idem.replay;
+    if(payments.length){
+     const membership=await client.query<{role:string;permissions:unknown}>("SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",[tenantId,shopId,userId]);
+     const paymentCapability=documentType==="sale"?"payment.receive":"payment.make";
+     if(!membership.rows[0]||!hasShopCapability(membership.rows[0].role,membership.rows[0].permissions,paymentCapability)){const out={error:"Payment permission is required for this invoice."};await save(client,tenantId,shopId,key,403,out);return{status:403,body:out};}
+    }
+
     const party=await client.query<{id:string;name:string;gstin:string;state:string;party_type:string}>("SELECT id,name,gstin,state,party_type FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",[tenantId,shopId,partyId]);
     const p=party.rows[0];
     if(!p||!(documentType==="sale"?["customer","both"]:["supplier","both"]).includes(p.party_type)){const out={error:"Selected party is not an active party of the required type."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
