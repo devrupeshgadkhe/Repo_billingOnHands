@@ -512,6 +512,118 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     });
     assert.equal(liquorProductPatchReplay.status, 200);
     assert.deepEqual(await liquorProductPatchReplay.json(), liquorProductPatchedBody);
+
+    const saleReturnSources = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/return-sources?returnType=sale_return",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(saleReturnSources.status, 200);
+    const saleReturnSourcesBody = await saleReturnSources.json() as { items: Array<{ id: string; lines: Array<{ id: string; remaining: string }> }> };
+    const saleReturnSource = saleReturnSourcesBody.items.find(x => x.id === wholesaleInvoiceLookup.rows[0]?.id);
+    assert.ok(saleReturnSource?.lines[0]?.id);
+    const saleReturnUrl = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/returns";
+    const saleReturnPayload = {
+      returnType: "sale_return", returnNumber: "LIQ-SR-001", returnDate: "2026-12-03",
+      originalDocumentId: wholesaleInvoiceLookup.rows[0]!.id, godownId: godownBody.godown.id,
+      reason: "Customer returned sealed bottle", notes: "Integration sale return",
+      lines: [{ originalLineId: saleReturnSource!.lines[0]!.id, bottleQuantity: "1" }]
+    };
+    const saleReturnResponse = await fetch(saleReturnUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-sale-return-001"
+      },
+      body: JSON.stringify(saleReturnPayload)
+    });
+    assert.equal(saleReturnResponse.status, 201, await saleReturnResponse.clone().text());
+    const saleReturnBody = await saleReturnResponse.json() as { returnDocument: { id: string; totalAmount: string; returnType: string } };
+    assert.equal(saleReturnBody.returnDocument.returnType, "sale_return");
+    assert.equal(saleReturnBody.returnDocument.totalAmount, "610.00");
+    const saleReturnReplay = await fetch(saleReturnUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-sale-return-001"
+      },
+      body: JSON.stringify(saleReturnPayload)
+    });
+    assert.equal(saleReturnReplay.status, 201);
+    assert.deepEqual(await saleReturnReplay.json(), saleReturnBody);
+    const saleReturnLedger = await adminPool.query<{ signed_amount: string }>(
+      "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='liquor_return_document' AND source_id=$3",
+      [tenantId,shopId,saleReturnBody.returnDocument.id]
+    );
+    assert.equal(saleReturnLedger.rows[0]?.signed_amount, "-610.00");
+
+    const supplierInsert = await adminPool.query<{ id: string }>(
+      "INSERT INTO public.parties(tenant_id,shop_id,name,party_type,phone) VALUES($1,$2,'Integration Liquor Supplier','supplier','9000000001') RETURNING id",
+      [tenantId,shopId]
+    );
+    const supplierId = supplierInsert.rows[0]?.id;
+    assert.ok(supplierId);
+    const supplierPurchaseResponse = await fetch(liquorPurchaseUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-purchase-supplier-001"
+      },
+      body: JSON.stringify({
+        receiptNumber: "LIQ-INT-PUR-SUP-001", receiptDate: "2026-12-03",
+        supplierPartyId: supplierId, supplierName: "Integration Liquor Supplier",
+        godownId: godownBody.godown.id,
+        lines: [{ itemId: liquorProductBody.product.id, caseQuantity: "0", looseBottles: "1", rateBasis: "bottle", unitRate: "400.00" }],
+        charges: []
+      })
+    });
+    assert.equal(supplierPurchaseResponse.status, 201, await supplierPurchaseResponse.clone().text());
+    const supplierPurchaseBody = await supplierPurchaseResponse.json() as { receipt: { id: string } };
+    const purchaseLedger = await adminPool.query<{ signed_amount: string }>(
+      "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='liquor_purchase_receipt' AND source_id=$3",
+      [tenantId,shopId,supplierPurchaseBody.receipt.id]
+    );
+    assert.equal(purchaseLedger.rows[0]?.signed_amount, "-400.00");
+    const purchaseReturnSources = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/return-sources?returnType=purchase_return",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(purchaseReturnSources.status, 200);
+    const purchaseReturnSourcesBody = await purchaseReturnSources.json() as { items: Array<{ id: string; lines: Array<{ id: string }> }> };
+    const purchaseReturnSource = purchaseReturnSourcesBody.items.find(x => x.id === supplierPurchaseBody.receipt.id);
+    assert.ok(purchaseReturnSource?.lines[0]?.id);
+    const purchaseReturnPayload = {
+      returnType: "purchase_return", returnNumber: "LIQ-PR-001", returnDate: "2026-12-03",
+      originalDocumentId: supplierPurchaseBody.receipt.id, godownId: godownBody.godown.id,
+      reason: "Damaged bottle returned to supplier", notes: "Integration purchase return",
+      lines: [{ originalLineId: purchaseReturnSource!.lines[0]!.id, bottleQuantity: "1" }]
+    };
+    const purchaseReturnResponse = await fetch(saleReturnUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-purchase-return-001"
+      },
+      body: JSON.stringify(purchaseReturnPayload)
+    });
+    assert.equal(purchaseReturnResponse.status, 201, await purchaseReturnResponse.clone().text());
+    const purchaseReturnBody = await purchaseReturnResponse.json() as { returnDocument: { id: string; totalAmount: string; returnType: string } };
+    assert.equal(purchaseReturnBody.returnDocument.returnType, "purchase_return");
+    assert.equal(purchaseReturnBody.returnDocument.totalAmount, "400.00");
+    const purchaseReturnLedger = await adminPool.query<{ signed_amount: string }>(
+      "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='liquor_return_document' AND source_id=$3",
+      [tenantId,shopId,purchaseReturnBody.returnDocument.id]
+    );
+    assert.equal(purchaseReturnLedger.rows[0]?.signed_amount, "400.00");
+    const returnedStock = await adminPool.query<{ quantity: string }>(
+      "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+      [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
+    );
+    assert.equal(returnedStock.rows[0]?.quantity, "10.000");
+
     await adminPool.query(
       "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
       [tenantId,shopId]
