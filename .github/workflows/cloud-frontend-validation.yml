@@ -6,6 +6,8 @@ on:
       - cloud-migration-phase1
     paths:
       - "src/cloud/**"
+      - "tests/e2e/cloud/**"
+      - "playwright.cloud.config.ts"
       - "cloud.html"
       - "vite.config.ts"
       - "package.json"
@@ -39,3 +41,7 @@ jobs:
         run: npm run lint
       - name: Production build (local and cloud entries)
         run: npm run build
+      - name: Install Chromium for browser tests
+        run: npx playwright install --with-deps chromium
+      - name: Cloud browser end-to-end tests
+        run: npm run test:e2e:cloud
