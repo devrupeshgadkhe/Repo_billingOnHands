@@ -212,5 +212,41 @@ export function createInvoiceRouter(pool:CloudPgPool){
    res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
   }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Payment or idempotency key already exists."});return;}next(error);}
  });
+
+ router.get("/tenants/:tenantId/shops/:shopId/reports/summary",async(req,res,next)=>{
+  try{
+   const{tenantId,shopId}=req.params,from=typeof req.query.from==="string"?req.query.from:"",to=typeof req.query.to==="string"?req.query.to:"";
+   if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||Number.isNaN(Date.parse(from+"T00:00:00Z"))||Number.isNaN(Date.parse(to+"T00:00:00Z"))||from>to){res.status(400).json({error:"A valid date range is required."});return;}
+   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"reports.operational.read",async client=>{
+    const shop=await client.query<{business_type:string;timezone:string}>("SELECT business_type,timezone FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
+    if(!shop.rows[0])return{status:404,body:{error:"Shop was not found."}};
+    if(shop.rows[0].business_type==="wine_shop")return{status:404,body:{error:"Use the Wine Shop reports workspace for this business mode."}};
+    const invoiceTotals=await client.query(
+     "SELECT document_type,count(*)::int AS document_count,COALESCE(sum(subtotal),0)::numeric(18,2)::text AS subtotal,COALESCE(sum(discount_total),0)::numeric(18,2)::text AS discount_total,COALESCE(sum(tax_total),0)::numeric(18,2)::text AS tax_total,COALESCE(sum(total_amount),0)::numeric(18,2)::text AS total_amount,COALESCE(sum(paid_amount),0)::numeric(18,2)::text AS paid_amount,COALESCE(sum(remaining_amount),0)::numeric(18,2)::text AS remaining_amount FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND document_type IN ('sale','purchase') AND status IN ('posted','part_paid','paid') AND document_date BETWEEN $3::date AND $4::date GROUP BY document_type",
+     [tenantId,shopId,from,to]);
+    const taxSummary=await client.query(
+     "SELECT i.document_type,COALESCE(sum(il.cgst_amount),0)::numeric(18,2)::text AS cgst,COALESCE(sum(il.sgst_amount),0)::numeric(18,2)::text AS sgst,COALESCE(sum(il.igst_amount),0)::numeric(18,2)::text AS igst,COALESCE(sum(il.tax_amount),0)::numeric(18,2)::text AS total_tax FROM public.invoice_lines il JOIN public.invoices i ON i.tenant_id=il.tenant_id AND i.shop_id=il.shop_id AND i.id=il.invoice_id WHERE i.tenant_id=$1 AND i.shop_id=$2 AND i.document_type IN ('sale','purchase') AND i.status IN ('posted','part_paid','paid') AND i.document_date BETWEEN $3::date AND $4::date GROUP BY i.document_type",
+     [tenantId,shopId,from,to]);
+    const paymentSummary=await client.query(
+     "SELECT direction,payment_mode,COALESCE(sum(amount),0)::numeric(18,2)::text AS amount,count(*)::int AS payment_count FROM public.payments WHERE tenant_id=$1 AND shop_id=$2 AND payment_date BETWEEN $3::date AND $4::date GROUP BY direction,payment_mode ORDER BY direction,payment_mode",
+     [tenantId,shopId,from,to]);
+    const outstanding=await client.query(
+     "SELECT p.id AS party_id,p.name,COALESCE(sum(le.signed_amount),0)::numeric(18,2)::text AS balance FROM public.parties p LEFT JOIN public.party_ledger_entries le ON le.tenant_id=p.tenant_id AND le.shop_id=p.shop_id AND le.party_id=p.id AND le.entry_date<=$3::date WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.is_active=true GROUP BY p.id,p.name HAVING COALESCE(sum(le.signed_amount),0)<>0 ORDER BY abs(COALESCE(sum(le.signed_amount),0)) DESC LIMIT 200",
+     [tenantId,shopId,to]);
+    const stockValuation=await client.query(
+     "SELECT i.id AS item_id,i.name,i.base_unit,COALESCE(sum(sb.quantity),0)::numeric(18,3)::text AS quantity,i.purchase_price::numeric(18,2)::text AS unit_cost,COALESCE(sum(sb.quantity*i.purchase_price),0)::numeric(18,2)::text AS stock_value FROM public.items i LEFT JOIN public.stock_balances sb ON sb.tenant_id=i.tenant_id AND sb.shop_id=i.shop_id AND sb.item_id=i.id WHERE i.tenant_id=$1 AND i.shop_id=$2 AND i.is_active=true AND i.track_stock=true GROUP BY i.id,i.name,i.base_unit,i.purchase_price ORDER BY lower(i.name) LIMIT 500",
+     [tenantId,shopId]);
+    const sales=await client.query<{revenue:string}>("SELECT COALESCE(sum(total_amount),0)::numeric(18,2)::text AS revenue FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND document_type='sale' AND status IN ('posted','part_paid','paid') AND document_date BETWEEN $3::date AND $4::date",[tenantId,shopId,from,to]);
+    const purchases=await client.query<{amount:string}>("SELECT COALESCE(sum(total_amount),0)::numeric(18,2)::text AS amount FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND document_type='purchase' AND status IN ('posted','part_paid','paid') AND document_date BETWEEN $3::date AND $4::date",[tenantId,shopId,from,to]);
+    const cogs=await client.query<{amount:string}>(
+     "SELECT COALESCE(sum(abs(sm.quantity_delta)*sm.unit_cost),0)::numeric(18,2)::text AS amount FROM public.stock_movements sm WHERE sm.tenant_id=$1 AND sm.shop_id=$2 AND sm.source_type='invoice' AND sm.movement_type='sale' AND sm.occurred_at >= ($3::date::timestamp AT TIME ZONE $5) AND sm.occurred_at < (($4::date + interval '1 day')::timestamp AT TIME ZONE $5)",
+     [tenantId,shopId,from,to,shop.rows[0].timezone]);
+    const salesRevenue=Number(sales.rows[0]?.revenue??0),costOfGoodsSold=Number(cogs.rows[0]?.amount??0);
+    return{status:200,body:{from,to,invoiceTotals:invoiceTotals.rows,taxSummary:taxSummary.rows,paymentSummary:paymentSummary.rows,outstanding:outstanding.rows,stockValuation:stockValuation.rows,profitAndLoss:{salesRevenue:salesRevenue.toFixed(2),purchaseAmount:purchases.rows[0]?.amount??"0.00",costOfGoodsSold:costOfGoodsSold.toFixed(2),grossProfit:round2(salesRevenue-costOfGoodsSold).toFixed(2)}}};
+   });
+   res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+  }catch(error){next(error);}
+ });
  return router;
 }
