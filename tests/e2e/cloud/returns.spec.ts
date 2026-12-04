@@ -62,6 +62,7 @@ async function mockGeneralCloudApi(page: import("@playwright/test").Page) {
     }
     if(path.endsWith("/parties")&&method==="GET")return route.fulfill({json:{items:createdParty?[createdParty]:[]}});
     if(path.endsWith("/parties")&&method==="POST"){createdParty={id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",name:"E2E Supplier",partyType:"both",phone:"",email:"",address:"",state:"Maharashtra",gstin:"",creditLimit:null,creditDays:null,isActive:true};return route.fulfill({status:201,json:{party:createdParty}});}
+    if(path.endsWith("/parties/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")&&method==="PATCH"){const body=route.request().postDataJSON();createdParty={...createdParty,...body};return route.fulfill({status:200,json:{party:createdParty}});}
     if(path.endsWith("/invoices")&&method==="GET")return route.fulfill({json:{items:createdInvoice?[createdInvoice]:[]}});
     if(path.endsWith("/invoices")&&method==="POST"){const body=route.request().postDataJSON();createdInvoice={id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",invoice_number:body.invoiceNumber,document_date:body.invoiceDate,party_name_snapshot:"E2E Supplier",total_amount:"42.00",paid_amount:"32.00",remaining_amount:"10.00",status:"part_paid"};return route.fulfill({status:201,json:{invoice:{invoiceNumber:body.invoiceNumber,totalAmount:"42.00",remainingAmount:"10.00"}}});}
     if(path.endsWith("/payments")&&method==="POST"){if(createdInvoice){createdInvoice.paid_amount="42.00";createdInvoice.remaining_amount="0.00";createdInvoice.status="paid";}return route.fulfill({status:201,json:{payment:{remainingAmount:"0.00",status:"paid"}}});}
@@ -121,6 +122,10 @@ test("general business mode supports shared product, party and stock workflows",
   await page.getByLabel("Party type").selectOption("both");
   await page.getByRole("button", { name: "Save party" }).click();
   await expect(page.getByText("Party created successfully.")).toBeVisible();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Phone").fill("9000000002");
+  await page.getByRole("button", { name: "Update party" }).click();
+  await expect(page.getByText("Party updated successfully.")).toBeVisible();
 
   await page.getByRole("navigation").getByRole("button", { name: "Stock Management" }).click();
   await page.getByLabel("Product").selectOption("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
