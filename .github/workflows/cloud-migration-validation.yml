@@ -8,6 +8,9 @@ on:
       - "src/server/cloud/**"
       - "package.json"
       - "package-lock.json"
+      - "package.cloud.json"
+      - "Dockerfile.cloud"
+      - ".dockerignore"
       - ".github/workflows/cloud-migration-validation.yml"
   pull_request:
     paths:
@@ -47,3 +50,6 @@ jobs:
 
       - name: Production application build
         run: npm run build
+
+      - name: Build isolated cloud API container
+        run: docker build --file Dockerfile.cloud --tag billing-on-hand-cloud-api:ci .
