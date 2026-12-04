@@ -1809,6 +1809,18 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.equal(Number(stockAfterInvoices.rows[0]?.quantity),Number(stockBeforeInvoices.rows[0]?.quantity)+0.5);
 
+    const generalReportResponse=await fetch(baseUrl+"/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/reports/summary?from=2026-12-03&to=2026-12-03",{headers:{cookie:"__Host-boh_session="+sessionToken}});
+    assert.equal(generalReportResponse.status,200,await generalReportResponse.clone().text());
+    const generalReportBody=await generalReportResponse.json() as {invoiceTotals:Array<{document_type:string;total_amount:string}>;taxSummary:Array<{document_type:string;total_tax:string}>;paymentSummary:Array<{direction:string;amount:string}>;outstanding:Array<{party_id:string;balance:string}>;stockValuation:Array<{item_id:string;stock_value:string}>;profitAndLoss:{salesRevenue:string;purchaseAmount:string;costOfGoodsSold:string;grossProfit:string}};
+    assert.ok(generalReportBody.invoiceTotals.some(x=>x.document_type==="sale"));
+    assert.ok(generalReportBody.invoiceTotals.some(x=>x.document_type==="purchase"));
+    assert.ok(generalReportBody.taxSummary.some(x=>x.document_type==="sale"));
+    assert.ok(generalReportBody.paymentSummary.some(x=>x.direction==="received"));
+    assert.ok(generalReportBody.paymentSummary.some(x=>x.direction==="paid"));
+    assert.ok(generalReportBody.stockValuation.some(x=>x.item_id===itemCreatedBody.item.id));
+    assert.ok(Number(generalReportBody.profitAndLoss.salesRevenue)>0);
+
+
     await adminPool.query(
       "UPDATE public.shop_memberships SET role = 'cashier' " +
       "WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3",
