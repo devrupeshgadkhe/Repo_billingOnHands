@@ -74,7 +74,7 @@ export function createInvoiceRouter(pool:CloudPgPool){
    const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
    const capability=documentType==="sale"?"sales.create":"purchase.create";
    const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},capability,async client=>{
-    const shop=await client.query<{business_type:string;timezone:string}>("SELECT business_type,timezone FROM public.shops WHERE tenant_id=$1 AND id=$2 FOR SHARE",[tenantId,shopId]);
+    const shop=await client.query<{business_type:string;timezone:string}>("SELECT business_type,timezone FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
     if(!shop.rows[0])return{status:404,body:{error:"Shop was not found."}};
     if(shop.rows[0].business_type==="wine_shop")return{status:404,body:{error:"Use the dedicated Wine Shop transaction workflows for this business mode."}};
     const idem=await reserve(client,tenantId,shopId,key,hash);
@@ -159,7 +159,7 @@ export function createInvoiceRouter(pool:CloudPgPool){
     await save(client,tenantId,shopId,key,201,responseBody);return{status:201,body:responseBody};
    });
    res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
-  }catch(error){console.error("Cloud invoice API error:",error);if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Invoice number or idempotency key already exists."});return;}if((error as {code?:string}).code==="23514"||(error as {code?:string}).code==="23503"){res.status(400).json({error:"Invoice data violates a database constraint."});return;}next(error);}
+  }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Invoice number or idempotency key already exists."});return;}if((error as {code?:string}).code==="23514"||(error as {code?:string}).code==="23503"){res.status(400).json({error:"Invoice data violates a database constraint."});return;}next(error);}
  });
 
  router.post("/tenants/:tenantId/shops/:shopId/invoices/:invoiceId/payments",async(req,res,next)=>{
@@ -176,7 +176,7 @@ export function createInvoiceRouter(pool:CloudPgPool){
    if(!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)||Number.isNaN(Date.parse(paymentDate+"T00:00:00Z"))||!MONEY.test(amount)||Number(amount)<=0||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||notes.length>500){res.status(400).json({error:"Payment date, positive amount, supported mode and valid reference are required."});return;}
    const canonical={paymentDate,amount,paymentMode,referenceNumber,notes},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
    const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId}, "shop.profile.read",async client=>{
-    const shop=await client.query<{business_type:string}>("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2 FOR SHARE",[tenantId,shopId]);
+    const shop=await client.query<{business_type:string}>("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
     if(!shop.rows[0])return{status:404,body:{error:"Shop was not found."}};
     if(shop.rows[0].business_type==="wine_shop")return{status:404,body:{error:"Use the dedicated Wine Shop settlement workflow for this business mode."}};
     const invoice=await client.query<{id:string;document_type:string;invoice_number:string;party_id:string;paid_amount:string;remaining_amount:string;status:string;payment_type:string}>(
