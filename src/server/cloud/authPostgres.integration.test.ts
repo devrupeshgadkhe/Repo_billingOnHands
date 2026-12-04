@@ -1822,6 +1822,28 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.ok(generalReportBody.stockValuation.some(x=>x.item_id===itemCreatedBody.item.id));
     assert.ok(Number(generalReportBody.profitAndLoss.salesRevenue)>0);
 
+    const financeUrl=baseUrl+"/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/transactions";
+    const expensePayload={transactionDate:"2026-12-03",transactionType:"expense",category:"Utilities",amount:"125.50",paymentMode:"upi",notes:"Cloud finance integration"};
+    const expenseResponse=await fetch(financeUrl,{method:"POST",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"general-expense-001"
+    },body:JSON.stringify(expensePayload)});
+    assert.equal(expenseResponse.status,201,await expenseResponse.clone().text());
+    const expenseBody=await expenseResponse.json() as {transaction:{id:string;category:string;amount:string}};
+    assert.equal(expenseBody.transaction.category,"Utilities");
+    assert.equal(expenseBody.transaction.amount,"125.50");
+    const expenseReplay=await fetch(financeUrl,{method:"POST",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"general-expense-001"
+    },body:JSON.stringify(expensePayload)});
+    assert.equal(expenseReplay.status,201);
+    assert.deepEqual(await expenseReplay.json(),expenseBody);
+    const financeList=await fetch(financeUrl+"?from=2026-12-03&to=2026-12-03&type=expense",{headers:{cookie:"__Host-boh_session="+sessionToken}});
+    assert.equal(financeList.status,200);
+    const financeListBody=await financeList.json() as {items:Array<{id:string}>};
+    assert.ok(financeListBody.items.some(x=>x.id===expenseBody.transaction.id));
+
+
 
     await adminPool.query(
       "UPDATE public.shop_memberships SET role = 'cashier' " +
