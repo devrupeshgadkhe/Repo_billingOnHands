@@ -29,7 +29,7 @@ export function createInvoiceRouter(pool:CloudPgPool){
    if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
    if(documentType&&!["sale","purchase"].includes(documentType)){res.status(400).json({error:"Document type is invalid."});return;}
    const rows=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"reports.operational.read",client=>
-    client.query("SELECT i.id,i.invoice_number,i.document_type,i.document_date,i.party_name_snapshot,i.subtotal::text,i.discount_total::text,i.tax_total::text,i.total_amount::text,i.paid_amount::text,i.remaining_amount::text,i.status,i.payment_type,i.notes FROM public.invoices i JOIN public.shops s ON s.tenant_id=i.tenant_id AND s.id=i.shop_id WHERE i.tenant_id=$1 AND i.shop_id=$2 AND i.document_type IN ('sale','purchase') AND i.status IN ('posted','part_paid','paid') AND ($3='' OR i.document_type=$3) ORDER BY i.document_date DESC,i.created_at DESC LIMIT 200",[tenantId,shopId,documentType]));
+    client.query("SELECT i.id,i.invoice_number,i.document_type,i.document_date,i.party_name_snapshot,i.subtotal::text,i.discount_total::text,i.tax_total::text,i.total_amount::text,i.paid_amount::text,i.remaining_amount::text,i.status,i.payment_type,i.notes FROM public.invoices i WHERE i.tenant_id=$1 AND i.shop_id=$2 AND i.document_type IN ('sale','purchase') AND i.status IN ('posted','part_paid','paid') AND ($3='' OR i.document_type=$3) ORDER BY i.document_date DESC,i.created_at DESC LIMIT 200",[tenantId,shopId,documentType]));
    res.setHeader("Cache-Control","no-store");res.json({items:rows.rows});
   }catch(error){next(error);}
  });
