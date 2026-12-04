@@ -284,6 +284,12 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
     );
     assert.equal(nonWineLiquorList.status, 404);
+    const nonWineReturnSources = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/return-sources?returnType=sale_return",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(nonWineReturnSources.status, 404);
+
 
     const sessions = await adminPool.query<{
       token_hash: Buffer;
@@ -1135,6 +1141,18 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const liquorStockEventBody = await liquorStockEventResponse.json() as { event: { eventType: string; lines: Array<{ quantityDelta: string }> } };
     assert.equal(liquorStockEventBody.event.eventType, "breakage");
     assert.equal(liquorStockEventBody.event.lines[0]?.quantityDelta, "-1.000");
+
+    const invalidReturnStockEvent = await fetch(liquorStockEventUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-return-stock-event-invalid"
+      },
+      body: JSON.stringify({ ...liquorStockEventPayload, eventType: "sale_return" })
+    });
+    assert.equal(invalidReturnStockEvent.status, 400);
+
     const liquorStockEventReplay = await fetch(liquorStockEventUrl, {
       method: "POST",
       headers: {
