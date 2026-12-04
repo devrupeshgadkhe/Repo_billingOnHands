@@ -763,6 +763,155 @@ export function createLiquorRouter(pool: CloudPgPool) {
   });
 
 
+
+  // Formal return documents. Stock Events remain reserved for non-document adjustments.
+  router.post("/tenants/:tenantId/shops/:shopId/liquor/returns",async(req,res,next)=>{
+    try{
+      const {tenantId,shopId}=req.params,key=req.get("idempotency-key");
+      if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+      if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+      const body=req.body as Record<string,unknown>|null;
+      if(!body||typeof body!=="object"||Array.isArray(body)){res.status(400).json({error:"A return document is required."});return;}
+      const allowed=new Set(["returnType","returnNumber","returnDate","originalDocumentId","godownId","reason","notes","lines"]);
+      if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Return document contains unsupported properties."});return;}
+      const returnType=String(body.returnType??"");
+      if(returnType!=="sale_return"&&returnType!=="purchase_return"){res.status(400).json({error:"Return type must be sale_return or purchase_return."});return;}
+      const returnNumber=typeof body.returnNumber==="string"?body.returnNumber.trim():"";
+      const returnDate=typeof body.returnDate==="string"?body.returnDate:"";
+      const originalDocumentId=String(body.originalDocumentId??"");
+      const godownId=String(body.godownId??"");
+      const reason=typeof body.reason==="string"?body.reason.trim():"";
+      const notes=typeof body.notes==="string"?body.notes.trim():"";
+      if(!returnNumber||returnNumber.length>80||!/^\d{4}-\d{2}-\d{2}$/.test(returnDate)||Number.isNaN(Date.parse(returnDate+"T00:00:00Z"))||!UUID.test(originalDocumentId)||!UUID.test(godownId)||reason.length<5||reason.length>300||notes.length>2000){res.status(400).json({error:"Return number, date, original document, stock location and a reason of 5 to 300 characters are required."});return;}
+      if(!Array.isArray(body.lines)||body.lines.length<1||body.lines.length>100){res.status(400).json({error:"At least one and at most 100 return lines are required."});return;}
+      let lines:Array<{originalLineId:string;quantity:string}>;
+      try{
+        lines=body.lines.map((v,index)=>{
+          if(!v||typeof v!=="object"||Array.isArray(v))throw new TypeError("Return line "+(index+1)+" is invalid.");
+          const row=v as Record<string,unknown>,originalLineId=String(row.originalLineId??"");
+          const quantity=typeof row.bottleQuantity==="number"?String(row.bottleQuantity):typeof row.bottleQuantity==="string"?row.bottleQuantity.trim():"";
+          if(!UUID.test(originalLineId)||!/^(?:0|[1-9]\d{0,12})(?:\.\d{1,3})?$/.test(quantity)||Number(quantity)<=0)throw new TypeError("Each return line needs an original line and a positive bottle quantity.");
+          return{originalLineId,quantity};
+        });
+        if(new Set(lines.map(x=>x.originalLineId)).size!==lines.length)throw new TypeError("An original document line can appear only once per return.");
+      }catch(error){res.status(400).json({error:error instanceof Error?error.message:"Return lines are invalid."});return;}
+      const canonical={returnType,returnNumber,returnDate,originalDocumentId,godownId,reason,notes,lines};
+      const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
+      const capability=returnType==="sale_return"?"sales.create":"liquor.purchase.manage";
+      const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},capability,async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
+        const reserved=await client.query<{id:string}>(
+          "INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours') ON CONFLICT DO NOTHING RETURNING id",
+          [tenantId,shopId,key,hash]);
+        if(!reserved.rows[0]){
+          const prior=await client.query<{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}>(
+            "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);
+          const row=prior.rows[0];
+          if(row?.request_hash===hash&&row.response_status&&row.response_body)return{status:row.response_status,body:row.response_body};
+          return{status:409,body:{error:"Idempotency key is already used or processing."}};
+        }
+        const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,godownId]);
+        if(!godown.rows[0])return{status:400,body:{error:"Stock location was not found for this shop."}};
+        let partyId:string,partyName:string,partyGstin:string,originalNumber:string;
+        let prepared:Array<{originalLineId:string;itemId:string;itemName:string;hsn:string;quantity:number;unitPrice:number;amount:number;unitCost:number}>=[];
+
+        if(returnType==="sale_return"){
+          const original=await client.query<{id:string;invoice_number:string;party_id:string;party_name_snapshot:string;party_gstin_snapshot:string;status:string}>(
+            "SELECT id,invoice_number,party_id,party_name_snapshot,party_gstin_snapshot,status FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND document_type='sale' AND status IN ('posted','part_paid','paid') AND EXISTS(SELECT 1 FROM public.party_ledger_entries e WHERE e.tenant_id=invoices.tenant_id AND e.shop_id=invoices.shop_id AND e.source_id=invoices.id AND e.source_type='liquor_wholesale_invoice') FOR UPDATE",
+            [tenantId,shopId,originalDocumentId]);
+          const originalDoc=original.rows[0];
+          if(!originalDoc)return{status:404,body:{error:"Original posted Wine Shop wholesale invoice was not found."}};
+          partyId=originalDoc.party_id;partyName=originalDoc.party_name_snapshot;partyGstin=originalDoc.party_gstin_snapshot;originalNumber=originalDoc.invoice_number;
+          const sourceLines=await client.query<{id:string;item_id:string;item_name_snapshot:string;hsn_snapshot:string;quantity:string;total_amount:string;unit_price:string;returned:string;unit_cost:string}>(
+            "SELECT l.id,l.item_id,l.item_name_snapshot,l.hsn_snapshot,l.quantity::text,l.total_amount::text,l.unit_price::text,"+
+            "COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.tenant_id=l.tenant_id AND ri.shop_id=l.shop_id AND ri.document_type='sale_return' AND ri.status='posted' AND ri.original_document_id=$3 AND rl.extra_snapshot->>'originalLineId'=l.id::text),0)::text AS returned,"+
+            "COALESCE((SELECT sm.unit_cost::text FROM public.stock_movements sm WHERE sm.tenant_id=l.tenant_id AND sm.shop_id=l.shop_id AND sm.source_id=$3 AND sm.source_line_id=l.id AND sm.source_type='liquor_wholesale_sale' LIMIT 1),'0') AS unit_cost "+
+            "FROM public.invoice_lines l WHERE l.tenant_id=$1 AND l.shop_id=$2 AND l.invoice_id=$3 AND l.item_id IS NOT NULL ORDER BY l.line_number FOR UPDATE",
+            [tenantId,shopId,originalDocumentId]);
+          const map=new Map(sourceLines.rows.map(x=>[x.id,x]));
+          for(const line of lines){
+            const source=map.get(line.originalLineId);
+            if(!source)return{status:400,body:{error:"A return line does not belong to the selected original invoice."}};
+            const remaining=Number(source.quantity)-Number(source.returned);
+            if(Number(line.quantity)>remaining+0.000001)return{status:409,body:{error:"Return quantity exceeds the unreturned quantity on the original invoice.",originalLineId:line.originalLineId,remaining:remaining.toFixed(3)}};
+            const unitPrice=Number(source.total_amount)/Number(source.quantity),amount=Number((unitPrice*Number(line.quantity)).toFixed(2));
+            prepared.push({originalLineId:line.originalLineId,itemId:source.item_id,itemName:source.item_name_snapshot,hsn:source.hsn_snapshot,quantity:Number(line.quantity),unitPrice,amount,unitCost:Number(source.unit_cost)});
+          }
+        }else{
+          const original=await client.query<{id:string;receipt_number:string;supplier_party_id:string;supplier_name_snapshot:string;status:string}>(
+            "SELECT id,receipt_number,supplier_party_id,supplier_name_snapshot,status FROM public.liquor_purchase_receipts WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND status='posted' FOR UPDATE",
+            [tenantId,shopId,originalDocumentId]);
+          const originalDoc=original.rows[0];
+          if(!originalDoc)return{status:404,body:{error:"Original posted Wine Shop purchase receipt was not found."}};
+          if(!originalDoc.supplier_party_id)return{status:409,body:{error:"A formal purchase return requires the original receipt to have a supplier party. Walk-in receipts without a supplier ledger cannot be returned as a supplier document."}};
+          const supplier=await client.query<{id:string;name:string;gstin:string;party_type:string}>(
+            "SELECT id,name,gstin,party_type FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",
+            [tenantId,shopId,originalDoc.supplier_party_id]);
+          if(!supplier.rows[0]||!["supplier","both"].includes(supplier.rows[0].party_type))return{status:409,body:{error:"Original supplier is no longer an active supplier party."}};
+          partyId=supplier.rows[0].id;partyName=supplier.rows[0].name;partyGstin=supplier.rows[0].gstin;originalNumber=originalDoc.receipt_number;
+          const sourceLines=await client.query<{id:string;item_id:string;received_bottles:string;line_cost:string;landed_cost_per_bottle:string;item_name:string;hsn:string;returned:string}>(
+            "SELECT pl.id,pl.item_id,pl.received_bottles::text,pl.line_cost::text,COALESCE(pl.landed_cost_per_bottle,0)::text AS landed_cost_per_bottle,i.name AS item_name,i.hsn,"+
+            "COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.tenant_id=pl.tenant_id AND ri.shop_id=pl.shop_id AND ri.document_type='purchase_return' AND ri.status='posted' AND ri.original_purchase_receipt_id=$3 AND rl.extra_snapshot->>'originalLineId'=pl.id::text),0)::text AS returned "+
+            "FROM public.liquor_purchase_lines pl JOIN public.items i ON i.tenant_id=pl.tenant_id AND i.shop_id=pl.shop_id AND i.id=pl.item_id WHERE pl.tenant_id=$1 AND pl.shop_id=$2 AND pl.receipt_id=$3 ORDER BY pl.id FOR UPDATE OF pl",
+            [tenantId,shopId,originalDocumentId]);
+          const map=new Map(sourceLines.rows.map(x=>[x.id,x]));
+          for(const line of lines){
+            const source=map.get(line.originalLineId);
+            if(!source)return{status:400,body:{error:"A return line does not belong to the selected original purchase receipt."}};
+            const remaining=Number(source.received_bottles)-Number(source.returned);
+            if(Number(line.quantity)>remaining+0.000001)return{status:409,body:{error:"Return quantity exceeds the unreturned quantity on the original receipt.",originalLineId:line.originalLineId,remaining:remaining.toFixed(3)}};
+            const unitPrice=Number(source.line_cost)/Number(source.received_bottles),amount=Number((unitPrice*Number(line.quantity)).toFixed(2));
+            prepared.push({originalLineId:line.originalLineId,itemId:source.item_id,itemName:source.item_name,hsn:source.hsn,quantity:Number(line.quantity),unitPrice,amount,unitCost:Number(source.landed_cost_per_bottle)});
+          }
+        }
+        const total=Number(prepared.reduce((sum,x)=>sum+x.amount,0).toFixed(2));
+        const invoice=await client.query<{id:string}>(
+          "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,total_amount,paid_amount,remaining_amount,status,payment_type,notes,original_invoice_number,original_document_id,original_purchase_receipt_id,created_by,posted_at) "+
+          "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,0,$9,'posted','unpaid',$10,$11,$12,$13,$14,now()) RETURNING id",
+          [tenantId,shopId,returnNumber,returnType,returnDate,partyId,partyName,partyGstin,total.toFixed(2),notes,originalNumber,returnType==="sale_return"?originalDocumentId:null,returnType==="purchase_return"?originalDocumentId:null,userId]);
+        const returnId=invoice.rows[0]?.id;if(!returnId)throw new Error("Return document could not be created.");
+        const saved=[];
+        for(let index=0;index<prepared.length;index++){
+          const line=prepared[index]!,quantity=line.quantity.toFixed(3),lineAmount=line.amount.toFixed(2);
+          const inserted=await client.query<{id:string}>(
+            "INSERT INTO public.invoice_lines(tenant_id,shop_id,invoice_id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity,unit,unit_price,amount_before_tax,tax_amount,total_amount,extra_snapshot) "+
+            "VALUES($1,$2,$3,$4,$5,$6,$7,$8,'BTL',$9,$10,0,$10,$11::jsonb) RETURNING id",
+            [tenantId,shopId,returnId,index+1,line.itemId,line.itemName,line.hsn,quantity,line.unitPrice.toFixed(4),lineAmount,JSON.stringify({originalLineId:line.originalLineId,returnQuantity:quantity,reason})]);
+          const lineId=inserted.rows[0]?.id;if(!lineId)throw new Error("Return document line could not be created.");
+          const delta=returnType==="sale_return"?line.quantity:-line.quantity;
+          if(returnType==="sale_return"){
+            await client.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,NULL,$5) ON CONFLICT (tenant_id,shop_id,item_id,godown_id,batch_id) DO UPDATE SET quantity=public.stock_balances.quantity+EXCLUDED.quantity,updated_at=now()",
+              [tenantId,shopId,line.itemId,godownId,quantity]);
+          }else{
+            const balance=await client.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",[tenantId,shopId,line.itemId,godownId]);
+            if(Number(balance.rows[0]?.quantity??0)<line.quantity)return{status:409,body:{error:"Insufficient stock to post this purchase return.",itemId:line.itemId,available:Number(balance.rows[0]?.quantity??0).toFixed(3),required:quantity}};
+            await client.query("UPDATE public.stock_balances SET quantity=quantity-$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,line.itemId,godownId,quantity]);
+          }
+          await client.query(
+            "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,occurred_at,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,$5,$6,'BTL','liquor_return_document',$7,$8,$9,($10::date::timestamp AT TIME ZONE (SELECT timezone FROM public.shops WHERE tenant_id=$1 AND id=$2)),$11,$12)",
+            [tenantId,shopId,line.itemId,godownId,returnType,delta.toFixed(3),returnId,lineId,line.unitCost.toFixed(4),returnDate,userId,reason]);
+          saved.push({id:lineId,originalLineId:line.originalLineId,itemId:line.itemId,bottleQuantity:quantity,amount:lineAmount});
+        }
+        const entryType=returnType==="sale_return"?"sale_return":"purchase_return";
+        const signed=returnType==="sale_return"?-total:total;
+        await client.query(
+          "INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'liquor_return_document',$9,$10,$11)",
+          [tenantId,shopId,partyId,returnDate,entryType,returnType==="purchase_return"?total.toFixed(2):"0",returnType==="sale_return"?total.toFixed(2):"0",signed.toFixed(2),returnId,returnType==="sale_return"?"Sale return "+returnNumber:"Purchase return "+returnNumber,userId]);
+        const responseBody={returnDocument:{id:returnId,returnNumber,returnType,returnDate,originalDocumentId,originalDocumentNumber:originalNumber,partyId,partyName,status:"posted",totalAmount:total.toFixed(2),reason,lines:saved}};
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,reason,after_snapshot,request_id) VALUES($1,$2,$3,$4,'invoice',$5,$6,$7::jsonb,$8)",
+          [tenantId,shopId,userId,"liquor."+returnType+".posted",returnId,reason,JSON.stringify(responseBody),randomUUID()]);
+        await client.query("UPDATE public.idempotency_keys SET response_status=201,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(responseBody)]);
+        return{status:201,body:responseBody};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){
+      if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Return number or idempotency key already exists."});return;}
+      if(error instanceof TypeError){res.status(400).json({error:error.message});return;}
+      next(error);
+    }
+  });
+
   router.post("/tenants/:tenantId/shops/:shopId/liquor/stock-events",async(req,res,next)=>{
     try{
       const {tenantId,shopId}=req.params,key=req.get("idempotency-key");
