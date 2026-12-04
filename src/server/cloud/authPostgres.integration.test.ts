@@ -940,6 +940,33 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(secondGodownResponse.status, 201);
     const secondGodown = await secondGodownResponse.json() as { godown: { id: string } };
 
+    const supplierPartyUrl = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties";
+    const supplierPartyPayload = { name: "Integration Liquor Supplier", partyType: "supplier", phone: "9000000001", state: "Maharashtra" };
+    const supplierPartyResponse = await fetch(supplierPartyUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "party-create-supplier-001"
+      },
+      body: JSON.stringify(supplierPartyPayload)
+    });
+    assert.equal(supplierPartyResponse.status, 201, await supplierPartyResponse.clone().text());
+    const supplierPartyBody = await supplierPartyResponse.json() as { party: { id: string; partyType: string } };
+    assert.equal(supplierPartyBody.party.partyType, "supplier");
+    const supplierPartyReplay = await fetch(supplierPartyUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "party-create-supplier-001"
+      },
+      body: JSON.stringify(supplierPartyPayload)
+    });
+    assert.equal(supplierPartyReplay.status, 201);
+    assert.deepEqual(await supplierPartyReplay.json(), supplierPartyBody);
+
+
     await adminPool.query(
       "UPDATE public.shops SET business_type='wine_shop' WHERE tenant_id=$1 AND id=$2",
       [tenantId,shopId]
@@ -1326,12 +1353,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.equal(saleReturnLedger.rows[0]?.signed_amount, "-610.00");
 
-    const supplierInsert = await adminPool.query<{ id: string }>(
-      "INSERT INTO public.parties(tenant_id,shop_id,name,party_type,phone) VALUES($1,$2,'Integration Liquor Supplier','supplier','9000000001') RETURNING id",
-      [tenantId,shopId]
-    );
-    const supplierId = supplierInsert.rows[0]?.id;
-    assert.ok(supplierId);
+    const supplierId = supplierPartyBody.party.id;
     const supplierPurchaseResponse = await fetch(liquorPurchaseUrl, {
       method: "POST",
       headers: {
