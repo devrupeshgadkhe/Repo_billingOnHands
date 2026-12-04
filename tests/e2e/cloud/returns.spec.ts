@@ -42,6 +42,7 @@ test("restores a cloud session and posts a formal sale return", async ({ page })
   await page.goto("/cloud.html");
 
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
+  await page.getByRole("button", { name: "Product Master" }).click();
   await expect(page.getByText("Reserve Whisky")).toBeVisible();
 
   await page.getByRole("button", { name: "Returns" }).click();
