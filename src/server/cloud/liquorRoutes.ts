@@ -770,6 +770,51 @@ export function createLiquorRouter(pool: CloudPgPool) {
 
 
 
+
+  router.get("/tenants/:tenantId/shops/:shopId/liquor/return-sources",async(req,res,next)=>{
+    try{
+      const {tenantId,shopId}=req.params,returnType=typeof req.query.returnType==="string"?req.query.returnType:"";
+      if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+      if(returnType!=="sale_return"&&returnType!=="purchase_return"){res.status(400).json({error:"Return type must be sale_return or purchase_return."});return;}
+      const capability=returnType==="sale_return"?"sales.create":"liquor.purchase.manage";
+      const items=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},capability,async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        if(returnType==="sale_return"){
+          const docs=await client.query<Record<string,unknown>>(
+            "SELECT inv.id,inv.invoice_number AS document_number,inv.document_date,inv.party_name_snapshot AS party_name,inv.total_amount::text AS total_amount "+
+            "FROM public.invoices inv WHERE inv.tenant_id=$1 AND inv.shop_id=$2 AND inv.document_type='sale' AND inv.status IN ('posted','part_paid','paid') "+
+            "AND EXISTS(SELECT 1 FROM public.party_ledger_entries e WHERE e.tenant_id=inv.tenant_id AND e.shop_id=inv.shop_id AND e.source_id=inv.id AND e.source_type='liquor_wholesale_invoice') "+
+            "AND EXISTS(SELECT 1 FROM public.invoice_lines l WHERE l.tenant_id=inv.tenant_id AND l.shop_id=inv.shop_id AND l.invoice_id=inv.id AND l.item_id IS NOT NULL AND l.quantity>COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.document_type='sale_return' AND ri.status='posted' AND ri.original_document_id=inv.id AND rl.extra_snapshot->>'originalLineId'=l.id::text),0)) "+
+            "ORDER BY inv.document_date DESC,inv.created_at DESC LIMIT 100",[tenantId,shopId]);
+          const result=[];
+          for(const doc of docs.rows){
+            const lines=await client.query<Record<string,unknown>>(
+              "SELECT l.id,l.item_id,l.item_name_snapshot AS item_name,l.quantity::text AS quantity,l.unit_price::text AS unit_price,l.total_amount::text AS total_amount,"+
+              "COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.document_type='sale_return' AND ri.status='posted' AND ri.original_document_id=$3 AND rl.extra_snapshot->>'originalLineId'=l.id::text),0)::text AS returned "+
+              "FROM public.invoice_lines l WHERE l.tenant_id=$1 AND l.shop_id=$2 AND l.invoice_id=$3 AND l.item_id IS NOT NULL ORDER BY l.line_number",[tenantId,shopId,doc.id]);
+            result.push({...doc,lines:lines.rows.map(line=>({...line,remaining:(Number(line.quantity)-Number(line.returned)).toFixed(3)})).filter(line=>Number(line.remaining)>0)});
+          }
+          return result;
+        }
+        const docs=await client.query<Record<string,unknown>>(
+          "SELECT r.id,r.receipt_number AS document_number,r.receipt_date AS document_date,r.supplier_name_snapshot AS party_name,r.grand_total::text AS total_amount "+
+          "FROM public.liquor_purchase_receipts r WHERE r.tenant_id=$1 AND r.shop_id=$2 AND r.status='posted' AND r.supplier_party_id IS NOT NULL "+
+          "AND EXISTS(SELECT 1 FROM public.liquor_purchase_lines pl WHERE pl.tenant_id=r.tenant_id AND pl.shop_id=r.shop_id AND pl.receipt_id=r.id AND pl.received_bottles>COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.document_type='purchase_return' AND ri.status='posted' AND ri.original_purchase_receipt_id=r.id AND rl.extra_snapshot->>'originalLineId'=pl.id::text),0)) "+
+          "ORDER BY r.receipt_date DESC,r.created_at DESC LIMIT 100",[tenantId,shopId]);
+        const result=[];
+        for(const doc of docs.rows){
+          const lines=await client.query<Record<string,unknown>>(
+            "SELECT pl.id,pl.item_id,i.name AS item_name,pl.received_bottles::text AS quantity,pl.line_cost::text AS total_amount,(pl.line_cost/pl.received_bottles)::numeric(18,4)::text AS unit_price,"+
+            "COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.document_type='purchase_return' AND ri.status='posted' AND ri.original_purchase_receipt_id=$3 AND rl.extra_snapshot->>'originalLineId'=pl.id::text),0)::text AS returned "+
+            "FROM public.liquor_purchase_lines pl JOIN public.items i ON i.tenant_id=pl.tenant_id AND i.shop_id=pl.shop_id AND i.id=pl.item_id WHERE pl.tenant_id=$1 AND pl.shop_id=$2 AND pl.receipt_id=$3 ORDER BY pl.id",[tenantId,shopId,doc.id]);
+          result.push({...doc,lines:lines.rows.map(line=>({...line,remaining:(Number(line.quantity)-Number(line.returned)).toFixed(3)})).filter(line=>Number(line.remaining)>0)});
+        }
+        return result.filter((doc:any)=>doc.lines.length>0);
+      });
+      res.setHeader("Cache-Control","no-store");res.json({items});
+    }catch(error){next(error);}
+  });
+
   // Formal return documents. Stock Events remain reserved for non-document adjustments.
   router.post("/tenants/:tenantId/shops/:shopId/liquor/returns",async(req,res,next)=>{
     try{
