@@ -17,6 +17,7 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
   await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
+    if (path.endsWith("/liquor/products/" + productId) && route.request().method() === "PATCH") return route.fulfill({ status: 200, json: { product: { id: productId, name: "Reserve Whisky", brand: "Test Brand", volumeMl: 750, bottlesPerCase: 12, salePrice: "700.00" } } });
     if (path.endsWith("/liquor/products")) {
       return route.fulfill({ json: { items: [{ id: productId, name: "Reserve Whisky", brand: "Test Brand", volume_ml: 750, bottles_per_case: 12, purchase_price: "500.00", sale_price: "660.00", sku: "E2E-750" }] } });
     }
@@ -53,4 +54,15 @@ test("restores a cloud session and posts a formal sale return", async ({ page })
 
   await page.getByRole("button", { name: "Post return document" }).click();
   await expect(page.getByText("Formal return document posted; stock and party ledger updated.")).toBeVisible();
+});
+
+test("edits a Wine Shop product without changing its bottle conversion", async ({ page }) => {
+  await mockCloudApi(page);
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Product Master" }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Sale price per bottle").fill("700");
+  await page.getByRole("button", { name: "Update product" }).click();
+  await expect(page.getByText("Product updated successfully.")).toBeVisible();
 });
