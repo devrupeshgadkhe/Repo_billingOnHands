@@ -63,7 +63,6 @@ export default function CloudOperations({tenantId,shop,tab,onChanged}:Props){
  {tab==="ratecards"&&<Field label="Rate card details"><input value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Optional internal note"/></Field>}
  {tab==="wholesale"&&<Field label="Invoice notes"><input value={notes} onChange={e=>setNotes(e.target.value)}/></Field>}
  {tab==="purchases"&&<Field label="Purchase notes"><input value={notes} onChange={e=>setNotes(e.target.value)}/></Field>}
- {tab==="stock"&&null}
  <div className="co-submit"><span>{tab==="closing"?"Finalizing a close is immutable; owner approval is required.":tab==="purchases"?"Posting a purchase will increase bottle stock.":"Posting this transaction will update stock and the audit ledger."}</span><button className="cw-primary" disabled={busy||!godownId||products.length===0}>{busy?"Processing…":tab==="closing"?"Finalize daily close":tab==="ratecards"?"Save rate card":"Post "+title}</button></div>
  </form>
  <div className="co-note"><ClipboardList size={16}/><span>Every transaction uses a unique idempotency key, authenticated shop context and server-side permission checks. A failed submission will not be treated as posted.</span></div>
