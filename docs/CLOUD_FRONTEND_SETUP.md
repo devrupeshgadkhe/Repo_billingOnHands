@@ -51,7 +51,7 @@ The API and frontend should be deployed on the same site (for example, sibling s
 ## Database remains deferred
 
 No Neon project, database, credentials, tenant, shop or user is provisioned by this frontend work. Once a Neon database is created later:
-1. Apply migrations `001` through `011` in order using an administrative migration role.
+1. Apply migrations `001` through `012` in order using an administrative migration role.
 2. Verify the runtime login is a non-superuser and has NOBYPASSRLS.
 3. Configure the cloud API environment variables and allowed frontend origin.
 4. Configure `VITE_CLOUD_API_BASE_URL`, build and deploy the cloud UI.
@@ -59,13 +59,13 @@ No Neon project, database, credentials, tenant, shop or user is provisioned by t
 
 ## Production blockers still requiring completion
 
-- Implement formal Sale Return and Purchase Return documents linked to original invoices/receipts, with quantity limits, stock movements and party-ledger reversals. Current `sale_return` and `purchase_return` Stock Events only adjust stock and are not accounting documents.
+- Formal Sale Return and Purchase Return documents are now available in the Wine Shop cloud UI. They link to original wholesale invoices or supplier receipts, enforce remaining-quantity limits, update stock, post party-ledger reversals and retain audit/idempotency records. Stock Events are limited to breakage, wastage and stock adjustments.
 - Complete cloud workflows for non-liquor business modes; the current guided transaction workspace is Wine Shop-specific.
 - Add browser E2E coverage for login/session restoration, tenant/shop isolation, product maintenance, purchase, sales, returns, stock reconciliation, closing/reversal and reports.
 - Complete production-like PostgreSQL acceptance testing after the database is provisioned; CI compilation and migration/schema validation are not a substitute for live acceptance.
 - Review Maharashtra excise and tax rules against the actual licence category with a qualified domain professional. The system stores configurable tax/TCS metadata and does not infer statutory rates.
 - Review deployment topology, backups, monitoring, secrets and disaster recovery.
 
-The latest verified Cloud Frontend Validation run for branch head `9fbd40dd6a20e1bbe64ff5d05776e5e254e1ec04` passed TypeScript validation and the production build. This does not validate live API/database behavior.
+Cloud Frontend Validation has passed after the formal return UI was added. PostgreSQL schema validation has also passed with migration `012`. Live API/database behavior still requires the PostgreSQL integration workflow to pass on the current commit and then target-environment acceptance.
 
 Do not mark Phase 1 production-ready until the blockers above are resolved, the PostgreSQL 15/16 integration suite passes against the target database, browser E2E passes, operational controls are verified, and the relevant excise/tax review is signed off.
