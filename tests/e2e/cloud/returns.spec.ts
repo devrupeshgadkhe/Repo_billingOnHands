@@ -60,7 +60,7 @@ async function mockGeneralCloudApi(page: import("@playwright/test").Page) {
       return route.fulfill({status:201,json:{item:createdItem,barcode:null}});
     }
     if(path.endsWith("/parties")&&method==="GET")return route.fulfill({json:{items:createdParty?[createdParty]:[]}});
-    if(path.endsWith("/parties")&&method==="POST"){createdParty={id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",name:"E2E Supplier",partyType:"supplier",phone:"",email:"",address:"",state:"Maharashtra",gstin:"",creditLimit:null,creditDays:null,isActive:true};return route.fulfill({status:201,json:{party:createdParty}});}
+    if(path.endsWith("/parties")&&method==="POST"){createdParty={id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",name:"E2E Supplier",partyType:"both",phone:"",email:"",address:"",state:"Maharashtra",gstin:"",creditLimit:null,creditDays:null,isActive:true};return route.fulfill({status:201,json:{party:createdParty}});}
     if(path.endsWith("/invoices")&&method==="GET")return route.fulfill({json:{items:[]}});
     if(path.endsWith("/invoices")&&method==="POST"){const body=route.request().postDataJSON();return route.fulfill({status:201,json:{invoice:{invoiceNumber:body.invoiceNumber,totalAmount:"42.00",remainingAmount:"0.00"}}});}
     if(path.endsWith("/godowns"))return route.fulfill({json:{items:[{id:"cccccccc-cccc-4ccc-8ccc-cccccccccccc",name:"Main Store",is_default:true}]}});
@@ -114,7 +114,7 @@ test("general business mode supports shared product, party and stock workflows",
   await page.getByRole("navigation").getByRole("button", { name: "Party Master" }).click();
   await page.getByRole("button", { name: "Add party" }).click();
   await page.getByLabel("Party name").fill("E2E Supplier");
-  await page.getByLabel("Party type").selectOption("supplier");
+  await page.getByLabel("Party type").selectOption("both");
   await page.getByRole("button", { name: "Save party" }).click();
   await expect(page.getByText("Party created successfully.")).toBeVisible();
 
