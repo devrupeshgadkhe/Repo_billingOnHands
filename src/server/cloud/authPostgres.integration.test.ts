@@ -1578,8 +1578,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
 
     const createdPartyAudit = await adminPool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM public.audit_logs " +
-      "WHERE tenant_id = $1 AND shop_id = $2 AND action = 'party.created'",
-      [tenantId, shopId]
+      "WHERE tenant_id = $1 AND shop_id = $2 AND action = 'party.created' AND entity_id = $3",
+      [tenantId, shopId, createdPartyBody.party.id]
     );
     assert.equal(Number(createdPartyAudit.rows[0]?.count ?? 0), 1);
 
