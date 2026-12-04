@@ -637,3 +637,43 @@ The wine_shop business type and requirements document do not mean the liquor wor
 These requirements are a committed part of this cloud migration and must be delivered in the dedicated Wine/Liquor mode without changing Restaurant, Kirana, Medical, Krushi Seva or other modes. The next domain-design/implementation slice after the shared catalog work is the liquor product/packaging master and its cloud schema/API, followed by purchase inward/landed cost, rate cards, wholesale/counter sales, immutable daily close and reconciliation reports. Regulatory values and rules remain configurable and must be validated against current Maharashtra excise/tax requirements before production use; no rates or statutory rules are to be hard-coded.
 
 Local JSON persistence and Electron remain unchanged. No Neon provisioning, secrets, merge or deployment is authorized or performed.
+
+
+## Cloud migration checkpoint — 2026-12-04
+
+**Working branch:** cloud-migration-phase1  
+**Checkpoint commit:** 60bcbc9f5e39ea7e93509ac09c390ed81139541d
+
+This checkpoint records the current implementation state. It does **not** mean the full cloud migration or production rollout is complete.
+
+### Cloud-only capabilities implemented
+
+- Secure cloud authentication foundation: Argon2id password verification, opaque session cookies, CSRF/origin checks, rate limiting, tenant/shop membership and capability authorization.
+- PostgreSQL runtime pool with TLS verification, least-privilege runtime-role checks, transaction-local tenant/shop RLS context and fail-closed startup.
+- Tenant/shop discovery and scoped business profile read/update with audit logging and idempotent writes.
+- Party master search/create/update, product catalog search/create/update/archive, barcode lifecycle, batch management, godowns, stock balances, append-only stock movements, adjustments and atomic inter-godown transfers.
+- General-mode sales/purchase invoice posting, invoice lines, tax calculations, stock movements, party ledger, payment allocations, later settlement and idempotency.
+- Wine Shop workflows: liquor product variants, purchase inward with landed-cost charge allocation and TCS metadata, rate cards, wholesale sales, counter sales, stock events, formal sale/purchase returns, daily closing/reversal and date-filtered operational/P&L reports.
+- Separate cloud frontend at /cloud.html; the existing local / and Electron/JSON runtime remain separate. Cloud UI currently connects shared product/party/stock/invoice/finance/report flows and dedicated Wine Shop workflows.
+
+### Verification on the checkpoint commit
+
+- Cloud Migration Foundation Validation run [47312231816](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47312231816): **success** — TypeScript lint, cloud unit tests, production frontend/server build and isolated Cloud API container build.
+- Cloud Authentication PostgreSQL Integration run [47312231801](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47312231801): **success** on PostgreSQL 15 and 16 — migrations 001–012, cloud unit/configuration tests, standalone Cloud API build, tenant/shop discovery isolation, catalog/stock integrity and real HTTP/PostgreSQL integration including Wine Shop and finance workflows.
+- Cloud Frontend Validation run [47268995467](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47268995467): **success** on the latest cloud UI change in this checkpoint series — TypeScript validation, production multi-page build and Chromium browser E2E.
+- Integration-test teardown was corrected to remove finance transactions, payment allocations and payments before membership/invoice teardown. PostgreSQL 15/16 integration passed after this correction.
+- The integration workflow now supplies disposable database credentials only to the dedicated integration-test step, so the unit-test step does not execute the same PostgreSQL integration test a second time.
+
+### Remaining migration work / production blockers
+
+- Restaurant cloud tables, durable order snapshots, versioned save/reopen, KOT and single-transaction checkout are not yet delivered as connected cloud workflows. Preserve the occupied-table regression acceptance matrix before any restaurant cutover.
+- Complete remaining non-liquor modules: quotations, delivery challans, stock-transfer UI, service requests, credit/debit notes and mode-specific workflows not listed as connected above.
+- Build and verify local JSON import tooling with dry-run, duplicate detection, ID mapping and financial/stock reconciliation before importing any business data.
+- Define and test the offline desktop path (SQLite plus outbox/inbox sync, retries and conflict resolution); current Electron/local JSON behavior remains the existing local mode and is not cloud-synced.
+- Production-like acceptance still requires an approved provider/database, runtime secrets, deployment topology, tenant onboarding, monitoring, encrypted backups and a successful restore drill. Maharashtra excise and GST/TCS rules require qualified review before enabling a real Wine Shop.
+
+### Safety boundary
+
+- Latest observed main head remains 524a91b1bbc847f72650b6d27c8a0ef39640c6b0; pre-production remains 49bb88d2d8957bace3b295fe60686eb4cfb000e3.
+- All checkpoint changes are confined to cloud-migration-phase1. No merge, production deployment, Neon/Supabase project, live database credential, customer-data migration or installer/release change was performed.
+- Keep this branch isolated until the remaining module, import, offline and operational gates are verified. Do not treat CI against disposable PostgreSQL as authorization to deploy or migrate real customer data.
