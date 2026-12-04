@@ -7,6 +7,7 @@ The cloud UI is a separate Vite entry at `/cloud.html`. The existing `/index.htm
 The cloud frontend currently includes:
 - HTTPS + CSRF bootstrap and cookie-based cloud sign-in, including session restoration after page reload.
 - Authenticated organization and shop discovery and organization/shop selection.
+- Shared Product Master, Party Master and Stock Management screens for non-liquor business modes, using the same tenant/shop-scoped APIs.
 - Wine Shop-only operational workspace guard.
 - Wine Shop product listing, search and create workflow.
 - Purchase Inward with bottle/case quantities and configurable charge/tax/TCS metadata.
@@ -60,8 +61,8 @@ No Neon project, database, credentials, tenant, shop or user is provisioned by t
 ## Production blockers still requiring completion
 
 - Formal Sale Return and Purchase Return documents are now available in the Wine Shop cloud UI. They link to original wholesale invoices or supplier receipts, enforce remaining-quantity limits, update stock, post party-ledger reversals and retain audit/idempotency records. Stock Events are limited to breakage, wastage and stock adjustments.
-- Complete cloud workflows for non-liquor business modes; the current guided transaction workspace is Wine Shop-specific.
-- Expand browser E2E coverage beyond the current session-restoration and formal-return smoke flow to purchase, rate cards, wholesale/counter sales, stock reconciliation, closing/reversal, reports, permissions and tenant/shop isolation.
+- Complete non-liquor financial workflows (sales/purchase invoices, payments, quotations, challans, restaurant orders, transfers, expenses and mode-specific screens); the shared non-liquor Product/Party/Stock workspaces are now available, while guided financial transactions remain Wine Shop-specific.
+- Expand browser E2E coverage beyond the current session-restoration, Wine Shop product edit/return, and general-mode product/party/stock smoke flows to purchase, rate cards, wholesale/counter sales, stock reconciliation, closing/reversal, reports, permissions and tenant/shop isolation.
 - Complete production-like PostgreSQL acceptance testing after the database is provisioned; CI compilation and migration/schema validation are not a substitute for live acceptance.
 - Review Maharashtra excise and tax rules against the actual licence category with a qualified domain professional. The system stores configurable tax/TCS metadata and does not infer statutory rates.
 - Review deployment topology, backups, monitoring, secrets and disaster recovery.
