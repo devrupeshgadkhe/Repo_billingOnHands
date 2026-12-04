@@ -552,6 +552,18 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     });
     assert.equal(saleReturnReplay.status, 201);
     assert.deepEqual(await saleReturnReplay.json(), saleReturnBody);
+
+    const excessSaleReturnResponse = await fetch(saleReturnUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-sale-return-excess-001"
+      },
+      body: JSON.stringify({ ...saleReturnPayload, returnNumber: "LIQ-SR-EXCESS-001" })
+    });
+    assert.equal(excessSaleReturnResponse.status, 409);
+
     const saleReturnLedger = await adminPool.query<{ signed_amount: string }>(
       "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='liquor_return_document' AND source_id=$3",
       [tenantId,shopId,saleReturnBody.returnDocument.id]
