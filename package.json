@@ -25,7 +25,8 @@
     "test:cloud": "tsx --test src/server/cloud/*.test.ts",
     "cloud:dev": "tsx src/server/cloud/cloudServerEntry.ts",
     "build:cloud": "esbuild src/server/cloud/cloudServerEntry.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/cloud-server.cjs",
-    "cloud:start": "node dist/cloud-server.cjs"
+    "cloud:start": "node dist/cloud-server.cjs",
+    "test:e2e:cloud": "playwright test --config=playwright.cloud.config.ts"
   },
   "dependencies": {
     "@google/genai": "2.24.0",
@@ -58,7 +59,8 @@
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
-    "@types/pg": "^8.15.5"
+    "@types/pg": "^8.15.5",
+    "@playwright/test": "^1.56.1"
   },
   "build": {
     "appId": "com.billingonhand.app",
