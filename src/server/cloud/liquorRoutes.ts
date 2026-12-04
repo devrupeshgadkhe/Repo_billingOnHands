@@ -294,6 +294,12 @@ export function createLiquorRouter(pool: CloudPgPool) {
         );
         const receiptId = receiptInsert.rows[0]?.id;
         if (!receiptId) throw new Error("Purchase receipt could not be created.");
+        if (supplierPartyId) {
+          await client.query(
+            "INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,'purchase_invoice',0,$5,$6,'liquor_purchase_receipt',$7,$8,$9)",
+            [tenantId,shopId,supplierPartyId,receiptDate,grandTotal.toFixed(2),(-grandTotal).toFixed(2),receiptId,"Liquor purchase receipt "+receiptNumber,userId]
+          );
+        }
         for (const charge of allocated) {
           await client.query(
             "INSERT INTO public.liquor_purchase_charges(tenant_id,shop_id,receipt_id,charge_category,description,amount,allocation_method,tax_treatment,source_reference,component_code,taxable_base,rate_percent) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
