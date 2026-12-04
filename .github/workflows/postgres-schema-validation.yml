@@ -78,6 +78,9 @@ jobs:
       - name: Apply liquor daily close reversal support
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/011_liquor_daily_close_reversal.sql
 
+      - name: Apply formal liquor return documents and supplier ledger backfill
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/012_liquor_formal_returns.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
@@ -98,6 +101,7 @@ jobs:
               OR to_regclass('public.delivery_challans') IS NULL
               OR to_regclass('public.stock_transfers') IS NULL
               OR to_regclass('public.party_ledger_entries') IS NULL
+              OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='invoices' AND column_name='original_purchase_receipt_id')
               OR to_regclass('public.loyalty_ledger_entries') IS NULL
               OR to_regclass('public.restaurant_order_charges') IS NULL
               OR to_regclass('public.document_number_sequences') IS NULL
