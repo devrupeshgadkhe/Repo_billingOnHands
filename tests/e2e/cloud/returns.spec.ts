@@ -108,6 +108,8 @@ test("general business mode supports shared product, party and stock workflows",
   await page.getByRole("button", { name: "Add product" }).click();
   await page.getByLabel("Product name").fill("General Store Rice");
   await page.getByLabel("Base unit").fill("kg");
+  await page.getByLabel("Sale price").fill("40");
+  await page.getByLabel("GST rate %").fill("5");
   await page.getByRole("button", { name: "Save product" }).click();
   await expect(page.getByText("Product created successfully.")).toBeVisible();
 
