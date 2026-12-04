@@ -4,13 +4,13 @@ import {CloudShop} from "./cloudApi";
 import {CloudGodown,CloudParty,ReportData,StockRow,getGodowns,getParties,getStock,getLiquorReport,postLiquor} from "./cloudOperationsApi";
 import {getJson} from "./cloudApi";
 import {getLiquorProducts,LiquorProduct} from "./cloudApi";
-type Props={tenantId:string;shop:CloudShop;tab:"purchases"|"ratecards"|"wholesale"|"counter"|"stockevents"|"returns"|"closing"|"reports";onChanged:()=>void};
+type Props={tenantId:string;shop:CloudShop;tab:"purchases"|"ratecards"|"wholesale"|"counter"|"stockevents"|"returns"|"closing"|"reports";onChanged:()=>void;canSale:boolean;canPurchase:boolean};
 type Line={itemId:string;caseQuantity:string;looseBottles:string;bottleQuantity:string;unitRate:string;rateBasis:"bottle"|"case";paymentMode:"cash"|"upi"|"card"|"other";overrideReason:string};
 const blankLine=():Line=>({itemId:"",caseQuantity:"0",looseBottles:"0",bottleQuantity:"1",unitRate:"0",rateBasis:"bottle",paymentMode:"cash",overrideReason:""});
 const today=()=>new Date().toLocaleDateString("en-CA");
 const money=(v:any)=>"₹"+Number(v||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 function Field({label,children}:{label:string;children:React.ReactNode}){return <label className="co-field">{label}{children}</label>}
-export default function CloudOperations({tenantId,shop,tab,onChanged}:Props){
+export default function CloudOperations({tenantId,shop,tab,onChanged,canSale,canPurchase}:Props){
  const [products,setProducts]=useState<LiquorProduct[]>([]),[godowns,setGodowns]=useState<CloudGodown[]>([]),[parties,setParties]=useState<CloudParty[]>([]),[stock,setStock]=useState<StockRow[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[success,setSuccess]=useState(""),[report,setReport]=useState<ReportData|null>(null);
  const [from,setFrom]=useState(today()),[to,setTo]=useState(today()),[businessDate,setBusinessDate]=useState(today()),[shiftName,setShiftName]=useState("DAY"),[godownId,setGodownId]=useState("");
