@@ -530,7 +530,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         },
         body: JSON.stringify({
           documentType: "sale", invoiceNumber: "WINE-GENERIC-BLOCK", invoiceDate: "2026-12-03",
-          partyId: createdPartyBody.party.id, godownId: godownBody.godown.id, billingMode: "gst",
+          partyId: createdPartyBody.party.id, godownId: secondGodown.godown.id, billingMode: "gst",
           lines: [{ itemId: liquorProductBody.product.id, quantity: "1", unitPrice: "500", gstRate: "0" }]
         })
       }
