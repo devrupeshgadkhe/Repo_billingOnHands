@@ -153,7 +153,7 @@ test("general business mode supports shared product, party and stock workflows",
   await expect(page.getByRole("heading", { name: "Business Reports" })).toBeVisible();
   await expect(page.getByText("₹42.00")).toBeVisible();
   await page.getByRole("navigation").getByRole("button", { name: "Income & Expenses" }).click();
-  await expect(page.getByRole("heading", { name: "Income & Expenses" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Income & Expenses", level: 2 })).toBeVisible();
   await page.getByLabel("Category").fill("Utilities");
   await page.getByLabel("Amount").fill("125.50");
   await page.getByRole("button", { name: "Save transaction" }).click();
