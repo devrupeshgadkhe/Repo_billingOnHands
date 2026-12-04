@@ -1,7 +1,7 @@
 # PostgreSQL Schema Validation Plan — Phase 2
 
-**Scope:** validate `001_initial_schema_draft.sql` followed by `002_complete_business_modules_draft.sql`.  
-**Current status:** NOT EXECUTED. Static review only.  
+**Scope:** validate `001_initial_schema_draft.sql`, `002_complete_business_modules_draft.sql`, authentication/RLS migrations, and additive liquor migrations `009`–`012`.  
+**Current status:** CI-validated on PostgreSQL 15 and 16 through migrations `001`–`012`, including schema integrity checks and the cloud API integration suite. Production database acceptance remains separate.  
 **Target:** disposable PostgreSQL 15+ database; never point these draft files at production or a user's live database.
 
 ## 1. What is ready
@@ -129,13 +129,13 @@ The schema alone does not prove posting safety. After service procedures exist, 
 
 ## 8. Current limitations and honest status
 
-- No PostgreSQL server/client is available in the current execution environment, so neither SQL file has been parsed or executed by PostgreSQL here.
-- No Docker/Podman runtime is available in the current execution environment.
-- The DDL remains a review draft. It has not passed syntax, constraint, migration, concurrency, RLS, performance or restore testing.
-- No cloud project, database, credentials, tenant, shop or customer data was created or touched.
-- No application source, `main`, `pre-production`, installer or release was changed.
+- GitHub Actions has applied the migration chain, including `012_liquor_formal_returns.sql`, to disposable PostgreSQL 15 and 16 services. Schema assertions and the cloud PostgreSQL API integration suite pass on both versions (Cloud Authentication PostgreSQL Integration run #158; PostgreSQL Schema Validation run #57).
+- The integration suite now exercises formal sale return, supplier purchase return, idempotent replay, over-return rejection, stock movement and party-ledger sign reversal, as well as non-Wine-Shop isolation.
+- CI validation does not prove performance under production load, backup/restore, network resilience, cloud provider configuration, or statutory compliance.
+- No Neon database, production cloud project, credentials, customer tenant, or customer data was created or touched.
+- The local Electron/JSON mode and `main` / `pre-production` branches remain outside this migration branch.
 
-**Exit gate:** do not begin production data migration or change application persistence until both migrations apply cleanly to a fresh PostgreSQL 15+ database, all negative/positive tests pass, and the open business decisions are signed off.
+**Exit gate:** before production use, run the migration chain on a newly provisioned target database, verify provider networking/SSL and least-privilege roles, complete backup-and-restore drills, browser E2E, load/concurrency tests, and obtain Maharashtra excise/tax review.
 
 
 ## 9. CI validation observations (2026-12-03)
