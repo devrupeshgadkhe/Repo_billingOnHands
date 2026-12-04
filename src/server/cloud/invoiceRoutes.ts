@@ -77,8 +77,8 @@ export function createInvoiceRouter(pool:CloudPgPool){
     if(!shop.rows[0])return{status:404,body:{error:"Shop was not found."}};
     if(shop.rows[0].business_type==="wine_shop")return{status:404,body:{error:"Use the dedicated Wine Shop transaction workflows for this business mode."}};
     const idem=await reserve(client,tenantId,shopId,key,hash);
-    if(idem.conflict)return{status:409,body:{error:"Idempotency key conflict."}};
-    if(idem.replay)return idem.replay;
+    if("conflict" in idem)return{status:409,body:{error:"Idempotency key conflict."}};
+    if("replay" in idem)return idem.replay;
     const party=await client.query<{id:string;name:string;gstin:string;state:string;party_type:string}>("SELECT id,name,gstin,state,party_type FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",[tenantId,shopId,partyId]);
     const p=party.rows[0];
     if(!p||!(documentType==="sale"?["customer","both"]:["supplier","both"]).includes(p.party_type)){const out={error:"Selected party is not an active party of the required type."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
