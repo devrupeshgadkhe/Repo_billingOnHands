@@ -1,0 +1,13 @@
+{
+  "name": "billing-on-hand-cloud-api",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Isolated cloud API runtime dependencies for Billing On Hand",
+  "dependencies": {
+    "argon2": "^0.44.0",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2",
+    "pg": "^8.16.3"
+  }
+}
