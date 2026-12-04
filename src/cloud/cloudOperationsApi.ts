@@ -1,0 +1,12 @@
+import { getJson, postJson, patchJson } from "./cloudApi";
+export type CloudParty={id:string;name:string;partyType:string;phone?:string};
+export type CloudGodown={id:string;name:string;is_default:boolean};
+export type StockRow={item_id:string;name:string;godown_id:string;godown_name:string;quantity:string};
+export type ReportData=Record<string,any>;
+const base=(t:string,s:string)=>`/api/v2/tenants/${encodeURIComponent(t)}/shops/${encodeURIComponent(s)}`;
+export const getGodowns=(t:string,s:string)=>getJson<{items:CloudGodown[]}>(base(t,s)+"/godowns");
+export const getParties=(t:string,s:string,type?:string)=>getJson<{items:CloudParty[]}>(base(t,s)+"/parties?type="+(type||""));
+export const getStock=(t:string,s:string)=>getJson<{items:StockRow[]}>(base(t,s)+"/stock");
+export const postLiquor=(t:string,s:string,endpoint:string,payload:Record<string,any>)=>postJson<any>(base(t,s)+"/liquor/"+endpoint,payload);
+export const patchLiquor=(t:string,s:string,itemId:string,payload:Record<string,any>)=>patchJson<any>(base(t,s)+"/liquor/products/"+encodeURIComponent(itemId),payload);
+export const getLiquorReport=(t:string,s:string,from:string,to:string)=>getJson<{report:ReportData}>(base(t,s)+"/liquor/reports/summary?from="+from+"&to="+to);
