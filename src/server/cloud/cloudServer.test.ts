@@ -27,6 +27,13 @@ test("cloud bootstrap exposes health and strict credentialed CORS without touchi
     assert.equal(health.headers.get("access-control-allow-origin"), "https://app.example.test");
     assert.equal(health.headers.get("access-control-allow-credentials"), "true");
 
+    const readiness = await fetch(baseUrl + "/health/ready", {
+      headers: { origin: "https://app.example.test" }
+    });
+    assert.equal(readiness.status, 503);
+    assert.deepEqual(await readiness.json(), { status: "not_ready", database: "unavailable" });
+
+
     const preflight = await fetch(baseUrl + "/api/auth/login", {
       method: "OPTIONS",
       headers: {
