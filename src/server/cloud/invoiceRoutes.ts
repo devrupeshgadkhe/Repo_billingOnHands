@@ -159,7 +159,7 @@ export function createInvoiceRouter(pool:CloudPgPool){
     await save(client,tenantId,shopId,key,201,responseBody);return{status:201,body:responseBody};
    });
    res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
-  }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Invoice number or idempotency key already exists."});return;}if((error as {code?:string}).code==="23514"||(error as {code?:string}).code==="23503"){res.status(400).json({error:"Invoice data violates a database constraint."});return;}next(error);}
+  }catch(error){console.error("Cloud invoice API error:",error);if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Invoice number or idempotency key already exists."});return;}if((error as {code?:string}).code==="23514"||(error as {code?:string}).code==="23503"){res.status(400).json({error:"Invoice data violates a database constraint."});return;}next(error);}
  });
 
  router.post("/tenants/:tenantId/shops/:shopId/invoices/:invoiceId/payments",async(req,res,next)=>{
