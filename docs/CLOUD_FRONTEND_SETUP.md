@@ -5,15 +5,21 @@
 The cloud UI is a separate Vite entry at `/cloud.html`. The existing `/index.html` entry continues to load the local-first application. The Electron startup path, local JSON database and local authentication are not redirected to the cloud UI.
 
 The cloud frontend currently includes:
-- HTTPS + CSRF bootstrap and cookie-based cloud sign-in.
-- Authenticated organization and shop discovery.
-- Organization/shop selection.
-- Wine Shop-only workspace guard.
+- HTTPS + CSRF bootstrap and cookie-based cloud sign-in, including session restoration after page reload.
+- Authenticated organization and shop discovery and organization/shop selection.
+- Wine Shop-only operational workspace guard.
 - Wine Shop product listing, search and create workflow.
+- Purchase Inward with bottle/case quantities and configurable charge/tax/TCS metadata.
+- Generic and party-specific Rate Cards with effective dates.
+- Wholesale Sales with rate-card resolution and permission-gated manual overrides.
+- Counter Sales with cash, UPI, card and other payment splits.
+- Stock Events for breakage, wastage, sale/purchase return stock movements and adjustments.
+- Daily Closing with physical bottle counts, immutable close records and owner-only reversal.
+- Date-filtered purchase, counter sale, wholesale, outstanding, stock valuation, closing, tax/TCS and P&L reports.
 - Cloud API client with credentialed requests, CSRF header and idempotency keys.
 - Separate CI validation for TypeScript and the production multi-page build.
 
-The remaining cloud transaction screens (purchase inward, rate cards, wholesale sale, counter sale, stock events, daily close and reports) must be connected before calling the user interface complete. Their backend APIs remain available and protected. The current placeholder pages do not submit transactions.
+These are connected cloud workflows, not placeholders. They have not yet been proven against a provisioned production-like database or browser-based end-to-end tests.
 
 ## Build and access
 
@@ -53,11 +59,13 @@ No Neon project, database, credentials, tenant, shop or user is provisioned by t
 
 ## Production blockers still requiring completion
 
-- Complete guided frontend workflows for all liquor transactions and reports.
-- Connect cloud product/party/stock and shared business screens for non-liquor modes.
-- Implement formal sale/purchase return documents with party-ledger reversals.
-- Add browser E2E coverage for login, tenant/shop isolation, product creation, purchase, sales, stock reconciliation, closing and reports.
+- Implement formal Sale Return and Purchase Return documents linked to original invoices/receipts, with quantity limits, stock movements and party-ledger reversals. Current `sale_return` and `purchase_return` Stock Events only adjust stock and are not accounting documents.
+- Complete cloud workflows for non-liquor business modes; the current guided transaction workspace is Wine Shop-specific.
+- Add browser E2E coverage for login/session restoration, tenant/shop isolation, product maintenance, purchase, sales, returns, stock reconciliation, closing/reversal and reports.
+- Complete production-like PostgreSQL acceptance testing after the database is provisioned; CI compilation and migration/schema validation are not a substitute for live acceptance.
 - Review Maharashtra excise and tax rules against the actual licence category with a qualified domain professional. The system stores configurable tax/TCS metadata and does not infer statutory rates.
 - Review deployment topology, backups, monitoring, secrets and disaster recovery.
 
-Do not mark Phase 1 production-ready until these items are resolved and the database-backed acceptance suite passes.
+The latest verified Cloud Frontend Validation run for branch head `9fbd40dd6a20e1bbe64ff5d05776e5e254e1ec04` passed TypeScript validation and the production build. This does not validate live API/database behavior.
+
+Do not mark Phase 1 production-ready until the blockers above are resolved, the PostgreSQL 15/16 integration suite passes against the target database, browser E2E passes, operational controls are verified, and the relevant excise/tax review is signed off.
