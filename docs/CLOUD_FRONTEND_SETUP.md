@@ -8,6 +8,7 @@ The cloud frontend currently includes:
 - HTTPS + CSRF bootstrap and cookie-based cloud sign-in, including session restoration after page reload.
 - Authenticated organization and shop discovery and organization/shop selection.
 - Shared Product Master, Party Master and Stock Management screens for non-liquor business modes, using the same tenant/shop-scoped APIs.
+- Shared non-liquor Sales & Purchase Invoices with GST/non-GST line calculations, discounts, cash/UPI/bank/card/cheque/other payment allocations, stock movements, party-ledger postings and later invoice-balance settlement.
 - Wine Shop-only operational workspace guard.
 - Wine Shop product listing, search and create workflow.
 - Purchase Inward with bottle/case quantities and configurable charge/tax/TCS metadata.
@@ -18,7 +19,7 @@ The cloud frontend currently includes:
 - Daily Closing with physical bottle counts, immutable close records and owner-only reversal.
 - Date-filtered purchase, counter sale, wholesale, outstanding, stock valuation, closing, tax/TCS and P&L reports.
 - Cloud API client with credentialed requests, CSRF header and idempotency keys.
-- CI validation for TypeScript, the production multi-page build, and a Playwright Chromium browser flow that restores a cloud session, opens Product Master, selects a source invoice and posts a formal Sale Return.
+- CI validation for TypeScript, the production multi-page build, and Playwright Chromium browser flows for cloud session restoration, Wine Shop product editing and formal Sale Return, plus general-mode product/party/stock/invoice/payment workflows.
 
 These are connected cloud workflows, not placeholders. They have not yet been proven against a provisioned production-like database or browser-based end-to-end tests.
 
@@ -61,7 +62,7 @@ No Neon project, database, credentials, tenant, shop or user is provisioned by t
 ## Production blockers still requiring completion
 
 - Formal Sale Return and Purchase Return documents are now available in the Wine Shop cloud UI. They link to original wholesale invoices or supplier receipts, enforce remaining-quantity limits, update stock, post party-ledger reversals and retain audit/idempotency records. Stock Events are limited to breakage, wastage and stock adjustments.
-- Complete non-liquor financial workflows (sales/purchase invoices, payments, quotations, challans, restaurant orders, transfers, expenses and mode-specific screens); the shared non-liquor Product/Party/Stock workspaces are now available, while guided financial transactions remain Wine Shop-specific.
+- Complete non-liquor document modules beyond invoices (quotations, delivery challans, restaurant table/KOT orders, service requests, transfers, expenses, credit/debit notes and mode-specific screens). Shared non-liquor Product/Party/Stock and sales/purchase invoice/payment workflows are now connected.
 - Expand browser E2E coverage beyond the current session-restoration, Wine Shop product edit/return, and general-mode product/party/stock smoke flows to purchase, rate cards, wholesale/counter sales, stock reconciliation, closing/reversal, reports, permissions and tenant/shop isolation.
 - Complete production-like PostgreSQL acceptance testing after the database is provisioned; CI compilation and migration/schema validation are not a substitute for live acceptance.
 - Review Maharashtra excise and tax rules against the actual licence category with a qualified domain professional. The system stores configurable tax/TCS metadata and does not infer statutory rates.
