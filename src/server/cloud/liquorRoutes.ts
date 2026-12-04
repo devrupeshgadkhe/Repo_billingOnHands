@@ -916,6 +916,14 @@ export function createLiquorRouter(pool: CloudPgPool) {
             prepared.push({originalLineId:line.originalLineId,itemId:source.item_id,itemName:source.item_name,hsn:source.hsn,quantity:Number(line.quantity),unitPrice,amount,unitCost:Number(source.landed_cost_per_bottle)});
           }
         }
+        if(returnType==="purchase_return"){
+          const required=new Map<string,number>();
+          for(const line of prepared)required.set(line.itemId,(required.get(line.itemId)??0)+line.quantity);
+          for(const [itemId,quantity] of required){
+            const balance=await client.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",[tenantId,shopId,itemId,godownId]);
+            if(Number(balance.rows[0]?.quantity??0)<quantity)return{status:409,body:{error:"Insufficient stock to post this purchase return.",itemId,available:Number(balance.rows[0]?.quantity??0).toFixed(3),required:quantity.toFixed(3)}};
+          }
+        }
         const total=Number(prepared.reduce((sum,x)=>sum+x.amount,0).toFixed(2));
         const invoice=await client.query<{id:string}>(
           "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,total_amount,paid_amount,remaining_amount,status,payment_type,notes,original_invoice_number,original_document_id,original_purchase_receipt_id,created_by,posted_at) "+
@@ -935,8 +943,6 @@ export function createLiquorRouter(pool: CloudPgPool) {
             await client.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,NULL,$5) ON CONFLICT (tenant_id,shop_id,item_id,godown_id,batch_id) DO UPDATE SET quantity=public.stock_balances.quantity+EXCLUDED.quantity,updated_at=now()",
               [tenantId,shopId,line.itemId,godownId,quantity]);
           }else{
-            const balance=await client.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",[tenantId,shopId,line.itemId,godownId]);
-            if(Number(balance.rows[0]?.quantity??0)<line.quantity)return{status:409,body:{error:"Insufficient stock to post this purchase return.",itemId:line.itemId,available:Number(balance.rows[0]?.quantity??0).toFixed(3),required:quantity}};
             await client.query("UPDATE public.stock_balances SET quantity=quantity-$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,line.itemId,godownId,quantity]);
           }
           await client.query(
@@ -973,7 +979,7 @@ export function createLiquorRouter(pool: CloudPgPool) {
       const allowed=new Set(["eventType","eventDate","godownId","partyId","reference","reason","lines"]);
       if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Stock event contains unsupported properties."});return;}
       const eventType=String(body.eventType??"");
-      if(!["breakage","wastage","sale_return","purchase_return","adjustment_in","adjustment_out"].includes(eventType)){res.status(400).json({error:"Stock event type is invalid."});return;}
+      if(!["breakage","wastage","adjustment_in","adjustment_out"].includes(eventType)){res.status(400).json({error:"Stock event type is invalid."});return;}
       const eventDate=typeof body.eventDate==="string"?body.eventDate:"";
       if(!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)||Number.isNaN(Date.parse(eventDate+"T00:00:00Z"))){res.status(400).json({error:"Stock event date is invalid."});return;}
       if(!UUID.test(String(body.godownId??""))){res.status(400).json({error:"A valid stock location is required."});return;}
