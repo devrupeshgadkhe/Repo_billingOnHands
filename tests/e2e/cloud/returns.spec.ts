@@ -45,6 +45,7 @@ async function mockGeneralCloudApi(page: import("@playwright/test").Page) {
   let createdItem: any = null;
   let createdParty: any = null;
   let createdInvoice: any = null;
+  let createdTransaction: any = null;
   await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "general-e2e-csrf" } }));
   await page.route("**/api/context/tenants", route => route.fulfill({
     json: { tenants: [{ tenant_id: tenantId, tenant_name: "E2E Organization", tenant_slug: "e2e", tenant_role: "owner" }] }
@@ -69,6 +70,8 @@ async function mockGeneralCloudApi(page: import("@playwright/test").Page) {
     if(path.endsWith("/godowns"))return route.fulfill({json:{items:[{id:"cccccccc-cccc-4ccc-8ccc-cccccccccccc",name:"Main Store",is_default:true}]}});
     if(path.endsWith("/stock")&&method==="GET")return route.fulfill({json:{items:[]}});
     if(path.endsWith("/reports/summary")&&method==="GET")return route.fulfill({json:{from:"2026-12-04",to:"2026-12-04",invoiceTotals:[],taxSummary:[],paymentSummary:[],outstanding:[],stockValuation:[],profitAndLoss:{salesRevenue:"42.00",purchaseAmount:"0.00",costOfGoodsSold:"30.00",grossProfit:"12.00"}}});
+    if(path.endsWith("/transactions")&&method==="GET")return route.fulfill({json:{items:createdTransaction?[createdTransaction]:[]}});
+    if(path.endsWith("/transactions")&&method==="POST"){const body=route.request().postDataJSON();createdTransaction={id:"ffffffff-ffff-4fff-8fff-ffffffffffff",transaction_date:body.transactionDate,transaction_type:body.transactionType,category:body.category,amount:body.amount,payment_mode:body.paymentMode,notes:body.notes};return route.fulfill({status:201,json:{transaction:createdTransaction}});}
     if(path.endsWith("/stock/adjustments")&&method==="POST")return route.fulfill({status:201,json:{movementId:"dddddddd-dddd-4ddd-8ddd-dddddddddddd",balance:"5.000"}});
     return route.fulfill({status:404,json:{error:"Unexpected general-mode E2E request: "+method+" "+path}});
   });
@@ -149,6 +152,13 @@ test("general business mode supports shared product, party and stock workflows",
   await page.getByRole("navigation").getByRole("button", { name: "Reports" }).click();
   await expect(page.getByRole("heading", { name: "Business Reports" })).toBeVisible();
   await expect(page.getByText("₹42.00")).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Income & Expenses" }).click();
+  await expect(page.getByRole("heading", { name: "Income & Expenses" })).toBeVisible();
+  await page.getByLabel("Category").fill("Utilities");
+  await page.getByLabel("Amount").fill("125.50");
+  await page.getByRole("button", { name: "Save transaction" }).click();
+  await expect(page.getByText("Expense saved successfully.")).toBeVisible();
+
 
 
 
