@@ -68,6 +68,7 @@ async function mockGeneralCloudApi(page: import("@playwright/test").Page) {
     if(path.endsWith("/payments")&&method==="POST"){if(createdInvoice){createdInvoice.paid_amount="42.00";createdInvoice.remaining_amount="0.00";createdInvoice.status="paid";}return route.fulfill({status:201,json:{payment:{remainingAmount:"0.00",status:"paid"}}});}
     if(path.endsWith("/godowns"))return route.fulfill({json:{items:[{id:"cccccccc-cccc-4ccc-8ccc-cccccccccccc",name:"Main Store",is_default:true}]}});
     if(path.endsWith("/stock")&&method==="GET")return route.fulfill({json:{items:[]}});
+    if(path.endsWith("/reports/summary")&&method==="GET")return route.fulfill({json:{from:"2026-12-04",to:"2026-12-04",invoiceTotals:[],taxSummary:[],paymentSummary:[],outstanding:[],stockValuation:[],profitAndLoss:{salesRevenue:"42.00",purchaseAmount:"0.00",costOfGoodsSold:"30.00",grossProfit:"12.00"}}});
     if(path.endsWith("/stock/adjustments")&&method==="POST")return route.fulfill({status:201,json:{movementId:"dddddddd-dddd-4ddd-8ddd-dddddddddddd",balance:"5.000"}});
     return route.fulfill({status:404,json:{error:"Unexpected general-mode E2E request: "+method+" "+path}});
   });
@@ -145,6 +146,10 @@ test("general business mode supports shared product, party and stock workflows",
   await page.getByLabel("Amount").fill("10");
   await page.getByRole("button", { name: "Post payment" }).click();
   await expect(page.getByText("Payment posted successfully. Outstanding balance ₹0.00.")).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Reports" }).click();
+  await expect(page.getByRole("heading", { name: "Business Reports" })).toBeVisible();
+  await expect(page.getByText("₹42.00")).toBeVisible();
+
 
 
 });
