@@ -113,7 +113,7 @@ export function createInvoiceRouter(pool:CloudPgPool){
      const available=Number(row.rows[0]?.quantity??0);balances.set(itemId,available);
      if(available<qty){const out={error:"Insufficient stock for this sale.",itemId,available:available.toFixed(3),required:qty.toFixed(3)};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
     }
-    const subtotal=round2(prepared.reduce((a,x)=>a+x.taxable,0)),discountTotal=round2(prepared.reduce((a,x)=>a+Number(x.discountAmount),0)),taxTotal=round2(prepared.reduce((a,x)=>a+x.tax,0)),cgstTotal=round2(prepared.reduce((a,x)=>a+x.cgst,0)),sgstTotal=round2(prepared.reduce((a,x)=>a+x.sgst,0)),igstTotal=round2(prepared.reduce((a,x)=>a+x.igst,0)),total=round2(subtotal+taxTotal);
+    const subtotal=round2(prepared.reduce((a,x)=>a+Number(x.quantity)*Number(x.unitPrice),0)),discountTotal=round2(prepared.reduce((a,x)=>a+Number(x.discountAmount),0)),taxableSubtotal=round2(subtotal-discountTotal),taxTotal=round2(prepared.reduce((a,x)=>a+x.tax,0)),cgstTotal=round2(prepared.reduce((a,x)=>a+x.cgst,0)),sgstTotal=round2(prepared.reduce((a,x)=>a+x.sgst,0)),igstTotal=round2(prepared.reduce((a,x)=>a+x.igst,0)),total=round2(taxableSubtotal+taxTotal);
     const paid=round2(payments.reduce((a,x)=>a+Number(x.amount),0));
     if(paid>total){const out={error:"Payments cannot exceed the invoice total."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
     const modes=new Set(payments.map(x=>x.paymentMode));
