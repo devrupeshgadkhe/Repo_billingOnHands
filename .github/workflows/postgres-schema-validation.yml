@@ -68,6 +68,12 @@ jobs:
 
       - name: Apply shared login rate-limit draft
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/006_shared_rate_limit.sql
+      
+      - name: Apply tenant discovery functions
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/007_tenant_discovery_functions.sql
+
+      - name: Apply catalog and stock integrity constraints
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/008_catalog_stock_integrity.sql
 
       - name: Apply configurable liquor tax/TCS metadata
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/009_liquor_tax_component_support.sql
@@ -138,6 +144,12 @@ jobs:
 
       - name: Run shared login rate-limit tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/005_shared_rate_limit.sql
+      
+      - name: Run tenant discovery function tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/006_tenant_discovery_functions.sql
+
+      - name: Run catalog and stock integrity tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/007_catalog_stock_integrity.sql
 
       - name: Print applied table inventory
         run: |
