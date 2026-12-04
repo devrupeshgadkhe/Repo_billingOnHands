@@ -1,6 +1,6 @@
 export type CloudTenant = { tenant_id: string; tenant_name: string; tenant_slug: string; tenant_role: string };
 export type CloudShop = { shop_id: string; shop_name: string; shop_code: string; business_type: string; operation_mode: string; currency_code: string; shop_role: string };
-export type LiquorProduct = { id:string; name:string; brand:string; volume_ml?:number; volumeMl?:number; bottles_per_case?:number; bottlesPerCase?:number; purchase_price?:string; purchasePrice?:string; sale_price?:string; salePrice?:string; wholesale_price?:string|null; wholesalePrice?:string|null; mrp?:string|null; sku?:string|null; product_category?:string|null; pack_description?:string|null };
+export type LiquorProduct = { id:string; name:string; brand:string; volume_ml?:number; volumeMl?:number; bottles_per_case?:number; bottlesPerCase?:number; purchase_price?:string; purchasePrice?:string; sale_price?:string; salePrice?:string; wholesale_price?:string|null; wholesalePrice?:string|null; mrp?:string|null; sku?:string|null; productCategory?:string|null; packDescription?:string|null; product_category?:string|null; pack_description?:string|null };
 const API_BASE = ((import.meta as any).env?.VITE_CLOUD_API_BASE_URL || "").replace(/\/$/, "");
 let csrfToken = "";
 export class CloudApiError extends Error { constructor(message:string, public status:number){super(message);this.name="CloudApiError";} }
