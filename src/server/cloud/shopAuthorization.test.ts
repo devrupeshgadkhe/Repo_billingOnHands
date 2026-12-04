@@ -41,3 +41,14 @@ test("unknown roles and malformed permission overrides fail closed", () => {
   assert.equal(hasShopCapability("cashier", { "sales.create": "yes" }, "sales.create"), false);
   assert.equal(hasShopCapability("cashier", { "unknown.capability": true }, "sales.create"), false);
 });
+
+test("finance, quotation and challan permissions follow operational roles", () => {
+  assert.equal(hasShopCapability("shop_owner", {}, "finance.transaction.manage"), true);
+  assert.equal(hasShopCapability("manager", {}, "finance.transaction.manage"), true);
+  assert.equal(hasShopCapability("accountant", {}, "finance.transaction.manage"), true);
+  assert.equal(hasShopCapability("cashier", {}, "finance.transaction.manage"), false);
+  assert.equal(hasShopCapability("manager", {}, "quotation.manage"), true);
+  assert.equal(hasShopCapability("cashier", {}, "quotation.manage"), true);
+  assert.equal(hasShopCapability("stock_operator", {}, "challan.manage"), true);
+  assert.equal(hasShopCapability("cashier", {}, "challan.manage"), false);
+});
