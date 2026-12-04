@@ -19,3 +19,7 @@ export const getShops=(tenantId:string)=>request<{shops:CloudShop[]}>("/api/cont
 export const getLiquorProducts=(tenantId:string,shopId:string,q="")=>request<{items:LiquorProduct[]}>("/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/liquor/products?q="+encodeURIComponent(q));
 export const createLiquorProduct=(tenantId:string,shopId:string,product:Record<string,unknown>)=>request<{product:LiquorProduct}>("/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/liquor/products",{method:"POST",body:JSON.stringify(product)});
 export const getRateCards=(tenantId:string,shopId:string)=>request<{items:Record<string,unknown>[]}>("/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/liquor/rate-cards");
+
+export const getJson = <T,>(path:string)=>request<T>(path);
+export const postJson = <T,>(path:string,body:Record<string,unknown>)=>request<T>(path,{method:"POST",body:JSON.stringify(body)});
+export const patchJson = <T,>(path:string,body:Record<string,unknown>)=>request<T>(path,{method:"PATCH",body:JSON.stringify(body)});
