@@ -4,3 +4,5 @@
 @media(max-width:600px){.co-heading{align-items:flex-start;flex-direction:column}.co-grid{grid-template-columns:1fr}.co-toolbar{align-items:stretch;flex-direction:column}.co-toolbar .co-field{min-width:0}.co-line{grid-template-columns:1fr 1fr}.co-line .co-field:first-child{grid-column:1/-1}.co-charge{grid-template-columns:1fr 1fr}.co-submit .cw-primary{width:100%}}
 
 .co-heading-actions{display:flex;align-items:center;gap:8px}.co-search{display:flex;align-items:center;gap:8px;width:min(100%,380px);padding:0 10px;border:1px solid #dce3ed;border-radius:9px;background:#fff}.co-search input{height:36px;flex:1;min-width:0;border:0;box-shadow:none!important}.co-wide{grid-column:1/-1}
+
+.co-field input[type=checkbox]{width:18px;height:18px;min-height:18px;justify-self:start;accent-color:#2563eb}
