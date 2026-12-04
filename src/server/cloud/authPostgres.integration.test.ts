@@ -1737,11 +1737,11 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       [tenantId,shopId,generalSaleBody.invoice.id]
     );
     assert.equal(saleLedger.rows[0]?.signed_amount,"78.75");
-    const purchaseLedger=await adminPool.query<{signed_amount:string}>(
+    const genericPurchaseLedger=await adminPool.query<{signed_amount:string}>(
       "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='invoice' AND source_id=$3",
       [tenantId,shopId,generalPurchaseBody.invoice.id]
     );
-    assert.equal(purchaseLedger.rows[0]?.signed_amount,"-63.00");
+    assert.equal(genericPurchaseLedger.rows[0]?.signed_amount,"-63.00");
     const stockAfterInvoices=await adminPool.query<{quantity:string}>(
       "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
       [tenantId,shopId,itemCreatedBody.item.id,godownBody.godown.id]
