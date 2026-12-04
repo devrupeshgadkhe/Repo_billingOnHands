@@ -175,7 +175,7 @@ export function createInvoiceRouter(pool:CloudPgPool){
    const referenceNumber=typeof body.referenceNumber==="string"?body.referenceNumber.trim():"",notes=typeof body.notes==="string"?body.notes.trim():"";
    if(!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)||Number.isNaN(Date.parse(paymentDate+"T00:00:00Z"))||!MONEY.test(amount)||Number(amount)<=0||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||notes.length>500){res.status(400).json({error:"Payment date, positive amount, supported mode and valid reference are required."});return;}
    const canonical={paymentDate,amount,paymentMode,referenceNumber,notes},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
-   const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId}, "payment.receive",async client=>{
+   const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId}, "shop.profile.read",async client=>{
     const shop=await client.query<{business_type:string}>("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2 FOR SHARE",[tenantId,shopId]);
     if(!shop.rows[0])return{status:404,body:{error:"Shop was not found."}};
     if(shop.rows[0].business_type==="wine_shop")return{status:404,body:{error:"Use the dedicated Wine Shop settlement workflow for this business mode."}};
@@ -185,7 +185,8 @@ export function createInvoiceRouter(pool:CloudPgPool){
     const original=invoice.rows[0];
     if(!original)return{status:404,body:{error:"Invoice was not found."}};
     const capability=original.document_type==="sale"?"payment.receive":"payment.make";
-    if(capability!=="payment.receive"&&!hasShopCapability((await client.query<{role:string;permissions:unknown}>("SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",[tenantId,shopId,userId])).rows[0]?.role,(await client.query<{permissions:unknown}>("SELECT permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",[tenantId,shopId,userId])).rows[0]?.permissions,capability)){
+    const membership=await client.query<{role:string;permissions:unknown}>("SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",[tenantId,shopId,userId]);
+    if(!membership.rows[0]||!hasShopCapability(membership.rows[0].role,membership.rows[0].permissions,capability)){
       return{status:403,body:{error:"Payment permission is required for this invoice."}};
     }
     const idem=await reserve(client,tenantId,shopId,key,hash);
