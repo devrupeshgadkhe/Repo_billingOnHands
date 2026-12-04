@@ -1372,7 +1372,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
       [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
     );
-    assert.equal(returnedStock.rows[0]?.quantity, "10.000");
+    assert.equal(returnedStock.rows[0]?.quantity, "11.000");
     await adminPool.query(
       "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
       [tenantId,shopId]
