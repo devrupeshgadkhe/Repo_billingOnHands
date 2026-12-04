@@ -519,6 +519,26 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(liquorProductPatchReplay.status, 200);
     assert.deepEqual(await liquorProductPatchReplay.json(), liquorProductPatchedBody);
 
+    const blockedWineGenericInvoice = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/invoices",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "wine-generic-invoice-block"
+        },
+        body: JSON.stringify({
+          documentType: "sale", invoiceNumber: "WINE-GENERIC-BLOCK", invoiceDate: "2026-12-03",
+          partyId: createdPartyBody.party.id, godownId: godownBody.godown.id, billingMode: "gst",
+          lines: [{ itemId: liquorProductBody.product.id, quantity: "1", unitPrice: "500", gstRate: "0" }]
+        })
+      }
+    );
+    assert.equal(blockedWineGenericInvoice.status, 404);
+
+
+
     await adminPool.query(
       "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
       [tenantId,shopId]
@@ -1728,12 +1748,6 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       [tenantId,shopId,itemCreatedBody.item.id,godownBody.godown.id]
     );
     assert.equal(Number(stockAfterInvoices.rows[0]?.quantity),Number(stockBeforeInvoices.rows[0]?.quantity)+0.5);
-
-    const blockedWineGenericInvoice=await fetch(genericInvoiceUrl,{method:"POST",headers:{
-      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
-      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"wine-generic-invoice-block"
-    },body:JSON.stringify(generalSalePayload)});
-    assert.equal(blockedWineGenericInvoice.status,404);
 
     await adminPool.query(
       "UPDATE public.shop_memberships SET role = 'cashier' " +
