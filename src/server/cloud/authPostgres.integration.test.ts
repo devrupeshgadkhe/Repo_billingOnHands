@@ -1735,6 +1735,33 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const genericInvoiceListBody=await genericInvoiceList.json() as {items:Array<{id:string;invoice_number:string}>};
     assert.ok(genericInvoiceListBody.items.some(x=>x.id===generalSaleBody.invoice.id));
 
+    const salePaymentUrl=genericInvoiceUrl+"/"+generalSaleBody.invoice.id+"/payments";
+    const salePaymentPayload={paymentDate:"2026-12-03",amount:"28.75",paymentMode:"upi",referenceNumber:"UPI-SALE-SETTLE",notes:"Final sale settlement"};
+    const salePaymentResponse=await fetch(salePaymentUrl,{method:"POST",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"general-sale-settlement-001"
+    },body:JSON.stringify(salePaymentPayload)});
+    assert.equal(salePaymentResponse.status,201,await salePaymentResponse.clone().text());
+    const salePaymentBody=await salePaymentResponse.json() as {payment:{id:string;remainingAmount:string;status:string}};
+    assert.equal(salePaymentBody.payment.remainingAmount,"0.00");
+    assert.equal(salePaymentBody.payment.status,"paid");
+    const salePaymentReplay=await fetch(salePaymentUrl,{method:"POST",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"general-sale-settlement-001"
+    },body:JSON.stringify(salePaymentPayload)});
+    assert.equal(salePaymentReplay.status,201);
+    assert.deepEqual(await salePaymentReplay.json(),salePaymentBody);
+    const purchasePaymentUrl=genericInvoiceUrl+"/"+generalPurchaseBody.invoice.id+"/payments";
+    const purchasePaymentResponse=await fetch(purchasePaymentUrl,{method:"POST",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"general-purchase-settlement-001"
+    },body:JSON.stringify({paymentDate:"2026-12-03",amount:"43.00",paymentMode:"bank",referenceNumber:"BANK-PUR-SETTLE",notes:"Final supplier settlement"})});
+    assert.equal(purchasePaymentResponse.status,201,await purchasePaymentResponse.clone().text());
+    const purchasePaymentBody=await purchasePaymentResponse.json() as {payment:{remainingAmount:string;status:string}};
+    assert.equal(purchasePaymentBody.payment.remainingAmount,"0.00");
+    assert.equal(purchasePaymentBody.payment.status,"paid");
+
+
     const saleLedger=await adminPool.query<{signed_amount:string}>(
       "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='invoice' AND source_id=$3",
       [tenantId,shopId,generalSaleBody.invoice.id]
