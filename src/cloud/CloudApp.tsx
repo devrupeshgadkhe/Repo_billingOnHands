@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from "react";
-import {Activity,ArrowRight,Building2,Cloud,KeyRound,LogOut,Package,RefreshCw,Search,ShieldCheck,Store,AlertCircle,CheckCircle2,ClipboardList,Users} from "lucide-react";
+import {Activity,ArrowRight,Building2,Cloud,KeyRound,LogOut,Package,RefreshCw,Search,ShieldCheck,Store,AlertCircle,CheckCircle2,ClipboardList,Users,Wallet} from "lucide-react";
 import {CloudShop,CloudTenant,LiquorProduct,createLiquorProduct,getLiquorProducts,getRateCards,getShops,getTenants,initializeCsrf,login,logout,patchJson} from "./cloudApi";
 import CloudParties from "./CloudParties";
 import CloudCatalog from "./CloudCatalog";
