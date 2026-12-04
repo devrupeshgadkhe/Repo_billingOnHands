@@ -17,7 +17,7 @@ The cloud frontend currently includes:
 - Daily Closing with physical bottle counts, immutable close records and owner-only reversal.
 - Date-filtered purchase, counter sale, wholesale, outstanding, stock valuation, closing, tax/TCS and P&L reports.
 - Cloud API client with credentialed requests, CSRF header and idempotency keys.
-- Separate CI validation for TypeScript and the production multi-page build.
+- CI validation for TypeScript, the production multi-page build, and a Playwright Chromium browser flow that restores a cloud session, opens Product Master, selects a source invoice and posts a formal Sale Return.
 
 These are connected cloud workflows, not placeholders. They have not yet been proven against a provisioned production-like database or browser-based end-to-end tests.
 
@@ -61,7 +61,7 @@ No Neon project, database, credentials, tenant, shop or user is provisioned by t
 
 - Formal Sale Return and Purchase Return documents are now available in the Wine Shop cloud UI. They link to original wholesale invoices or supplier receipts, enforce remaining-quantity limits, update stock, post party-ledger reversals and retain audit/idempotency records. Stock Events are limited to breakage, wastage and stock adjustments.
 - Complete cloud workflows for non-liquor business modes; the current guided transaction workspace is Wine Shop-specific.
-- Add browser E2E coverage for login/session restoration, tenant/shop isolation, product maintenance, purchase, sales, returns, stock reconciliation, closing/reversal and reports.
+- Expand browser E2E coverage beyond the current session-restoration and formal-return smoke flow to purchase, rate cards, wholesale/counter sales, stock reconciliation, closing/reversal, reports, permissions and tenant/shop isolation.
 - Complete production-like PostgreSQL acceptance testing after the database is provisioned; CI compilation and migration/schema validation are not a substitute for live acceptance.
 - Review Maharashtra excise and tax rules against the actual licence category with a qualified domain professional. The system stores configurable tax/TCS metadata and does not infer statutory rates.
 - Review deployment topology, backups, monitoring, secrets and disaster recovery.
