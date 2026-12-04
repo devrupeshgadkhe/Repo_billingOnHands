@@ -50,8 +50,6 @@ jobs:
       PGUSER: schema_test
       PGPASSWORD: schema_test_only
       PGDATABASE: billing_on_hand_auth_test
-      TEST_DATABASE_ADMIN_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_auth_test
-      TEST_DATABASE_RUNTIME_URL: postgresql://billing_app_runtime:runtime_test_only@localhost:5432/billing_on_hand_auth_test
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -98,4 +96,7 @@ jobs:
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/007_catalog_stock_integrity.sql
 
       - name: Run real PostgreSQL authentication API integration test
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_auth_test
+          TEST_DATABASE_RUNTIME_URL: postgresql://billing_app_runtime:runtime_test_only@localhost:5432/billing_on_hand_auth_test
         run: npx tsx --test src/server/cloud/authPostgres.integration.test.ts
