@@ -446,6 +446,23 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "UPDATE public.shops SET business_type='wine_shop' WHERE tenant_id=$1 AND id=$2",
       [tenantId,shopId]
     );
+    const blockedWineGenericInvoice = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/invoices",
+      {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "wine-generic-invoice-block"
+        },
+        body: JSON.stringify({
+          documentType: "sale", invoiceNumber: "WINE-GENERIC-BLOCK", invoiceDate: "2026-12-03",
+          partyId: createdPartyBody.party.id, godownId: secondGodown.godown.id, billingMode: "gst",
+          lines: [{ itemId: itemCreatedBody.item.id, quantity: "1", unitPrice: "40", gstRate: "0" }]
+        })
+      }
+    );
+    assert.equal(blockedWineGenericInvoice.status, 404);
     const liquorProductPayload = {
       name: "Integration Whisky 750ml", brand: "Integration Brand", volumeMl: 750,
       bottlesPerCase: 12, productCategory: "Whisky", packDescription: "12 bottle case",
@@ -518,24 +535,6 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     });
     assert.equal(liquorProductPatchReplay.status, 200);
     assert.deepEqual(await liquorProductPatchReplay.json(), liquorProductPatchedBody);
-
-    const blockedWineGenericInvoice = await fetch(
-      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/invoices",
-      {
-        method: "POST",
-        headers: {
-          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
-          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
-          "Idempotency-Key": "wine-generic-invoice-block"
-        },
-        body: JSON.stringify({
-          documentType: "sale", invoiceNumber: "WINE-GENERIC-BLOCK", invoiceDate: "2026-12-03",
-          partyId: createdPartyBody.party.id, godownId: secondGodown.godown.id, billingMode: "gst",
-          lines: [{ itemId: liquorProductBody.product.id, quantity: "1", unitPrice: "500", gstRate: "0" }]
-        })
-      }
-    );
-    assert.equal(blockedWineGenericInvoice.status, 404);
 
 
 
