@@ -1693,7 +1693,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const generalSalePayload = {
       documentType:"sale",invoiceNumber:"GEN-SALE-001",invoiceDate:"2026-12-03",
       partyId:createdPartyBody.party.id,godownId:godownBody.godown.id,billingMode:"gst",
-      notes:"General cloud sales integration",lines:[{itemId:itemCreatedBody.item.id,quantity:"1.500",unitPrice:"50.00",discountAmount:"0.00",gstRate:"5.000"}],
+      notes:"General cloud sales integration",lines:[{itemId:itemCreatedBody.item.id,quantity:"1.500",unitPrice:"50.00",discountAmount:"5.00",gstRate:"5.000"}],
       payments:[{amount:"50.00",paymentMode:"cash",referenceNumber:"",notes:"Counter payment"}]
     };
     const generalSaleResponse=await fetch(genericInvoiceUrl,{method:"POST",headers:{
@@ -1702,9 +1702,9 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     },body:JSON.stringify(generalSalePayload)});
     assert.equal(generalSaleResponse.status,201,await generalSaleResponse.clone().text());
     const generalSaleBody=await generalSaleResponse.json() as {invoice:{id:string;totalAmount:string;paidAmount:string;remainingAmount:string;status:string}};
-    assert.equal(generalSaleBody.invoice.totalAmount,"78.75");
+    assert.equal(generalSaleBody.invoice.totalAmount,"73.50");
     assert.equal(generalSaleBody.invoice.paidAmount,"50.00");
-    assert.equal(generalSaleBody.invoice.remainingAmount,"28.75");
+    assert.equal(generalSaleBody.invoice.remainingAmount,"23.50");
     assert.equal(generalSaleBody.invoice.status,"part_paid");
     const generalSaleReplay=await fetch(genericInvoiceUrl,{method:"POST",headers:{
       cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
@@ -1736,7 +1736,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.ok(genericInvoiceListBody.items.some(x=>x.id===generalSaleBody.invoice.id));
 
     const salePaymentUrl=genericInvoiceUrl+"/"+generalSaleBody.invoice.id+"/payments";
-    const salePaymentPayload={paymentDate:"2026-12-03",amount:"28.75",paymentMode:"upi",referenceNumber:"UPI-SALE-SETTLE",notes:"Final sale settlement"};
+    const salePaymentPayload={paymentDate:"2026-12-03",amount:"23.50",paymentMode:"upi",referenceNumber:"UPI-SALE-SETTLE",notes:"Final sale settlement"};
     const salePaymentResponse=await fetch(salePaymentUrl,{method:"POST",headers:{
       cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
       "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"general-sale-settlement-001"
@@ -1766,7 +1766,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='invoice' AND source_id=$3",
       [tenantId,shopId,generalSaleBody.invoice.id]
     );
-    assert.equal(saleLedger.rows[0]?.signed_amount,"78.75");
+    assert.equal(saleLedger.rows[0]?.signed_amount,"73.50");
     const genericPurchaseLedger=await adminPool.query<{signed_amount:string}>(
       "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='invoice' AND source_id=$3",
       [tenantId,shopId,generalPurchaseBody.invoice.id]
