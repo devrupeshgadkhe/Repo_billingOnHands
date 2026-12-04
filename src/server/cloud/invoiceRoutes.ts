@@ -161,5 +161,54 @@ export function createInvoiceRouter(pool:CloudPgPool){
    res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
   }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Invoice number or idempotency key already exists."});return;}if((error as {code?:string}).code==="23514"||(error as {code?:string}).code==="23503"){res.status(400).json({error:"Invoice data violates a database constraint."});return;}next(error);}
  });
+
+ router.post("/tenants/:tenantId/shops/:shopId/invoices/:invoiceId/payments",async(req,res,next)=>{
+  try{
+   const{tenantId,shopId,invoiceId}=req.params,key=req.get("idempotency-key"),body=req.body as Record<string,unknown>|null;
+   if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(invoiceId)){res.status(400).json({error:"Valid tenant, shop and invoice IDs are required."});return;}
+   if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+   if(!body||typeof body!=="object"||Array.isArray(body)){res.status(400).json({error:"A payment object is required."});return;}
+   const allowed=new Set(["paymentDate","amount","paymentMode","referenceNumber","notes"]);
+   if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Payment contains unsupported properties."});return;}
+   const paymentDate=typeof body.paymentDate==="string"?body.paymentDate:"";
+   const amount=String(body.amount??""),paymentMode=String(body.paymentMode??"");
+   const referenceNumber=typeof body.referenceNumber==="string"?body.referenceNumber.trim():"",notes=typeof body.notes==="string"?body.notes.trim():"";
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)||Number.isNaN(Date.parse(paymentDate+"T00:00:00Z"))||!MONEY.test(amount)||Number(amount)<=0||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||notes.length>500){res.status(400).json({error:"Payment date, positive amount, supported mode and valid reference are required."});return;}
+   const canonical={paymentDate,amount,paymentMode,referenceNumber,notes},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
+   const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId}, "payment.receive",async client=>{
+    const shop=await client.query<{business_type:string}>("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2 FOR SHARE",[tenantId,shopId]);
+    if(!shop.rows[0])return{status:404,body:{error:"Shop was not found."}};
+    if(shop.rows[0].business_type==="wine_shop")return{status:404,body:{error:"Use the dedicated Wine Shop settlement workflow for this business mode."}};
+    const invoice=await client.query<{id:string;document_type:string;invoice_number:string;party_id:string;paid_amount:string;remaining_amount:string;status:string;payment_type:string}>(
+     "SELECT id,document_type,invoice_number,party_id,paid_amount::text,remaining_amount::text,status,payment_type FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND document_type IN ('sale','purchase') FOR UPDATE",
+     [tenantId,shopId,invoiceId]);
+    const original=invoice.rows[0];
+    if(!original)return{status:404,body:{error:"Invoice was not found."}};
+    const capability=original.document_type==="sale"?"payment.receive":"payment.make";
+    if(capability!=="payment.receive"&&!hasShopCapability((await client.query<{role:string;permissions:unknown}>("SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",[tenantId,shopId,userId])).rows[0]?.role,(await client.query<{permissions:unknown}>("SELECT permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",[tenantId,shopId,userId])).rows[0]?.permissions,capability)){
+      return{status:403,body:{error:"Payment permission is required for this invoice."}};
+    }
+    const idem=await reserve(client,tenantId,shopId,key,hash);
+    if("conflict" in idem)return{status:409,body:{error:"Idempotency key conflict."}};
+    if("replay" in idem)return idem.replay;
+    if(!["posted","part_paid"].includes(original.status)||Number(original.remaining_amount)<=0){const out={error:"This invoice has no outstanding balance."};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
+    if(Number(amount)>Number(original.remaining_amount)+0.000001){const out={error:"Payment cannot exceed the outstanding invoice balance.",remainingAmount:original.remaining_amount};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
+    const payment=await client.query<{id:string}>(
+     "INSERT INTO public.payments(tenant_id,shop_id,party_id,payment_date,direction,amount,payment_mode,reference_number,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
+     [tenantId,shopId,original.party_id,paymentDate,original.document_type==="sale"?"received":"paid",amount,paymentMode,referenceNumber||null,notes||null,userId]);
+    const paymentId=payment.rows[0]?.id;if(!paymentId)throw new Error("Payment record could not be created.");
+    await client.query("INSERT INTO public.payment_allocations(tenant_id,shop_id,payment_id,invoice_id,allocated_amount) VALUES($1,$2,$3,$4,$5)",[tenantId,shopId,paymentId,invoiceId,amount]);
+    const paid=round2(Number(original.paid_amount)+Number(amount)),remaining=round2(Number(original.remaining_amount)-Number(amount)),status=remaining===0?"paid":"part_paid";
+    const modeClass=paymentMode==="cash"?"cash":"bank",paymentType=original.payment_type==="unpaid"?modeClass:original.payment_type==="mixed"||original.payment_type!==modeClass?"mixed":original.payment_type;
+    await client.query("UPDATE public.invoices SET paid_amount=$4,remaining_amount=$5,status=$6,payment_type=$7,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,invoiceId,paid.toFixed(2),remaining.toFixed(2),status,paymentType]);
+    await client.query("INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'invoice_payment',$9,$10,$11)",
+     [tenantId,shopId,original.party_id,paymentDate,original.document_type==="sale"?"payment_received":"payment_made",original.document_type==="purchase"?amount:"0",original.document_type==="sale"?amount:"0",(original.document_type==="sale"?-Number(amount):Number(amount)).toFixed(2),paymentId,"Payment against invoice "+original.invoice_number,userId]);
+    const responseBody={payment:{id:paymentId,invoiceId,invoiceNumber:original.invoice_number,paymentDate,amount,paymentMode,paidAmount:paid.toFixed(2),remainingAmount:remaining.toFixed(2),status}};
+    await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'invoice.payment.posted','payment',$4,$5::jsonb,$6)",[tenantId,shopId,userId,paymentId,JSON.stringify(responseBody),randomUUID()]);
+    await save(client,tenantId,shopId,key,201,responseBody);return{status:201,body:responseBody};
+   });
+   res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+  }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Payment or idempotency key already exists."});return;}next(error);}
+ });
  return router;
 }
