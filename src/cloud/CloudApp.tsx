@@ -2,8 +2,8 @@ import React,{useEffect,useState} from "react";
 import {Activity,ArrowRight,Building2,Cloud,KeyRound,LogOut,Package,RefreshCw,Search,ShieldCheck,Store,AlertCircle,CheckCircle2,ClipboardList} from "lucide-react";
 import {CloudShop,CloudTenant,LiquorProduct,createLiquorProduct,getLiquorProducts,getRateCards,getShops,getTenants,initializeCsrf,login,logout} from "./cloudApi";
 import CloudOperations from "./CloudOperations";
-type Tab="overview"|"products"|"purchases"|"ratecards"|"wholesale"|"counter"|"stockevents"|"closing"|"reports";
-const tabs:{id:Tab;label:string;icon:React.ElementType}[]=[{id:"overview",label:"Overview",icon:Activity},{id:"products",label:"Product Master",icon:Package},{id:"purchases",label:"Purchase Inward",icon:Building2},{id:"ratecards",label:"Rate Cards",icon:Package},{id:"wholesale",label:"Wholesale",icon:Store},{id:"counter",label:"Counter Sales",icon:Activity},{id:"stockevents",label:"Stock Events",icon:ClipboardList},{id:"closing",label:"Daily Closing",icon:ShieldCheck},{id:"reports",label:"Reports",icon:Activity}];
+type Tab="overview"|"products"|"purchases"|"ratecards"|"wholesale"|"counter"|"stockevents"|"returns"|"closing"|"reports";
+const tabs:{id:Tab;label:string;icon:React.ElementType}[]=[{id:"overview",label:"Overview",icon:Activity},{id:"products",label:"Product Master",icon:Package},{id:"purchases",label:"Purchase Inward",icon:Building2},{id:"ratecards",label:"Rate Cards",icon:Package},{id:"wholesale",label:"Wholesale",icon:Store},{id:"counter",label:"Counter Sales",icon:Activity},{id:"stockevents",label:"Stock Events",icon:ClipboardList},{id:"returns",label:"Returns",icon:ClipboardList},{id:"closing",label:"Daily Closing",icon:ShieldCheck},{id:"reports",label:"Reports",icon:Activity}];
 export default function CloudApp(){
  const [ready,setReady]=useState(false),[auth,setAuth]=useState(false),[email,setEmail]=useState(""),[password,setPassword]=useState("");
  const [tenants,setTenants]=useState<CloudTenant[]>([]),[shops,setShops]=useState<CloudShop[]>([]),[tenantId,setTenantId]=useState(""),[shopId,setShopId]=useState("");
