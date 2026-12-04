@@ -1662,6 +1662,79 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.equal(Number(profileAudit.rows[0]?.count ?? 0), 1);
 
+
+    const genericInvoiceUrl = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/invoices";
+    const stockBeforeInvoices = await adminPool.query<{quantity:string}>(
+      "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+      [tenantId,shopId,itemCreatedBody.item.id,godownBody.godown.id]
+    );
+    const generalSalePayload = {
+      documentType:"sale",invoiceNumber:"GEN-SALE-001",invoiceDate:"2026-12-03",
+      partyId:createdPartyBody.party.id,godownId:godownBody.godown.id,billingMode:"gst",
+      notes:"General cloud sales integration",lines:[{itemId:itemCreatedBody.item.id,quantity:"1.500",unitPrice:"50.00",discountAmount:"0.00",gstRate:"5.000"}],
+      payments:[{amount:"50.00",paymentMode:"cash",referenceNumber:"",notes:"Counter payment"}]
+    };
+    const generalSaleResponse=await fetch(genericInvoiceUrl,{method:"POST",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"general-sale-invoice-001"
+    },body:JSON.stringify(generalSalePayload)});
+    assert.equal(generalSaleResponse.status,201,await generalSaleResponse.clone().text());
+    const generalSaleBody=await generalSaleResponse.json() as {invoice:{id:string;totalAmount:string;paidAmount:string;remainingAmount:string;status:string}};
+    assert.equal(generalSaleBody.invoice.totalAmount,"78.75");
+    assert.equal(generalSaleBody.invoice.paidAmount,"50.00");
+    assert.equal(generalSaleBody.invoice.remainingAmount,"28.75");
+    assert.equal(generalSaleBody.invoice.status,"part_paid");
+    const generalSaleReplay=await fetch(genericInvoiceUrl,{method:"POST",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"general-sale-invoice-001"
+    },body:JSON.stringify(generalSalePayload)});
+    assert.equal(generalSaleReplay.status,201);
+    assert.deepEqual(await generalSaleReplay.json(),generalSaleBody);
+
+    const generalPurchasePayload = {
+      documentType:"purchase",invoiceNumber:"GEN-PUR-001",invoiceDate:"2026-12-03",
+      partyId:supplierPartyBody.party.id,godownId:godownBody.godown.id,billingMode:"gst",
+      notes:"General cloud purchase integration",lines:[{itemId:itemCreatedBody.item.id,quantity:"2.000",unitPrice:"30.00",discountAmount:"0.00",gstRate:"5.000"}],
+      payments:[{amount:"20.00",paymentMode:"upi",referenceNumber:"UPI-TEST-1",notes:"Part payment"}]
+    };
+    const generalPurchaseResponse=await fetch(genericInvoiceUrl,{method:"POST",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"general-purchase-invoice-001"
+    },body:JSON.stringify(generalPurchasePayload)});
+    assert.equal(generalPurchaseResponse.status,201,await generalPurchaseResponse.clone().text());
+    const generalPurchaseBody=await generalPurchaseResponse.json() as {invoice:{id:string;totalAmount:string;paidAmount:string;remainingAmount:string;status:string}};
+    assert.equal(generalPurchaseBody.invoice.totalAmount,"63.00");
+    assert.equal(generalPurchaseBody.invoice.paidAmount,"20.00");
+    assert.equal(generalPurchaseBody.invoice.remainingAmount,"43.00");
+    assert.equal(generalPurchaseBody.invoice.status,"part_paid");
+
+    const genericInvoiceList=await fetch(genericInvoiceUrl+"?documentType=sale",{headers:{cookie:"__Host-boh_session="+sessionToken}});
+    assert.equal(genericInvoiceList.status,200);
+    const genericInvoiceListBody=await genericInvoiceList.json() as {items:Array<{id:string;invoice_number:string}>};
+    assert.ok(genericInvoiceListBody.items.some(x=>x.id===generalSaleBody.invoice.id));
+
+    const saleLedger=await adminPool.query<{signed_amount:string}>(
+      "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='invoice' AND source_id=$3",
+      [tenantId,shopId,generalSaleBody.invoice.id]
+    );
+    assert.equal(saleLedger.rows[0]?.signed_amount,"78.75");
+    const purchaseLedger=await adminPool.query<{signed_amount:string}>(
+      "SELECT signed_amount::text FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='invoice' AND source_id=$3",
+      [tenantId,shopId,generalPurchaseBody.invoice.id]
+    );
+    assert.equal(purchaseLedger.rows[0]?.signed_amount,"-63.00");
+    const stockAfterInvoices=await adminPool.query<{quantity:string}>(
+      "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+      [tenantId,shopId,itemCreatedBody.item.id,godownBody.godown.id]
+    );
+    assert.equal(Number(stockAfterInvoices.rows[0]?.quantity),Number(stockBeforeInvoices.rows[0]?.quantity)+0.5);
+
+    const blockedWineGenericInvoice=await fetch(genericInvoiceUrl,{method:"POST",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"wine-generic-invoice-block"
+    },body:JSON.stringify(generalSalePayload)});
+    assert.equal(blockedWineGenericInvoice.status,404);
+
     await adminPool.query(
       "UPDATE public.shop_memberships SET role = 'cashier' " +
       "WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3",
