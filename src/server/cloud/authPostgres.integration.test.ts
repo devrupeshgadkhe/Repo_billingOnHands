@@ -1843,6 +1843,13 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const financeListBody=await financeList.json() as {items:Array<{id:string}>};
     assert.ok(financeListBody.items.some(x=>x.id===expenseBody.transaction.id));
 
+    const reportAfterFinance=await fetch(baseUrl+"/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/reports/summary?from=2026-12-03&to=2026-12-03",{headers:{cookie:"__Host-boh_session="+sessionToken}});
+    assert.equal(reportAfterFinance.status,200,await reportAfterFinance.clone().text());
+    const reportAfterFinanceBody=await reportAfterFinance.json() as {miscTransactions:Array<{transaction_type:string;category:string;amount:string}>;profitAndLoss:{expenses:string;netProfit:string}};
+    assert.ok(reportAfterFinanceBody.miscTransactions.some(x=>x.transaction_type==="expense"&&x.category==="Utilities"));
+    assert.equal(reportAfterFinanceBody.profitAndLoss.expenses,"125.50");
+
+
 
 
     await adminPool.query(
