@@ -96,6 +96,17 @@ export function createCloudApplication(
     res.status(200).json({ status: "ok", service: "billing-on-hand-cloud-api" });
   });
 
+  app.get("/health/ready", async (_req, res) => {
+    try {
+      await pool.query("SELECT 1");
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).json({ status: "ready", database: "connected" });
+    } catch {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(503).json({ status: "not_ready", database: "unavailable" });
+    }
+  });
+
   app.use("/api/auth", createCloudAuthRouter({
     pool: cloudPool,
     allowedOrigins: config.allowedOrigins,
