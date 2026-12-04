@@ -1001,6 +1001,24 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(supplierPartyReplay.status, 201);
     assert.deepEqual(await supplierPartyReplay.json(), supplierPartyBody);
 
+    const supplierPartyUpdatePayload = { name:"Integration Liquor Supplier Updated",partyType:"supplier",phone:"9000000002",email:"",address:"",state:"Maharashtra",gstin:"",creditLimit:null,creditDays:null,isActive:true };
+    const supplierPartyUpdateUrl = supplierPartyUrl + "/" + supplierPartyBody.party.id;
+    const supplierPartyUpdate = await fetch(supplierPartyUpdateUrl,{method:"PATCH",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"party-update-supplier-001"
+    },body:JSON.stringify(supplierPartyUpdatePayload)});
+    assert.equal(supplierPartyUpdate.status,200,await supplierPartyUpdate.clone().text());
+    const supplierPartyUpdatedBody = await supplierPartyUpdate.json() as {party:{id:string;name:string;phone:string}};
+    assert.equal(supplierPartyUpdatedBody.party.name,"Integration Liquor Supplier Updated");
+    assert.equal(supplierPartyUpdatedBody.party.phone,"9000000002");
+    const supplierPartyUpdateReplay = await fetch(supplierPartyUpdateUrl,{method:"PATCH",headers:{
+      cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,
+      "x-csrf-token":rotatedCsrf,"content-type":"application/json","Idempotency-Key":"party-update-supplier-001"
+    },body:JSON.stringify(supplierPartyUpdatePayload)});
+    assert.equal(supplierPartyUpdateReplay.status,200);
+    assert.deepEqual(await supplierPartyUpdateReplay.json(),supplierPartyUpdatedBody);
+
+
 
     await adminPool.query(
       "UPDATE public.shops SET business_type='wine_shop' WHERE tenant_id=$1 AND id=$2",
