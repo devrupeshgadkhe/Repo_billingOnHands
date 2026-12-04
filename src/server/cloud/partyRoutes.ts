@@ -300,5 +300,87 @@ export function createPartyRouter(pool: CloudPgPool) {
     }
   });
 
+
+  router.patch("/tenants/:tenantId/shops/:shopId/parties/:partyId", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, partyId } = req.params;
+      if (!UUID_PATTERN.test(tenantId) || !UUID_PATTERN.test(shopId) || !UUID_PATTERN.test(partyId)) {
+        res.status(400).json({ error: "Valid tenant, shop and party IDs are required." });
+        return;
+      }
+      const idempotencyKey = req.get("idempotency-key");
+      if (!idempotencyKey || !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+        res.status(400).json({ error: "A valid Idempotency-Key header is required." });
+        return;
+      }
+      const body = req.body as Record<string, unknown> | null;
+      const allowed = new Set(["name","partyType","phone","email","address","state","gstin","creditLimit","creditDays","isActive"]);
+      if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(k => !allowed.has(k))) {
+        res.status(400).json({ error: "A valid party update object is required." });
+        return;
+      }
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const partyType = typeof body.partyType === "string" ? body.partyType : "";
+      if (!name || name.length > 200 || !PARTY_TYPES.has(partyType)) {
+        res.status(400).json({ error: "Party name and party type are required and must be valid." });
+        return;
+      }
+      const limits = { phone:30,email:320,address:1000,state:100,gstin:15 } as const;
+      const values: Record<string,string> = {};
+      for (const [field,max] of Object.entries(limits)) {
+        const value = body[field];
+        if (value === undefined) values[field] = "";
+        else if (typeof value === "string" && value.length <= max) values[field] = value.trim();
+        else { res.status(400).json({ error: "Party contact fields must be valid strings within the allowed length." }); return; }
+      }
+      let creditLimit: string | null = null;
+      if (body.creditLimit !== undefined && body.creditLimit !== null && body.creditLimit !== "") {
+        creditLimit = String(body.creditLimit);
+        if (!/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(creditLimit)) {
+          res.status(400).json({ error: "Credit limit must be a non-negative amount with up to two decimals." }); return;
+        }
+      }
+      let creditDays: number | null = null;
+      if (body.creditDays !== undefined && body.creditDays !== null && body.creditDays !== "") {
+        creditDays = Number(body.creditDays);
+        if (!Number.isSafeInteger(creditDays) || creditDays < 0 || creditDays > 3650) {
+          res.status(400).json({ error: "Credit days must be an integer from 0 to 3650." }); return;
+        }
+      }
+      const isActive = body.isActive === undefined ? true : body.isActive;
+      if (typeof isActive !== "boolean") { res.status(400).json({ error: "isActive must be a boolean." }); return; }
+      const canonical = { name,partyType,phone:values.phone,email:values.email,address:values.address,state:values.state,gstin:values.gstin,creditLimit,creditDays,isActive };
+      const requestHash = createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+      const userId = String(res.locals.cloudUserId);
+      const result = await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"party.manage",async client=>{
+        await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,idempotencyKey]);
+        const reservation = await client.query<{id:string}>(
+          "INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours') ON CONFLICT(tenant_id,shop_id,idempotency_key) DO NOTHING RETURNING id",
+          [tenantId,shopId,idempotencyKey,requestHash]
+        );
+        if (!reservation.rows[0]) {
+          const prior = await client.query<{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}>(
+            "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",
+            [tenantId,shopId,idempotencyKey]
+          );
+          const existing = prior.rows[0];
+          if (!existing || existing.request_hash !== requestHash) return {status:409,body:{error:"Idempotency key was already used for a different request."}};
+          if (existing.response_status && existing.response_body) return {status:existing.response_status,body:existing.response_body};
+          return {status:409,body:{error:"A request with this idempotency key is still processing."}};
+        }
+        const updated = await client.query<PartyRecord>(
+          "UPDATE public.parties SET name=$4,party_type=$5,phone=$6,email=$7,address=$8,state=$9,gstin=$10,credit_limit=$11,credit_days=$12,is_active=$13,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 RETURNING id,name,party_type,phone,email,address,state,gstin,credit_limit::text AS credit_limit,credit_days,is_active",
+          [tenantId,shopId,partyId,name,partyType,values.phone,values.email,values.address,values.state,values.gstin,creditLimit,creditDays,isActive]
+        );
+        const party=updated.rows[0];
+        if(!party){const out={error:"Party was not found for this shop."};await client.query("UPDATE public.idempotency_keys SET response_status=404,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,idempotencyKey,JSON.stringify(out)]);return{status:404,body:out};}
+        const responseBody={party:toPartyDto(party)};
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'party.updated','party',$4,$5::jsonb,$6)",[tenantId,shopId,userId,partyId,JSON.stringify(responseBody.party),randomUUID()]);
+        await client.query("UPDATE public.idempotency_keys SET response_status=200,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,idempotencyKey,JSON.stringify(responseBody)]);
+        return{status:200,body:responseBody};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    } catch (error) { next(error); }
+  });
   return router;
 }
