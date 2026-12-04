@@ -78,6 +78,7 @@ jobs:
           psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/009_liquor_tax_component_support.sql
           psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/010_liquor_product_identity.sql
           psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/011_liquor_daily_close_reversal.sql
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/012_liquor_formal_returns.sql
 
       - name: Enable disposable runtime login
         run: |
