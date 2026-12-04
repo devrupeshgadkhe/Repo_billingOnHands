@@ -17,6 +17,9 @@ on:
       - "src/server/cloud/**"
       - "package.json"
       - "package-lock.json"
+      - "package.cloud.json"
+      - "Dockerfile.cloud"
+      - ".dockerignore"
       - ".github/workflows/cloud-migration-validation.yml"
   workflow_dispatch:
 
