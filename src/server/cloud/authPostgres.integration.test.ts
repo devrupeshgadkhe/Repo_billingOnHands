@@ -206,7 +206,6 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     app.use("/api/v2", createLiquorRouter(cloudPool));
     app.use("/api/v2", createInvoiceRouter(cloudPool));
     app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
-      console.error("Cloud PostgreSQL integration API error:", error);
       if (res.headersSent) {
         next(error);
         return;
