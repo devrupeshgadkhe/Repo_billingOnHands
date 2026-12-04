@@ -129,7 +129,7 @@ The schema alone does not prove posting safety. After service procedures exist, 
 
 ## 8. Current limitations and honest status
 
-- GitHub Actions has applied the migration chain, including `012_liquor_formal_returns.sql`, to disposable PostgreSQL 15 and 16 services. Schema assertions cover migrations `001`–`012` (PostgreSQL Schema Draft Validation run #57). The cloud PostgreSQL API integration suite passes on PostgreSQL 15 and 16 (Cloud Authentication PostgreSQL Integration run #186), including Wine Shop purchase/sale/returns/closing and general-mode invoice/payment flows.
+- GitHub Actions has applied the migration chain, including `012_liquor_formal_returns.sql`, to disposable PostgreSQL 15 and 16 services. Schema assertions cover migrations `001`–`012` (PostgreSQL Schema Draft Validation run #57). The cloud PostgreSQL API integration suite passes on PostgreSQL 15 and 16 (Cloud Authentication PostgreSQL Integration run #192), including Wine Shop purchase/sale/returns/closing and general-mode invoice/payment flows.
 - The integration suite now exercises formal sale return, supplier purchase return, idempotent replay, over-return rejection, stock movement and party-ledger sign reversal, as well as non-Wine-Shop isolation.
 - CI validation does not prove performance under production load, backup/restore, network resilience, cloud provider configuration, or statutory compliance.
 - No Neon database, production cloud project, credentials, customer tenant, or customer data was created or touched.
