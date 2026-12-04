@@ -1915,6 +1915,11 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
     ).catch(() => undefined);
     await adminPool.query(
+      "DELETE FROM public.misc_transactions WHERE tenant_id IN " +
+      "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
+      ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
+    );
+    await adminPool.query(
       "DELETE FROM public.idempotency_keys WHERE tenant_id IN " +
       "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
