@@ -41,6 +41,21 @@ export function createServiceCentreRouter(pool:CloudPgPool){
    return{status:201,body:{job:updated.rows[0]}};
   });res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
  }catch(e){if((e as any)?.code==="23505"){res.status(409).json({error:"Job number already exists."});return;}next(e);}});
+ router.patch("/tenants/:tenantId/shops/:shopId/service/jobs/:jobId",async(req,res,next)=>{try{
+  const {tenantId,shopId,jobId}=req.params;const b=req.body as any;
+  const allowed=new Set(["diagnosis","workPerformed","technicianName","expectedAt","estimateAmount","warrantyDays","warrantyTerms","internalNotes"]);
+  if(![tenantId,shopId,jobId].every(x=>UUID.test(x))||!b||typeof b!=="object"||Array.isArray(b)||Object.keys(b).length===0||Object.keys(b).some(k=>!allowed.has(k))){res.status(400).json({error:"Only supported job inspection and work fields can be updated."});return;}
+  if((b.diagnosis!==undefined&&!validText(b.diagnosis,3000))||(b.workPerformed!==undefined&&!validText(b.workPerformed,3000))||(b.technicianName!==undefined&&!validText(b.technicianName,160))||(b.expectedAt!==undefined&&b.expectedAt!==null&&!validText(b.expectedAt,40))||(b.estimateAmount!==undefined&&!MONEY.test(String(b.estimateAmount)))||(b.warrantyDays!==undefined&&(!Number.isSafeInteger(Number(b.warrantyDays))||Number(b.warrantyDays)<0||Number(b.warrantyDays)>3650))||(b.warrantyTerms!==undefined&&!validText(b.warrantyTerms,1000))||(b.internalNotes!==undefined&&!validText(b.internalNotes,3000))){res.status(400).json({error:"One or more job update fields are invalid."});return;}
+  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+   if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre mode is required."}};
+   const current=await client.query("SELECT * FROM public.service_jobs WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,jobId]);const job=current.rows[0] as any;
+   if(!job)return{status:404,body:{error:"Job card not found."}};
+   if(job.invoice_id||["delivered","cancelled"].includes(job.status))return{status:409,body:{error:"A billed, delivered or cancelled job cannot be edited."}};
+   const updated=await client.query("UPDATE public.service_jobs SET diagnosis=COALESCE($4,diagnosis),work_performed=COALESCE($5,work_performed),technician_name=COALESCE($6,technician_name),expected_at=CASE WHEN $7::boolean THEN $8::timestamptz ELSE expected_at END,estimate_amount=COALESCE($9,estimate_amount),warranty_days=COALESCE($10,warranty_days),warranty_terms=COALESCE($11,warranty_terms),internal_notes=COALESCE($12,internal_notes),version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 RETURNING *",[tenantId,shopId,jobId,b.diagnosis??null,b.workPerformed??null,b.technicianName??null,Object.hasOwn(b,"expectedAt"),b.expectedAt||null,b.estimateAmount??null,b.warrantyDays??null,b.warrantyTerms??null,b.internalNotes??null]);
+   await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'service.job.details_updated','service_job',$4,$5::jsonb,$6::jsonb,$7)",[tenantId,shopId,String(res.locals.cloudUserId),jobId,JSON.stringify(job),JSON.stringify(updated.rows[0]),randomUUID()]);
+   return{status:200,body:{job:updated.rows[0]}};
+  });res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+ }catch(e){next(e);}});
  router.patch("/tenants/:tenantId/shops/:shopId/service/jobs/:jobId/status",async(req,res,next)=>{try{
   const {tenantId,shopId,jobId}=req.params;const status=String((req.body as any)?.status??"");
   if(![tenantId,shopId,jobId].every(UUID.test.bind(UUID))||!STATUSES.includes(status as any)){res.status(400).json({error:"Valid IDs and job status are required."});return;}
