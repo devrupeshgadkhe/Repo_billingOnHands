@@ -201,6 +201,7 @@ export function createRestaurantRouter(pool: CloudPgPool) {
     } catch (error) { next(error); }
   });
 
+  // Kitchen progress is versioned and audited so connected terminals cannot silently overwrite order state.
   router.patch("/tenants/:tenantId/shops/:shopId/restaurant/orders/:orderId/lines/:lineId/kitchen-status", async (req, res, next) => {
     try {
       const { tenantId, shopId, orderId, lineId } = req.params;
