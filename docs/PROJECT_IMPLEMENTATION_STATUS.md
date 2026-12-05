@@ -687,7 +687,7 @@ The restaurant workflow is connected to the dedicated cloud frontend and Cloud A
 - Re-saving a table cart preserves KOT state for unchanged lines, while new/changed lines remain pending for the next KOT.
 - KOT sends only pending lines and records an immutable audit snapshot; repeat sends are rejected when no pending lines remain.
 - Kitchen progress is persisted per order line with guarded transitions: sent to kitchen → prepared → served. Status changes increment the order version and create audit entries so connected terminals cannot silently overwrite newer kitchen activity.
-- A thermal-printer-friendly 80mm KOT print view is available after KOT dispatch.
+- Thermal-printer-friendly 80mm print views are available for KOT dispatch and the completed customer bill, including invoice number, date, table/customer, item quantities, subtotal, tax and total.
 - Checkout creates the sales invoice and invoice lines, calculates GST components, updates the party ledger, deducts stock-tracked menu items from the default godown and writes stock movements in the same PostgreSQL transaction. A second checkout request safely returns the existing invoice instead of posting a duplicate.
 - Cloud UI exposes Restaurant Tables only for Restaurant shops. Local Electron/JSON routes and other business modes were not changed.
 
@@ -696,7 +696,7 @@ The restaurant checkout uses the configured default godown for stock-tracked men
 **Verification evidence:**
 - Cloud Migration Foundation Validation run [47471083008](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47471083008): TypeScript lint, cloud foundation unit tests, production application build and standalone Cloud API bundle build passed.
 - Cloud Authentication PostgreSQL Integration run [47471083082](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47471083082): all migrations, cloud tests, restaurant schema guardrails and real HTTP integration passed on PostgreSQL 15 and 16, including save/reopen, KOT replay protection, prepared/served transitions, invalid transition rejection, atomic checkout, invoice creation and stock deduction.
-- Cloud Frontend Validation run [47470947776](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47470947776): TypeScript validation, production multi-page build and Chromium E2E passed, including restaurant save/reopen, KOT dispatch, kitchen progress controls, print action and checkout.
+- Cloud Frontend Validation run [47471343281](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47471343281): TypeScript validation, production multi-page build and Chromium E2E passed, including restaurant save/reopen, KOT dispatch, prepared/served controls, KOT printing, checkout and customer bill printing.
 
 ### Remaining Phase 1 gates
 
