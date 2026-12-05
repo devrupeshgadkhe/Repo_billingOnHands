@@ -40,7 +40,8 @@ async function isRestaurantShop(client: CloudPgClient, tenantId: string, shopId:
   const result = await client.query<{ business_type: string }>("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2", [tenantId, shopId]);
   return result.rows[0]?.business_type === "restaurant";
 }
-\nexport function createRestaurantRouter(pool: CloudPgPool) {
+
+export function createRestaurantRouter(pool: CloudPgPool) {
   const router = Router();
   router.use(createCloudSessionMiddleware(pool));
 
@@ -55,7 +56,8 @@ async function isRestaurantShop(client: CloudPgClient, tenantId: string, shopId:
       if (!tableNumber || tableNumber.length > 40 || section.length > 80 || !Number.isSafeInteger(capacity) || capacity < 1 || capacity > 100) {
         res.status(400).json({ error: "Table number, section and capacity must be valid." }); return;
       }
-      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {\n        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
+      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {
+        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
         const inserted = await client.query<{ id: string; table_number: string; section: string | null; capacity: number; status: string; version: number }>("INSERT INTO public.restaurant_tables(tenant_id,shop_id,table_number,section,capacity) VALUES($1,$2,$3,$4,$5) RETURNING id,table_number,section,capacity,status,version", [tenantId, shopId, tableNumber, section || null, capacity]);
         const table = inserted.rows[0];
         await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.table.created','restaurant_table',$4,$5::jsonb,$6)", [tenantId, shopId, String(res.locals.cloudUserId), table.id, JSON.stringify(table), randomUUID()]);
@@ -72,7 +74,8 @@ async function isRestaurantShop(client: CloudPgClient, tenantId: string, shopId:
       if (![tenantId, shopId, tableId].every(v => UUID.test(v))) { res.status(400).json({ error: "Valid tenant, shop and table IDs are required." }); return; }
       const status = String(body?.status ?? "");
       if (!["available","reserved","cleaning"].includes(status)) { res.status(400).json({ error: "Table status must be available, reserved or cleaning." }); return; }
-      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {\n        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
+      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {
+        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
         const updated = await client.query("UPDATE public.restaurant_tables SET status=$4,version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND active_order_id IS NULL RETURNING id,table_number,section,capacity,status,version", [tenantId, shopId, tableId, status]);
         if (!updated.rows[0]) return { status: 409, body: { error: "Table was not found or has an active order. Close the order before changing its status." } };
         await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.table.status_changed','restaurant_table',$4,$5::jsonb,$6)", [tenantId, shopId, String(res.locals.cloudUserId), tableId, JSON.stringify(updated.rows[0]), randomUUID()]);
@@ -86,7 +89,8 @@ async function isRestaurantShop(client: CloudPgClient, tenantId: string, shopId:
     try {
       const { tenantId, shopId } = req.params;
       if (!UUID.test(tenantId) || !UUID.test(shopId)) { res.status(400).json({ error: "Valid tenant and shop IDs are required." }); return; }
-      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {\n        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
+      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {
+        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
         const mode = await client.query<{ business_type: string }>("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2", [tenantId, shopId]);
         if (mode.rows[0]?.business_type !== "restaurant") return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
         const rows = await client.query("SELECT t.id,t.table_number,t.section,t.capacity,t.status,t.version,t.active_order_id,o.order_number,o.customer_name_snapshot,o.total_amount::text,o.version AS order_version FROM public.restaurant_tables t LEFT JOIN public.restaurant_orders o ON o.tenant_id=t.tenant_id AND o.shop_id=t.shop_id AND o.id=t.active_order_id WHERE t.tenant_id=$1 AND t.shop_id=$2 ORDER BY t.section NULLS FIRST,t.table_number", [tenantId, shopId]);
@@ -100,7 +104,8 @@ async function isRestaurantShop(client: CloudPgClient, tenantId: string, shopId:
     try {
       const { tenantId, shopId, orderId } = req.params;
       if (![tenantId, shopId, orderId].every(v => UUID.test(v))) { res.status(400).json({ error: "Valid tenant, shop and order IDs are required." }); return; }
-      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {\n        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
+      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {
+        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
         const order = await client.query("SELECT id,table_id,order_number,order_type,status,customer_party_id,customer_name_snapshot,notes,notes_snapshot,extra_charges,subtotal::text,total_amount::text,version,draft_snapshot,legacy_invoice_number FROM public.restaurant_orders WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, orderId]);
         if (!order.rows[0]) return { status: 404, body: { error: "Restaurant order was not found." } };
         const lines = await client.query("SELECT id,line_number,item_id,item_name_snapshot,quantity::text,unit,unit_price::text,portion_label,modifiers,kitchen_station,line_status,notes FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3 ORDER BY line_number", [tenantId, shopId, orderId]);
@@ -133,7 +138,8 @@ async function isRestaurantShop(client: CloudPgClient, tenantId: string, shopId:
       }
       const { subtotal, total } = calculateRestaurantDraftTotals(lines);
       const userId = String(res.locals.cloudUserId);
-      const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "restaurant.order.manage", async client => {\n        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
+      const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "restaurant.order.manage", async client => {
+        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
         const table = await client.query<{ id: string; status: string; active_order_id: string | null; version: number }>("SELECT id,status,active_order_id,version FROM public.restaurant_tables WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE", [tenantId, shopId, tableId]);
         if (!table.rows[0]) return { status: 404, body: { error: "Table was not found." } };
         let savedId = orderId;
@@ -175,7 +181,8 @@ async function isRestaurantShop(client: CloudPgClient, tenantId: string, shopId:
       const { tenantId, shopId, orderId } = req.params;
       if (![tenantId, shopId, orderId].every(v => UUID.test(v))) { res.status(400).json({ error: "Valid tenant, shop and order IDs are required." }); return; }
       const userId = String(res.locals.cloudUserId);
-      const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "restaurant.kot.manage", async client => {\n        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
+      const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "restaurant.kot.manage", async client => {
+        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
         const order = await client.query<{ status: string; version: number }>("SELECT status,version FROM public.restaurant_orders WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE", [tenantId, shopId, orderId]);
         if (!order.rows[0]) return { status: 404, body: { error: "Order was not found." } };
         if (!["open","submitted"].includes(order.rows[0].status)) return { status: 409, body: { error: "Closed orders cannot be sent to kitchen." } };
@@ -198,7 +205,8 @@ async function isRestaurantShop(client: CloudPgClient, tenantId: string, shopId:
       const invoiceDate = typeof body?.invoiceDate === "string" ? body.invoiceDate : "";
       if (!invoiceNumber || invoiceNumber.length > 80 || !/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate) || Number.isNaN(Date.parse(invoiceDate + "T00:00:00Z"))) { res.status(400).json({ error: "A valid invoice number and date are required." }); return; }
       const userId = String(res.locals.cloudUserId);
-      const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "sales.create", async client => {\n        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
+      const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "sales.create", async client => {
+        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
         const orderResult = await client.query<{ id: string; table_id: string | null; order_number: string; order_type: string; status: string; customer_party_id: string | null; customer_name_snapshot: string | null; subtotal: string; version: number; invoice_id: string | null }>("SELECT id,table_id,order_number,order_type,status,customer_party_id,customer_name_snapshot,subtotal::text,version,invoice_id FROM public.restaurant_orders WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE", [tenantId, shopId, orderId]);
         const order = orderResult.rows[0];
         if (!order) return { status: 404, body: { error: "Order was not found." } };
