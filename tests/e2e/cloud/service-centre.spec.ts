@@ -44,7 +44,7 @@ test("creates a flexible service job, posts its GST invoice and manages warranty
  await page.getByLabel("Service category").fill("Mobile Repair");
  await page.getByLabel("Asset / vehicle type").fill("Mobile Phone");
  await page.getByLabel("Customer complaint").fill("Screen damaged");
- await page.getByLabel("Type").selectOption("part");
+ await page.locator("select").filter({ has: page.locator('option[value="part"]') }).selectOption("part");
  await page.getByLabel("Catalogue item").selectOption(partId);
  await page.getByRole("button",{name:"Create job card"}).click();
  await expect(page.getByText("SC-E2E-001")).toBeVisible();
