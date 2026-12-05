@@ -603,7 +603,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const serviceApi = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/service";
     const serviceHeaders = {...commonHeaders,cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,"x-csrf-token":rotatedCsrf,"content-type":"application/json"};
     console.log("SERVICE_INTEGRATION: posting job card");
-    const serviceJobResponse = await fetch(serviceApi+"/jobs",{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-job-create-001"},body:JSON.stringify({
+    const serviceJobResponse = await fetch(serviceApi+"/jobs",{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-job-create-001"},signal:AbortSignal.timeout(15000),body:JSON.stringify({
       jobNumber:"SC-INT-001",customerPartyId:servicePartyId,customerName:"Seed Customer",customerPhone:"9876543210",
       serviceCategory:"Electronics Repair",assetType:"Mobile Phone",assetBrand:"Test Brand",assetModel:"Test Model",assetIdentifier:"IMEI-INT-001",
       complaint:"Display is damaged",diagnosis:"Cracked display",workPerformed:"Replace display assembly",technicianName:"Technician One",expectedAt:"",estimateAmount:"700",advanceAmount:"0",warrantyDays:30,warrantyTerms:"30 day service warranty",internalNotes:"",
