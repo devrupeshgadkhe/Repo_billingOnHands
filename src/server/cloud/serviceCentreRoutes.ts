@@ -89,7 +89,7 @@ export function createServiceCentreRouter(pool:CloudPgPool){
    await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'service.job.invoice_linked','service_job',$4,$5::jsonb,$6::jsonb,$7)",[tenantId,shopId,String(res.locals.cloudUserId),jobId,JSON.stringify(job),JSON.stringify(updated.rows[0]),randomUUID()]);
    return{status:200,body:{job:updated.rows[0],invoice:{id:invoice.id,invoiceNumber:invoice.invoice_number,status:invoice.status}}};
   });res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
- }catch(e){next(e);}});
+ }catch(e){if((e as any)?.code==="23505"){res.status(409).json({error:"This invoice is already linked to another job card."});return;}next(e);}});
  router.get("/tenants/:tenantId/shops/:shopId/service/jobs/:jobId/warranty-claims",async(req,res,next)=>{try{
   const {tenantId,shopId,jobId}=req.params;if(![tenantId,shopId,jobId].every(x=>UUID.test(x))){res.status(400).json({error:"Valid tenant, shop and job IDs are required."});return;}
   const result=await withServiceShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},async client=>{
