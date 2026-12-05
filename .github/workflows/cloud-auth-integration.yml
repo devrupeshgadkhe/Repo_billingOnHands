@@ -26,6 +26,7 @@ jobs:
   cloud-auth-postgres:
     name: Cloud auth integration — PostgreSQL ${{ matrix.postgres }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
