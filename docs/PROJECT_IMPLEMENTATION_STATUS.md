@@ -677,3 +677,26 @@ This checkpoint records the current implementation state. It does **not** mean t
 - Latest observed main head remains 524a91b1bbc847f72650b6d27c8a0ef39640c6b0; pre-production remains 49bb88d2d8957bace3b295fe60686eb4cfb000e3.
 - All checkpoint changes are confined to cloud-migration-phase1. No merge, production deployment, Neon/Supabase project, live database credential, customer-data migration or installer/release change was performed.
 - Keep this branch isolated until the remaining module, import, offline and operational gates are verified. Do not treat CI against disposable PostgreSQL as authorization to deploy or migrate real customer data.
+
+## Restaurant Cloud Migration — implementation slice (2026-12-05)
+
+The restaurant workflow has now been connected to the dedicated cloud frontend and Cloud API on `cloud-migration-phase1`:
+
+- Table setup (create table), status management (available / reserved / cleaning), and live table overview.
+- Durable order save and reopen with item snapshots, customer/notes, optimistic version checks and conflict responses for concurrent edits.
+- Re-saving a table cart preserves KOT state for unchanged lines, while new/changed lines remain pending for the next KOT.
+- KOT sends only pending lines and records an immutable audit snapshot; repeat sends are rejected when no pending lines remain.
+- Checkout creates the sales invoice and invoice lines, calculates GST components, updates the party ledger, deducts stock-tracked menu items from the default godown and writes stock movements in the same PostgreSQL transaction. A second checkout request safely returns the existing invoice instead of posting a duplicate.
+- Cloud UI now exposes Restaurant Tables only for Restaurant shops. Local Electron/JSON routes and other business modes were not changed.
+- Added draft-validation unit tests, a PostgreSQL schema guardrail test for restaurant constraints/RLS and a Playwright restaurant journey covering save, KOT and checkout.
+
+The restaurant checkout uses the configured default godown for stock-tracked menu items. It intentionally fails closed when that location or sufficient stock is unavailable; recipe/ingredient-level consumption is a separate remaining module and is not implied by menu-item stock deduction.
+
+**Verification is pending for the newest restaurant implementation commit.** The current CI runs must complete successfully on TypeScript lint, cloud unit tests, full production build, standalone Cloud API build, PostgreSQL 15/16 migrations/integration and Chromium browser E2E before this slice is considered verified.
+
+### Remaining Phase 1 gates
+
+- Full integration test of the restaurant HTTP routes against disposable PostgreSQL with seeded restaurant shop/table/product fixtures; current tests include validation helpers, schema guardrails and mocked browser journey.
+- Kitchen lifecycle updates beyond KOT dispatch (prepared / served / cancelled), KOT print layout and restaurant bill print/PDF parity.
+- Recipe/ingredient stock consumption, restaurant-specific charges/discounts and split/partial payment workflow.
+- Remaining non-liquor modules, local JSON import/reconciliation, offline SQLite sync design and production operational/security gates listed above.
