@@ -87,7 +87,6 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     await adminPool.query("UPDATE public.restaurant_tables SET active_order_id=NULL WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.restaurant_order_lines WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.restaurant_orders WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
-    await adminPool.query("DELETE FROM public.restaurant_tables WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.service_warranty_claims WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.service_job_lines WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.service_jobs WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
@@ -103,6 +102,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     await adminPool.query("DELETE FROM public.invoice_lines WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.invoices WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2)) AND document_type IN ('sale_return','purchase_return')", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.invoices WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.restaurant_tables WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.restaurant_tables WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.liquor_daily_closing_lines WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.liquor_daily_closings WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
@@ -594,7 +594,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     await adminPool.query("UPDATE public.shops SET business_type='service_center' WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
     const serviceParty = await adminPool.query<{id:string}>("SELECT id FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND name='Seed Customer'",[tenantId,shopId]);
     const servicePartyId = serviceParty.rows[0]?.id; assert.ok(servicePartyId);
-    const serviceGodown = await adminPool.query<{id:string}>("INSERT INTO public.godowns(tenant_id,shop_id,name,is_default) VALUES($1,$2,'Service Main',true) RETURNING id",[tenantId,shopId]);
+    const serviceGodown = await adminPool.query<{id:string}>("INSERT INTO public.godowns(tenant_id,shop_id,name,is_default) VALUES($1,$2,'Service Main',false) RETURNING id",[tenantId,shopId]);
     const serviceGodownId = serviceGodown.rows[0]?.id; assert.ok(serviceGodownId);
     const servicePart = await adminPool.query<{id:string}>("INSERT INTO public.items(tenant_id,shop_id,name,base_unit,purchase_price,sale_price,gst_rate,track_stock,is_available) VALUES($1,$2,'Replacement Display','pcs',80,100,5,true,true) RETURNING id",[tenantId,shopId]);
     const servicePartId = servicePart.rows[0]?.id; assert.ok(servicePartId);
