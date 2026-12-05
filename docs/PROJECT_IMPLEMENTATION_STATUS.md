@@ -680,19 +680,23 @@ This checkpoint records the current implementation state. It does **not** mean t
 
 ## Restaurant Cloud Migration — implementation slice (2026-12-05)
 
-The restaurant workflow has now been connected to the dedicated cloud frontend and Cloud API on `cloud-migration-phase1`:
+The restaurant workflow is connected to the dedicated cloud frontend and Cloud API on `cloud-migration-phase1`:
 
-- Table setup (create table), status management (available / reserved / cleaning), and live table overview.
+- Table setup, status management (available / reserved / cleaning), and live table overview.
 - Durable order save and reopen with item snapshots, customer/notes, optimistic version checks and conflict responses for concurrent edits.
 - Re-saving a table cart preserves KOT state for unchanged lines, while new/changed lines remain pending for the next KOT.
 - KOT sends only pending lines and records an immutable audit snapshot; repeat sends are rejected when no pending lines remain.
+- Kitchen progress is persisted per order line with guarded transitions: sent to kitchen → prepared → served. Status changes increment the order version and create audit entries so connected terminals cannot silently overwrite newer kitchen activity.
+- A thermal-printer-friendly 80mm KOT print view is available after KOT dispatch.
 - Checkout creates the sales invoice and invoice lines, calculates GST components, updates the party ledger, deducts stock-tracked menu items from the default godown and writes stock movements in the same PostgreSQL transaction. A second checkout request safely returns the existing invoice instead of posting a duplicate.
-- Cloud UI now exposes Restaurant Tables only for Restaurant shops. Local Electron/JSON routes and other business modes were not changed.
-- Added draft-validation unit tests, a PostgreSQL schema guardrail test for restaurant constraints/RLS and a Playwright restaurant journey covering save, KOT and checkout.
+- Cloud UI exposes Restaurant Tables only for Restaurant shops. Local Electron/JSON routes and other business modes were not changed.
 
 The restaurant checkout uses the configured default godown for stock-tracked menu items. It intentionally fails closed when that location or sufficient stock is unavailable; recipe/ingredient-level consumption is a separate remaining module and is not implied by menu-item stock deduction.
 
-**Verification evidence:**\n- Cloud Migration Foundation Validation run [47470245779](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47470245779): success — TypeScript lint, cloud unit tests, production application build and isolated Cloud API bundle build.\n- Cloud Authentication PostgreSQL Integration run [47470245792](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47470245792): success on PostgreSQL 15 and 16 — all migrations, unit/config tests, schema guardrails and real HTTP integration including restaurant table listing, save/reopen, stale-version conflict, KOT dispatch/replay protection, atomic checkout, invoice creation and stock deduction.\n- Cloud Frontend Validation run [47470249583](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47470249583): success — TypeScript validation, production multi-page build and Chromium E2E including restaurant save/reopen/KOT/checkout.\n- Cloud Frontend Validation run [47470335965](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47470335965): success on the final document-number UI adjustment — TypeScript validation, production build and Chromium E2E all passed.
+**Verification evidence:**
+- Cloud Migration Foundation Validation run [47471083008](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47471083008): TypeScript lint, cloud foundation unit tests, production application build and standalone Cloud API bundle build passed.
+- Cloud Authentication PostgreSQL Integration run [47471083082](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47471083082): all migrations, cloud tests, restaurant schema guardrails and real HTTP integration passed on PostgreSQL 15 and 16, including save/reopen, KOT replay protection, prepared/served transitions, invalid transition rejection, atomic checkout, invoice creation and stock deduction.
+- Cloud Frontend Validation run [47470947776](https://github.com/devrupeshgadkhe/Repo_billingOnHands/actions/runs/47470947776): TypeScript validation, production multi-page build and Chromium E2E passed, including restaurant save/reopen, KOT dispatch, kitchen progress controls, print action and checkout.
 
 ### Remaining Phase 1 gates
 
