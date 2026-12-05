@@ -48,10 +48,68 @@ export function createServiceCentreRouter(pool:CloudPgPool){
    const current=await client.query("SELECT * FROM public.service_jobs WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,jobId]);const job=current.rows[0] as any;
    if(!job)return{status:404,body:{error:"Job card not found."}};
    if(!TRANSITIONS[job.status]?.includes(status))return{status:409,body:{error:"This job status transition is not allowed."}};
+   if(status==="delivered"&&!job.invoice_id)return{status:409,body:{error:"Post and link the final sales invoice before delivering this job."}};
    const updated=await client.query("UPDATE public.service_jobs SET status=$4,version=version+1,updated_at=now(),completed_at=CASE WHEN $4='delivered' THEN now() ELSE completed_at END WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 RETURNING *",[tenantId,shopId,jobId,status]);
    await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'service.job.status_changed','service_job',$4,$5::jsonb,$6::jsonb,$7)",[tenantId,shopId,String(res.locals.cloudUserId),jobId,JSON.stringify(job),JSON.stringify(updated.rows[0]),randomUUID()]);
    return{status:200,body:{job:updated.rows[0]}};
   });res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
  }catch(e){next(e);}});
+
+ router.post("/tenants/:tenantId/shops/:shopId/service/jobs/:jobId/invoice",async(req,res,next)=>{try{
+  const {tenantId,shopId,jobId}=req.params;const invoiceId=String((req.body as any)?.invoiceId??"");
+  if(![tenantId,shopId,jobId,invoiceId].every(x=>UUID.test(x))){res.status(400).json({error:"Valid tenant, shop, job and invoice IDs are required."});return;}
+  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+   if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre mode is required."}};
+   const jobResult=await client.query("SELECT * FROM public.service_jobs WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,jobId]);
+   const job=jobResult.rows[0] as any;if(!job)return{status:404,body:{error:"Job card not found."}};
+   if(job.invoice_id)return{status:409,body:{error:"An invoice is already linked to this job card.",invoiceId:job.invoice_id}};
+   const invoiceResult=await client.query("SELECT id,document_type,party_id,invoice_number,status FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,invoiceId]);
+   const invoice=invoiceResult.rows[0] as any;
+   if(!invoice||invoice.document_type!=="sale"||invoice.status==="cancelled")return{status:400,body:{error:"Select a valid posted sales invoice."}};
+   if(job.customer_party_id&&invoice.party_id!==job.customer_party_id)return{status:400,body:{error:"Invoice customer does not match the job card customer."}};
+   const updated=await client.query("UPDATE public.service_jobs SET invoice_id=$4,invoice_number_snapshot=$5,billed_at=now(),final_amount=(SELECT total_amount FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$4),version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 RETURNING *",[tenantId,shopId,jobId,invoiceId,invoice.invoice_number]);
+   await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'service.job.invoice_linked','service_job',$4,$5::jsonb,$6::jsonb,$7)",[tenantId,shopId,String(res.locals.cloudUserId),jobId,JSON.stringify(job),JSON.stringify(updated.rows[0]),randomUUID()]);
+   return{status:200,body:{job:updated.rows[0],invoice:{id:invoice.id,invoiceNumber:invoice.invoice_number,status:invoice.status}}};
+  });res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+ }catch(e){next(e);}});
+ router.get("/tenants/:tenantId/shops/:shopId/service/jobs/:jobId/warranty-claims",async(req,res,next)=>{try{
+  const {tenantId,shopId,jobId}=req.params;if(![tenantId,shopId,jobId].every(x=>UUID.test(x))){res.status(400).json({error:"Valid tenant, shop and job IDs are required."});return;}
+  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+   if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre mode is required."}};
+   const rows=await client.query("SELECT * FROM public.service_warranty_claims WHERE tenant_id=$1 AND shop_id=$2 AND job_id=$3 ORDER BY reported_at DESC",[tenantId,shopId,jobId]);
+   return{status:200,body:{items:rows.rows}};
+  });res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+ }catch(e){next(e);}});
+ router.post("/tenants/:tenantId/shops/:shopId/service/jobs/:jobId/warranty-claims",async(req,res,next)=>{try{
+  const {tenantId,shopId,jobId}=req.params;const b=req.body as any;
+  if(![tenantId,shopId,jobId].every(x=>UUID.test(x))||!b||!validText(b.claimNumber,60,true)||!validText(b.issueDescription,3000,true)){res.status(400).json({error:"A claim number and issue description are required."});return;}
+  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+   if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre mode is required."}};
+   const jobResult=await client.query("SELECT * FROM public.service_jobs WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,jobId]);const job=jobResult.rows[0] as any;
+   if(!job)return{status:404,body:{error:"Job card not found."}};
+   if(!job.invoice_id||Number(job.warranty_days)<=0||!job.billed_at)return{status:409,body:{error:"A billed job with an active warranty is required."}};
+   const expiry=new Date(new Date(job.billed_at).getTime()+Number(job.warranty_days)*86400000);
+   if(expiry.getTime()<Date.now())return{status:409,body:{error:"The job card warranty period has expired."}};
+   const id=randomUUID();const claim=await client.query("INSERT INTO public.service_warranty_claims(id,tenant_id,shop_id,job_id,claim_number,issue_description,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$7) RETURNING *",[id,tenantId,shopId,jobId,b.claimNumber.trim(),b.issueDescription.trim(),String(res.locals.cloudUserId)]);
+   await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'service.warranty_claim.created','service_warranty_claim',$4,$5::jsonb,$6)",[tenantId,shopId,String(res.locals.cloudUserId),id,JSON.stringify(claim.rows[0]),randomUUID()]);
+   return{status:201,body:{claim:claim.rows[0],warrantyExpiresAt:expiry.toISOString()}};
+  });res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+ }catch(e){if((e as any)?.code==="23505"){res.status(409).json({error:"Claim number already exists."});return;}next(e);}});
+ router.patch("/tenants/:tenantId/shops/:shopId/service/warranty-claims/:claimId",async(req,res,next)=>{try{
+  const {tenantId,shopId,claimId}=req.params;const b=req.body as any;const status=String(b?.status??"");const resolution=typeof b?.resolutionNotes==="string"?b.resolutionNotes.trim():"";
+  const transitions:Record<string,string[]>={received:["inspection","rejected"],inspection:["approved","rejected"],approved:["in_progress","rejected"],in_progress:["resolved"],resolved:["closed"],rejected:[],closed:[]};
+  if(![tenantId,shopId,claimId].every(x=>UUID.test(x))||!Object.hasOwn(transitions,status)&&!["received","inspection","approved","rejected","in_progress","resolved","closed"].includes(status)||resolution.length>3000){res.status(400).json({error:"Valid warranty claim status and resolution are required."});return;}
+  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+   if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre mode is required."}};
+   const current=await client.query("SELECT * FROM public.service_warranty_claims WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,claimId]);const claim=current.rows[0] as any;
+   if(!claim)return{status:404,body:{error:"Warranty claim not found."}};
+   if(!transitions[claim.status]?.includes(status))return{status:409,body:{error:"This warranty claim transition is not allowed."}};
+   if(status==="resolved"&&!resolution)return{status:400,body:{error:"Resolution notes are required to resolve a claim."}};
+   const updated=await client.query("UPDATE public.service_warranty_claims SET status=$4,resolution_notes=$5,resolved_at=CASE WHEN $4='resolved' THEN now() ELSE resolved_at END,updated_by=$6,version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 RETURNING *",[tenantId,shopId,claimId,status,resolution,String(res.locals.cloudUserId)]);
+   await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'service.warranty_claim.updated','service_warranty_claim',$4,$5::jsonb,$6::jsonb,$7)",[tenantId,shopId,String(res.locals.cloudUserId),claimId,JSON.stringify(claim),JSON.stringify(updated.rows[0]),randomUUID()]);
+   return{status:200,body:{claim:updated.rows[0]}};
+  });res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+ }catch(e){next(e);}});
+
  return router;
 }
