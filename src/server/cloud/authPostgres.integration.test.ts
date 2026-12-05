@@ -317,6 +317,86 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.match(sessionToken, /^[A-Za-z0-9_-]{43}$/);
     assert.equal(JSON.stringify(loginBody).includes(sessionToken), false);
 
+    const restaurantApiBase = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + restaurantShopId + "/restaurant";
+    const restaurantHeaders = {
+      ...commonHeaders,
+      cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+      "x-csrf-token": rotatedCsrf,
+      "content-type": "application/json"
+    };
+    const restaurantTables = await fetch(restaurantApiBase + "/tables", { headers: restaurantHeaders });
+    assert.equal(restaurantTables.status, 200);
+    const restaurantTableList = await restaurantTables.json() as { items: Array<{ id: string; status: string }> };
+    assert.equal(restaurantTableList.items[0]?.id, restaurantTableId);
+    assert.equal(restaurantTableList.items[0]?.status, "available");
+
+    const restaurantDraft = {
+      orderId: null,
+      expectedVersion: 0,
+      orderNumber: "REST-ORDER-001",
+      orderType: "dine_in",
+      customerName: "Integration Guest",
+      notes: "No onion",
+      lines: [{
+        itemId: restaurantItemId,
+        itemName: "Paneer Tikka",
+        quantity: "2",
+        unit: "plate",
+        unitPrice: "180.00",
+        portionLabel: "Full",
+        modifiers: [],
+        kitchenStation: "Tandoor",
+        notes: "No onion"
+      }]
+    };
+    const savedRestaurantOrder = await fetch(restaurantApiBase + "/tables/" + restaurantTableId + "/order", {
+      method: "PUT", headers: restaurantHeaders, body: JSON.stringify(restaurantDraft)
+    });
+    assert.equal(savedRestaurantOrder.status, 200);
+    const savedRestaurantBody = await savedRestaurantOrder.json() as { orderId: string; version: number };
+    assert.ok(savedRestaurantBody.orderId);
+    assert.equal(savedRestaurantBody.version, 1);
+
+    const reopenedRestaurantOrder = await fetch(restaurantApiBase + "/orders/" + savedRestaurantBody.orderId, { headers: restaurantHeaders });
+    assert.equal(reopenedRestaurantOrder.status, 200);
+    const reopenedRestaurantBody = await reopenedRestaurantOrder.json() as { order: { customer_name_snapshot: string; version: number }; lines: Array<{ item_name_snapshot: string; quantity: string; line_status: string }> };
+    assert.equal(reopenedRestaurantBody.order.customer_name_snapshot, "Integration Guest");
+    assert.equal(reopenedRestaurantBody.lines[0]?.item_name_snapshot, "Paneer Tikka");
+    assert.equal(Number(reopenedRestaurantBody.lines[0]?.quantity), 2);
+
+    const staleRestaurantSave = await fetch(restaurantApiBase + "/tables/" + restaurantTableId + "/order", {
+      method: "PUT", headers: restaurantHeaders, body: JSON.stringify({ ...restaurantDraft, orderId: savedRestaurantBody.orderId })
+    });
+    assert.equal(staleRestaurantSave.status, 409);
+
+    const restaurantKot = await fetch(restaurantApiBase + "/orders/" + savedRestaurantBody.orderId + "/kot", {
+      method: "POST", headers: restaurantHeaders, body: "{}"
+    });
+    assert.equal(restaurantKot.status, 200);
+    const restaurantKotBody = await restaurantKot.json() as { sent: number };
+    assert.equal(restaurantKotBody.sent, 1);
+    const restaurantKotDuplicate = await fetch(restaurantApiBase + "/orders/" + savedRestaurantBody.orderId + "/kot", {
+      method: "POST", headers: restaurantHeaders, body: "{}"
+    });
+    assert.equal(restaurantKotDuplicate.status, 409);
+
+    const restaurantCheckout = await fetch(restaurantApiBase + "/orders/" + savedRestaurantBody.orderId + "/checkout", {
+      method: "POST", headers: restaurantHeaders,
+      body: JSON.stringify({ invoiceNumber: "REST-INV-001", invoiceDate: "2026-12-05" })
+    });
+    assert.equal(restaurantCheckout.status, 201);
+    const restaurantCheckoutBody = await restaurantCheckout.json() as { invoiceId: string; total: string };
+    assert.ok(restaurantCheckoutBody.invoiceId);
+    assert.equal(restaurantCheckoutBody.total, "378.00");
+    const restaurantStock = await adminPool.query<{ quantity: string }>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL", [tenantId, restaurantShopId, restaurantItemId, restaurantGodownId]);
+    assert.equal(Number(restaurantStock.rows[0]?.quantity), 8);
+    const duplicateRestaurantCheckout = await fetch(restaurantApiBase + "/orders/" + savedRestaurantBody.orderId + "/checkout", {
+      method: "POST", headers: restaurantHeaders,
+      body: JSON.stringify({ invoiceNumber: "REST-INV-001", invoiceDate: "2026-12-05" })
+    });
+    assert.equal(duplicateRestaurantCheckout.status, 200);
+    assert.equal((await duplicateRestaurantCheckout.json() as { alreadyCheckedOut: boolean }).alreadyCheckedOut, true);
+
     const nonWineLiquorList = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/products",
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
