@@ -9,6 +9,7 @@ const MONEY = /^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,2})?$/;
 const QTY = /^(?:0|[1-9]\\d{0,8})(?:\\.\\d{1,3})?$/;
 type DraftLine = { itemId: string; itemName: string; quantity: string; unit: string; unitPrice: string; portionLabel: string; modifiers: unknown[]; kitchenStation: string; notes: string };
 function round2(value: number) { return Math.round((value + Number.EPSILON) * 100) / 100; }
+function lineSignature(line: { itemId?: string; item_id?: string | null; itemName?: string; item_name_snapshot?: string; quantity: string; unit: string; unitPrice?: string; unit_price?: string; portionLabel?: string | null; portion_label?: string | null; modifiers: unknown; kitchenStation?: string | null; kitchen_station?: string | null; notes: string | null }) { return JSON.stringify([line.itemId ?? line.item_id,line.itemName ?? line.item_name_snapshot,Number(line.quantity),line.unit,Number(line.unitPrice ?? line.unit_price),line.portionLabel ?? line.portion_label,line.modifiers,line.kitchenStation ?? line.kitchen_station,line.notes]); }
 export function parseRestaurantDraftLines(input: unknown): DraftLine[] | null {
   if (!Array.isArray(input) || input.length < 1 || input.length > 150) return null;
   const lines: DraftLine[] = [];
@@ -104,7 +105,7 @@ export function createRestaurantRouter(pool: CloudPgPool) {
           nextVersion = locked.rows[0].version + 1;
           await client.query("UPDATE public.restaurant_orders SET customer_party_id=$4,customer_name_snapshot=$5,notes=$6,notes_snapshot=$6,subtotal=$7,total_amount=$8,version=$9,draft_snapshot=$10::jsonb,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, savedId, customerPartyId, customerName, notes, subtotal, total, nextVersion, JSON.stringify({ lines, customerPartyId, customerName, notes })]);
           const previousLines = await client.query<{ item_id: string | null; item_name_snapshot: string; quantity: string; unit: string; unit_price: string; portion_label: string | null; modifiers: unknown; kitchen_station: string | null; line_status: string; notes: string | null }>("SELECT item_id,item_name_snapshot,quantity::text,unit,unit_price::text,portion_label,modifiers,kitchen_station,line_status,notes FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3 ORDER BY line_number", [tenantId, shopId, savedId]);
-          previousStatus = new Map(previousLines.rows.map(line => [JSON.stringify([line.item_id,line.item_name_snapshot,line.quantity,line.unit,line.unit_price,line.portion_label,line.modifiers,line.kitchen_station,line.notes]), line.line_status]));
+          previousStatus = new Map(previousLines.rows.map(line => [lineSignature(line), line.line_status]));
           await client.query("DELETE FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3", [tenantId, shopId, savedId]);
         } else {
           if (expectedVersion !== 0 || table.rows[0].active_order_id) return { status: 409, body: { error: "This table already has an active order. Reopen that order instead." } };
@@ -117,7 +118,7 @@ export function createRestaurantRouter(pool: CloudPgPool) {
         const startLine = await client.query<{ next_line: number }>("SELECT COALESCE(max(line_number),0)::int+1 AS next_line FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3", [tenantId, shopId, savedId]);
         let lineNumber = startLine.rows[0]?.next_line ?? 1;
         for (const line of lines) {
-          const lineStatus = previousStatus.get(JSON.stringify([line.itemId,line.itemName,line.quantity,line.unit,line.unitPrice,line.portionLabel || null,line.modifiers,line.kitchenStation || null,line.notes])) ?? "pending";
+          const lineStatus = previousStatus.get(lineSignature(line)) ?? "pending";
           await client.query("INSERT INTO public.restaurant_order_lines(tenant_id,shop_id,order_id,line_number,item_id,item_name_snapshot,quantity,unit,unit_price,portion_label,modifiers,kitchen_station,line_status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14)", [tenantId, shopId, savedId, lineNumber++, line.itemId, line.itemName, line.quantity, line.unit, line.unitPrice, line.portionLabel || null, JSON.stringify(line.modifiers), line.kitchenStation || null, lineStatus, line.notes]);
         }
         await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.order.saved','restaurant_order',$4,$5::jsonb,$6)", [tenantId, shopId, userId, savedId, JSON.stringify({ version: nextVersion, total, lineCount: lines.length }), randomUUID()]);
