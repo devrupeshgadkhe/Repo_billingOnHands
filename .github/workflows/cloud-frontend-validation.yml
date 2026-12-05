@@ -23,6 +23,10 @@ on:
       - ".github/workflows/cloud-frontend-validation.yml"
   workflow_dispatch:
 
+concurrency:
+  group: cloud-frontend-validation-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
