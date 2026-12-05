@@ -713,3 +713,27 @@ The restaurant checkout uses the configured default godown for stock-tracked men
 - Cloud workspace exposes Service Centre only for shops configured as `service_center`; local Electron/JSON operation is unchanged.
 - CI applies the additive schema on PostgreSQL 15/16 and checks the new tables.
 
+
+
+## Service Centre completion work — 2026-12-05
+
+Implemented on `cloud-migration-phase1` only:
+
+- Flexible Service Centre job cards with customer/asset intake, technician, inspection/diagnosis, work performed, expected date, estimate, advance and warranty details.
+- Service, labour, spare-part and other job lines linked to the shop catalogue. Part lines must map to a catalogue item.
+- Final GST sales invoice is posted through the existing invoice workflow and linked to the job card. This reuses the established GST calculation, stock ledger, party ledger, invoice payment allocations and audit trail. Stock-tracked spare parts are deducted only when the invoice is posted.
+- Job delivery is blocked until a posted sales invoice is linked.
+- Warranty claims can be registered only against a billed job within its configured warranty period, with an audited claim status lifecycle.
+- Added additive schema migration `014_service_centre_billing_warranty.sql`, forced RLS for warranty claims, and explicit RLS inventory coverage.
+- Added real PostgreSQL integration coverage for job creation, job status transitions, invoice posting/linking, parts stock deduction, delivery and warranty claims.
+- Added browser E2E coverage for job creation, billing and warranty UI.
+
+Accounting constraint:
+- All billable job lines, including labour/service, must map to catalogue items. Configure labour/service catalogue entries as non-stock items; map spare parts to stock-tracked items. This keeps GST and invoice ledgers consistent with the existing invoice engine.
+- The job card's advance amount is allocated as the initial invoice payment when the user opens billing; the user can adjust it before posting.
+
+Validation state:
+- Earlier CI confirmed migration 014 applies on PostgreSQL 15/16 and the RLS inventory passes after adding `service_warranty_claims`.
+- Latest API integration and browser E2E runs are being rerun after fixes discovered by the new Service Centre test coverage. Do not mark this module release-ready until the latest runs complete successfully.
+
+Scope remains unchanged: no main/pre-production changes, no production deployment, no live cloud DB/resource creation, and no installer/release changes. Local/offline Electron persistence remains separate.
