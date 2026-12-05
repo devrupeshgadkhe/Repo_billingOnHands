@@ -40,6 +40,44 @@ export function createRestaurantRouter(pool: CloudPgPool) {
   const router = Router();
   router.use(createCloudSessionMiddleware(pool));
 
+  router.post("/tenants/:tenantId/shops/:shopId/restaurant/tables", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      const body = req.body as Record<string, unknown> | null;
+      if (!UUID.test(tenantId) || !UUID.test(shopId)) { res.status(400).json({ error: "Valid tenant and shop IDs are required." }); return; }
+      const tableNumber = typeof body?.tableNumber === "string" ? body.tableNumber.trim() : "";
+      const section = typeof body?.section === "string" ? body.section.trim() : "";
+      const capacity = Number(body?.capacity ?? 2);
+      if (!tableNumber || tableNumber.length > 40 || section.length > 80 || !Number.isSafeInteger(capacity) || capacity < 1 || capacity > 100) {
+        res.status(400).json({ error: "Table number, section and capacity must be valid." }); return;
+      }
+      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {
+        const inserted = await client.query("INSERT INTO public.restaurant_tables(tenant_id,shop_id,table_number,section,capacity) VALUES($1,$2,$3,$4,$5) RETURNING id,table_number,section,capacity,status,version", [tenantId, shopId, tableNumber, section || null, capacity]);
+        const table = inserted.rows[0];
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.table.created','restaurant_table',$4,$5::jsonb,$6)", [tenantId, shopId, String(res.locals.cloudUserId), table.id, JSON.stringify(table), randomUUID()]);
+        return { status: 201, body: { table } };
+      });
+      res.setHeader("Cache-Control", "no-store"); res.status(result.status).json(result.body);
+    } catch (error) { if ((error as { code?: string }).code === "23505") { res.status(409).json({ error: "A table with this number already exists." }); return; } next(error); }
+  });
+
+  router.patch("/tenants/:tenantId/shops/:shopId/restaurant/tables/:tableId", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, tableId } = req.params;
+      const body = req.body as Record<string, unknown> | null;
+      if (![tenantId, shopId, tableId].every(v => UUID.test(v))) { res.status(400).json({ error: "Valid tenant, shop and table IDs are required." }); return; }
+      const status = String(body?.status ?? "");
+      if (!["available","reserved","cleaning"].includes(status)) { res.status(400).json({ error: "Table status must be available, reserved or cleaning." }); return; }
+      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {
+        const updated = await client.query("UPDATE public.restaurant_tables SET status=$4,version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND active_order_id IS NULL RETURNING id,table_number,section,capacity,status,version", [tenantId, shopId, tableId, status]);
+        if (!updated.rows[0]) return { status: 409, body: { error: "Table was not found or has an active order. Close the order before changing its status." } };
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.table.status_changed','restaurant_table',$4,$5::jsonb,$6)", [tenantId, shopId, String(res.locals.cloudUserId), tableId, JSON.stringify(updated.rows[0]), randomUUID()]);
+        return { status: 200, body: { table: updated.rows[0] } };
+      });
+      res.setHeader("Cache-Control", "no-store"); res.status(result.status).json(result.body);
+    } catch (error) { next(error); }
+  });
+
   router.get("/tenants/:tenantId/shops/:shopId/restaurant/tables", async (req, res, next) => {
     try {
       const { tenantId, shopId } = req.params;
