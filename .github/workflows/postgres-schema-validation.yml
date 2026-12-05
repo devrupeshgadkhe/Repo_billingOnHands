@@ -13,6 +13,10 @@ on:
       - ".github/workflows/postgres-schema-validation.yml"
   workflow_dispatch:
 
+concurrency:
+  group: cloud-migration-foundation-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
