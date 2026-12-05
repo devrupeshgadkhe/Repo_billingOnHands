@@ -700,7 +700,5 @@ The restaurant checkout uses the configured default godown for stock-tracked men
 
 ### Remaining Phase 1 gates
 
-- Full integration test of the restaurant HTTP routes against disposable PostgreSQL with seeded restaurant shop/table/product fixtures; current tests include validation helpers, schema guardrails and mocked browser journey.
-- Kitchen lifecycle updates beyond KOT dispatch (prepared / served / cancelled), KOT print layout and restaurant bill print/PDF parity.
 - Recipe/ingredient stock consumption, restaurant-specific charges/discounts and split/partial payment workflow.
 - Remaining non-liquor modules, local JSON import/reconciliation, offline SQLite sync design and production operational/security gates listed above.
