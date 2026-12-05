@@ -1,4 +1,5 @@
 name: Cloud Frontend Validation
+# Re-run cloud frontend validation after Service Centre typing fix.
 
 on:
   push:
