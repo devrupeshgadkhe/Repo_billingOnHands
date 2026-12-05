@@ -201,6 +201,33 @@ export function createRestaurantRouter(pool: CloudPgPool) {
     } catch (error) { next(error); }
   });
 
+  router.patch("/tenants/:tenantId/shops/:shopId/restaurant/orders/:orderId/lines/:lineId/kitchen-status", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, orderId, lineId } = req.params;
+      if (![tenantId, shopId, orderId, lineId].every(v => UUID.test(v))) { res.status(400).json({ error: "Valid tenant, shop, order and line IDs are required." }); return; }
+      const status = String((req.body as Record<string, unknown> | null)?.status ?? "");
+      if (!["prepared", "served", "cancelled"].includes(status)) { res.status(400).json({ error: "Kitchen status must be prepared, served or cancelled." }); return; }
+      const userId = String(res.locals.cloudUserId);
+      const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "restaurant.kot.manage", async client => {
+        if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
+        const order = await client.query<{ status: string; version: number }>("SELECT status,version FROM public.restaurant_orders WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE", [tenantId, shopId, orderId]);
+        if (!order.rows[0]) return { status: 404, body: { error: "Restaurant order was not found." } };
+        if (!["open", "submitted"].includes(order.rows[0].status)) return { status: 409, body: { error: "Closed orders cannot be changed in the kitchen." } };
+        const line = await client.query<{ id: string; line_status: string; item_name_snapshot: string; quantity: string; unit: string }>("SELECT id,line_status,item_name_snapshot,quantity::text,unit FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3 AND id=$4 FOR UPDATE", [tenantId, shopId, orderId, lineId]);
+        if (!line.rows[0]) return { status: 404, body: { error: "Kitchen order line was not found." } };
+        const current = line.rows[0].line_status;
+        const allowed = status === "prepared" ? current === "sent_to_kitchen" : status === "served" ? current === "prepared" : current === "pending" || current === "sent_to_kitchen";
+        if (!allowed) return { status: 409, body: { error: "Invalid kitchen status transition from " + current + " to " + status + "." } };
+        const updated = await client.query<{ id: string; line_status: string }>("UPDATE public.restaurant_order_lines SET line_status=$5 WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3 AND id=$4 RETURNING id,line_status", [tenantId, shopId, orderId, lineId, status]);
+        const version = order.rows[0].version + 1;
+        await client.query("UPDATE public.restaurant_orders SET version=$4,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, orderId, version]);
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.kitchen.status_changed','restaurant_order_line',$4,$5::jsonb,$6::jsonb,$7)", [tenantId, shopId, userId, lineId, JSON.stringify({ lineStatus: current }), JSON.stringify({ lineStatus: status, orderId, version }), randomUUID()]);
+        return { status: 200, body: { line: updated.rows[0], orderVersion: version } };
+      });
+      res.setHeader("Cache-Control", "no-store"); res.status(result.status).json(result.body);
+    } catch (error) { next(error); }
+  });
+
   router.post("/tenants/:tenantId/shops/:shopId/restaurant/orders/:orderId/checkout", async (req, res, next) => {
     try {
       const { tenantId, shopId, orderId } = req.params;
