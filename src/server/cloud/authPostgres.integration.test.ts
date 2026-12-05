@@ -605,7 +605,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       complaint:"Display is damaged",technicianName:"Technician One",expectedAt:"",estimateAmount:"700",advanceAmount:"0",warrantyDays:30,warrantyTerms:"30 day service warranty",internalNotes:"",
       lines:[{lineType:"part",itemId:servicePartId,description:"Replacement Display",quantity:"2",unit:"pcs",unitPrice:"100"},{lineType:"labour",itemId:serviceLabourId,description:"Repair Labour",quantity:"1",unit:"job",unitPrice:"500"}]
     })});
-    assert.equal(serviceJobResponse.status,201);
+    assert.equal(serviceJobResponse.status,201,JSON.stringify(await serviceJobResponse.clone().json()));
     const serviceJobBody=await serviceJobResponse.json() as {job:{id:string;estimate_amount:string}};
     assert.equal(Number(serviceJobBody.job.estimate_amount),700);
     const serviceJobId=serviceJobBody.job.id;
