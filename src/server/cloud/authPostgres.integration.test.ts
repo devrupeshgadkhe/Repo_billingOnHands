@@ -602,7 +602,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const serviceJobResponse = await fetch(serviceApi+"/jobs",{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-job-create-001"},body:JSON.stringify({
       jobNumber:"SC-INT-001",customerPartyId:servicePartyId,customerName:"Seed Customer",customerPhone:"9876543210",
       serviceCategory:"Electronics Repair",assetType:"Mobile Phone",assetBrand:"Test Brand",assetModel:"Test Model",assetIdentifier:"IMEI-INT-001",
-      complaint:"Display is damaged",technicianName:"Technician One",expectedAt:"",estimateAmount:"700",advanceAmount:"0",warrantyDays:30,warrantyTerms:"30 day service warranty",internalNotes:"",
+      complaint:"Display is damaged",diagnosis:"Cracked display",workPerformed:"Replace display assembly",technicianName:"Technician One",expectedAt:"",estimateAmount:"700",advanceAmount:"0",warrantyDays:30,warrantyTerms:"30 day service warranty",internalNotes:"",
       lines:[{lineType:"part",itemId:servicePartId,description:"Replacement Display",quantity:"2",unit:"pcs",unitPrice:"100"},{lineType:"labour",itemId:serviceLabourId,description:"Repair Labour",quantity:"1",unit:"job",unitPrice:"500"}]
     })});
     assert.equal(serviceJobResponse.status,201,JSON.stringify(await serviceJobResponse.clone().json()));
