@@ -68,7 +68,7 @@ test("saves, reopens, sends KOT and checks out a restaurant table order", async 
   await page.getByLabel("Customer name").fill("Walk-in Guest");
   await page.locator(".cr-add select").selectOption(itemId);
   await page.getByRole("button", { name: "Add" }).click();
-  await expect(page.getByText("Paneer Tikka")).toBeVisible();
+  await expect(page.locator(".cr-lines").getByText("Paneer Tikka")).toBeVisible();
   await page.getByRole("button", { name: "Save / Update" }).click();
   await expect(page.getByText(/Order saved/)).toBeVisible();
   await page.getByRole("button", { name: "Send KOT" }).click();
