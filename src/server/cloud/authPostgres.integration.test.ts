@@ -2115,7 +2115,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.ok(revoked.rows[0]?.revoked_at);
   } finally {
     server?.closeAllConnections();
-    await adminPool.query(
+    try {
+      await adminPool.query(
       "DELETE FROM public.audit_logs WHERE tenant_id IN " +
       "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
@@ -2188,20 +2189,20 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "DELETE FROM public.tenants WHERE slug IN ($1, $2)",
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
     ).catch(() => undefined);
-    if (server) {
-      server.closeAllConnections();
-      await new Promise<void>((resolve, reject) =>
-        server!.close(error => error ? reject(error) : resolve())
-      );
+    } finally {
+      if (server) {
+        server.closeAllConnections();
+        await new Promise<void>(resolve => server!.close(() => resolve()));
+      }
+      await runtimePgPool.end();
+      await adminPool.query(
+        "DELETE FROM public.app_sessions WHERE user_id = " +
+        "(SELECT id FROM public.app_users WHERE email = $1)",
+        [email]
+      ).catch(() => undefined);
+      await adminPool.query("DELETE FROM public.app_users WHERE email = $1", [email])
+        .catch(() => undefined);
+      await adminPool.end();
     }
-    await runtimePgPool.end();
-    await adminPool.query(
-      "DELETE FROM public.app_sessions WHERE user_id = " +
-      "(SELECT id FROM public.app_users WHERE email = $1)",
-      [email]
-    ).catch(() => undefined);
-    await adminPool.query("DELETE FROM public.app_users WHERE email = $1", [email])
-      .catch(() => undefined);
-    await adminPool.end();
   }
 });
