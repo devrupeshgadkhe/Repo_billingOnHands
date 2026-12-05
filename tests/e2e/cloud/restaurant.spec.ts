@@ -71,6 +71,8 @@ test("saves, reopens, sends KOT and checks out a restaurant table order", async 
   await expect(page.locator(".cr-lines").getByText("Paneer Tikka")).toBeVisible();
   await page.getByRole("button", { name: "Save / Update" }).click();
   await expect(page.getByText(/Order saved/)).toBeVisible();
+  await page.getByRole("button", { name: "Reload" }).click();
+  await expect(page.locator(".cr-lines").getByText("Paneer Tikka")).toBeVisible();
   await page.getByRole("button", { name: "Send KOT" }).click();
   await expect(page.getByText(/KOT sent/)).toBeVisible();
   expect(kotSent).toBeTruthy();
