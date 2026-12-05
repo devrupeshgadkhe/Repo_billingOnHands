@@ -59,7 +59,8 @@ function cookieValue(header: string | null, name: string): string {
 }
 
 test("real PostgreSQL cloud auth supports login, shared rate limiting and logout", {
-  skip: !integrationEnabled
+  skip: !integrationEnabled,
+  timeout: 120_000
 }, async () => {
   const adminPool = new Pool({ connectionString: adminUrl, ssl: false });
   const runtimePgPool = new Pool({ connectionString: runtimeUrl, ssl: false, max: 5 });
@@ -601,34 +602,43 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     await adminPool.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,NULL,10)",[tenantId,shopId,servicePartId,serviceGodownId]);
     const serviceApi = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/service";
     const serviceHeaders = {...commonHeaders,cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,"x-csrf-token":rotatedCsrf,"content-type":"application/json"};
+    console.log("SERVICE_INTEGRATION: posting job card");
     const serviceJobResponse = await fetch(serviceApi+"/jobs",{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-job-create-001"},body:JSON.stringify({
       jobNumber:"SC-INT-001",customerPartyId:servicePartyId,customerName:"Seed Customer",customerPhone:"9876543210",
       serviceCategory:"Electronics Repair",assetType:"Mobile Phone",assetBrand:"Test Brand",assetModel:"Test Model",assetIdentifier:"IMEI-INT-001",
       complaint:"Display is damaged",diagnosis:"Cracked display",workPerformed:"Replace display assembly",technicianName:"Technician One",expectedAt:"",estimateAmount:"700",advanceAmount:"0",warrantyDays:30,warrantyTerms:"30 day service warranty",internalNotes:"",
       lines:[{lineType:"part",itemId:servicePartId,description:"Replacement Display",quantity:"2",unit:"pcs",unitPrice:"100"},{lineType:"labour",itemId:serviceLabourId,description:"Repair Labour",quantity:"1",unit:"job",unitPrice:"500"}]
     })});
-    assert.equal(serviceJobResponse.status,201,JSON.stringify(await serviceJobResponse.clone().json()));
+    console.log("SERVICE_INTEGRATION: job response",serviceJobResponse.status,await serviceJobResponse.clone().text());
+    assert.equal(serviceJobResponse.status,201);
     const serviceJobBody=await serviceJobResponse.json() as {job:{id:string;estimate_amount:string}};
     assert.equal(Number(serviceJobBody.job.estimate_amount),700);
     const serviceJobId=serviceJobBody.job.id;
+    console.log("SERVICE_INTEGRATION: job created",serviceJobId);
     for(const status of ["inspection","approved","in_progress","ready"]){
       const transition=await fetch(serviceApi+"/jobs/"+serviceJobId+"/status",{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status})});
       assert.equal(transition.status,200);
     }
+    console.log("SERVICE_INTEGRATION: job moved to ready");
     const serviceInvoiceResponse=await fetch(baseUrl+"/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/invoices",{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-invoice-create-001"},body:JSON.stringify({
       documentType:"sale",invoiceNumber:"SC-INV-INT-001",invoiceDate:"2026-12-05",partyId:servicePartyId,godownId:serviceGodownId,billingMode:"gst",notes:"Service Job Card SC-INT-001",
       lines:[{itemId:servicePartId,quantity:"2",unitPrice:"100",discountAmount:"0",gstRate:"5"},{itemId:serviceLabourId,quantity:"1",unitPrice:"500",discountAmount:"0",gstRate:"18"}],payments:[]
     })});
+    console.log("SERVICE_INTEGRATION: invoice response",serviceInvoiceResponse.status,await serviceInvoiceResponse.clone().text());
     assert.equal(serviceInvoiceResponse.status,201);
     const serviceInvoiceBody=await serviceInvoiceResponse.json() as {invoice:{id:string;invoiceNumber:string}};
+    console.log("SERVICE_INTEGRATION: invoice created",serviceInvoiceBody.invoice.id);
     const linkInvoice=await fetch(serviceApi+"/jobs/"+serviceJobId+"/invoice",{method:"POST",headers:serviceHeaders,body:JSON.stringify({invoiceId:serviceInvoiceBody.invoice.id})});
+    console.log("SERVICE_INTEGRATION: invoice link response",linkInvoice.status,await linkInvoice.clone().text());
     assert.equal(linkInvoice.status,200);
     const delivered=await fetch(serviceApi+"/jobs/"+serviceJobId+"/status",{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status:"delivered"})});
     assert.equal(delivered.status,200);
     const serviceStock=await adminPool.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,servicePartId,serviceGodownId]);
     assert.equal(Number(serviceStock.rows[0]?.quantity),8);
     const warrantyApi=serviceApi+"/jobs/"+serviceJobId+"/warranty-claims";
+    console.log("SERVICE_INTEGRATION: delivered and stock verified");
     const claimResponse=await fetch(warrantyApi,{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-warranty-claim-001"},body:JSON.stringify({claimNumber:"WC-INT-001",issueDescription:"Display flickering after repair"})});
+    console.log("SERVICE_INTEGRATION: warranty claim response",claimResponse.status,await claimResponse.clone().text());
     assert.equal(claimResponse.status,201);
     const claimBody=await claimResponse.json() as {claim:{id:string;status:string}};
     assert.equal(claimBody.claim.status,"received");
