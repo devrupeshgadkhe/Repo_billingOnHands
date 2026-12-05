@@ -90,6 +90,9 @@ jobs:
       - name: Apply flexible Service Centre job cards
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/013_service_centre_job_cards.sql
 
+      - name: Apply Service Centre billing and warranty schema
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/014_service_centre_billing_warranty.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
@@ -117,6 +120,8 @@ jobs:
               OR to_regclass('public.migration_record_mappings') IS NULL
               OR to_regclass('public.service_jobs') IS NULL
               OR to_regclass('public.service_job_lines') IS NULL
+              OR to_regclass('public.service_warranty_claims') IS NULL
+              OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='service_jobs' AND column_name='invoice_id')
               OR to_regclass('public.app_sessions') IS NULL
               OR to_regclass('public.app_password_reset_tokens') IS NULL
               OR to_regclass('app_private.cloud_rate_limit_buckets') IS NULL THEN
