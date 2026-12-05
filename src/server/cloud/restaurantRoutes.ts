@@ -142,6 +142,11 @@ export function createRestaurantRouter(pool: CloudPgPool) {
         if (!await isRestaurantShop(client, tenantId, shopId)) return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
         const table = await client.query<{ id: string; status: string; active_order_id: string | null; version: number }>("SELECT id,status,active_order_id,version FROM public.restaurant_tables WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE", [tenantId, shopId, tableId]);
         if (!table.rows[0]) return { status: 404, body: { error: "Table was not found." } };
+        const itemIds = [...new Set(lines.map(line => line.itemId))];
+        const catalog = await client.query<{ id: string; name: string; base_unit: string }>("SELECT id,name,base_unit FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=ANY($3::uuid[]) AND is_active=true AND is_available=true", [tenantId, shopId, itemIds]);
+        const catalogById = new Map(catalog.rows.map(item => [item.id, item]));
+        if (catalogById.size !== itemIds.length) return { status: 409, body: { error: "One or more menu items are inactive or unavailable." } };
+        if (lines.some(line => catalogById.get(line.itemId)?.name !== line.itemName || catalogById.get(line.itemId)?.base_unit !== line.unit)) return { status: 400, body: { error: "Menu item name and unit must match the current product master." } };
         let savedId = orderId;
         let nextVersion = 1;
         let previousStatus = new Map<string, string>();
