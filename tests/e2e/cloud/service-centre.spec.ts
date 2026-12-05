@@ -24,6 +24,7 @@ test("creates a flexible service job, posts its GST invoice and manages warranty
   if(path.endsWith("/service/jobs")&&method==="POST"){
    const body=route.request().postDataJSON();job={id:jobId,job_number:body.jobNumber,customer_party_id:body.customerPartyId,customer_name_snapshot:body.customerName,customer_phone_snapshot:body.customerPhone,service_category:body.serviceCategory,asset_type:body.assetType,asset_brand:body.assetBrand,asset_model:body.assetModel,asset_identifier:body.assetIdentifier,complaint:body.complaint,technician_name:body.technicianName,status:"received",estimate_amount:"200.00",final_amount:"0.00",advance_amount:"0.00",warranty_days:30,warranty_terms:"30 day warranty",lines};return route.fulfill({status:201,json:{job}});
   }
+  if(path.endsWith("/service/jobs/"+jobId)&&method==="PATCH"){job={...job,diagnosis:route.request().postDataJSON().diagnosis,work_performed:route.request().postDataJSON().workPerformed,technician_name:route.request().postDataJSON().technicianName,warranty_days:route.request().postDataJSON().warrantyDays};return route.fulfill({json:{job}});}
   if(path.endsWith("/invoices")&&method==="GET")return route.fulfill({json:{items:invoiceLinked?[{id:invoiceId,invoice_number:"SC-INV-E2E-1",remaining_amount:invoiceRemaining,status:invoiceRemaining==="0.00"?"paid":"posted"}]:[]}});
   if(path.endsWith("/invoices")&&method==="POST")return route.fulfill({status:201,json:{invoice:{id:invoiceId,invoiceNumber:route.request().postDataJSON().invoiceNumber,totalAmount:"210.00",remainingAmount:"210.00"}}});
   if(path.endsWith("/invoices/"+invoiceId+"/payments")&&method==="POST"){invoiceRemaining="0.00";return route.fulfill({status:201,json:{payment:{remainingAmount:"0.00",status:"paid"}}});}
@@ -47,6 +48,11 @@ test("creates a flexible service job, posts its GST invoice and manages warranty
  await page.getByLabel("Catalogue item").selectOption(partId);
  await page.getByRole("button",{name:"Create job card"}).click();
  await expect(page.getByText("SC-E2E-001")).toBeVisible();
+ await page.getByRole("button",{name:"Update work"}).click();
+ await page.getByLabel("Diagnosis / inspection").fill("Display assembly fault confirmed");
+ await page.getByLabel("Work performed").fill("Display replaced and tested");
+ await page.getByRole("button",{name:"Save work details"}).click();
+ await expect(page.getByText("Inspection and repair details updated.")).toBeVisible();
  await page.getByRole("button",{name:/Bill/}).click();
  await page.getByLabel("Stock location").selectOption(godownId);
  await page.getByRole("button",{name:"Post GST invoice"}).click();
