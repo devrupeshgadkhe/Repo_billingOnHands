@@ -62,8 +62,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
   skip: !integrationEnabled,
   timeout: 120_000
 }, async () => {
-  const adminPool = new Pool({ connectionString: adminUrl, ssl: false });
-  const runtimePgPool = new Pool({ connectionString: runtimeUrl, ssl: false, max: 5 });
+  const adminPool = new Pool({ connectionString: adminUrl, ssl: false, connectionTimeoutMillis: 10_000, query_timeout: 15_000, statement_timeout: 10_000 });
+  const runtimePgPool = new Pool({ connectionString: runtimeUrl, ssl: false, max: 5, connectionTimeoutMillis: 10_000, query_timeout: 15_000, statement_timeout: 10_000 });
   const cloudPool = adaptPool(runtimePgPool);
   let server: Server | undefined;
 
