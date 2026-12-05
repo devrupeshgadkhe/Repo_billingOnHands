@@ -82,6 +82,10 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
     ).catch(() => undefined);
+    await adminPool.query("UPDATE public.restaurant_tables SET active_order_id=NULL WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.restaurant_order_lines WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.restaurant_orders WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.restaurant_tables WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.stock_movements WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.stock_balances WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.item_barcodes WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
@@ -2024,6 +2028,10 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
     ).catch(() => undefined);
+    await adminPool.query("UPDATE public.restaurant_tables SET active_order_id=NULL WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.restaurant_order_lines WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.restaurant_orders WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.restaurant_tables WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.stock_movements WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.stock_balances WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
     await adminPool.query("DELETE FROM public.item_barcodes WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug IN ($1,$2))", ["cloud-auth-tenant-integration","foreign-tenant-integration"]).catch(() => undefined);
