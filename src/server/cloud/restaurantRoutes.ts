@@ -1,0 +1,186 @@
+import { randomUUID } from "node:crypto";
+import { Router } from "express";
+import { createCloudSessionMiddleware } from "./cloudSession.ts";
+import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
+import type { CloudPgPool } from "./tenantTransaction.ts";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MONEY = /^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,2})?$/;
+const QTY = /^(?:0|[1-9]\\d{0,8})(?:\\.\\d{1,3})?$/;
+type DraftLine = { itemId: string; itemName: string; quantity: string; unit: string; unitPrice: string; portionLabel: string; modifiers: unknown[]; kitchenStation: string; notes: string };
+function round2(value: number) { return Math.round((value + Number.EPSILON) * 100) / 100; }
+function validLines(input: unknown): DraftLine[] | null {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 150) return null;
+  const lines: DraftLine[] = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const v = raw as Record<string, unknown>;
+    const itemId = String(v.itemId ?? "");
+    const itemName = typeof v.itemName === "string" ? v.itemName.trim() : "";
+    const quantity = String(v.quantity ?? "");
+    const unit = typeof v.unit === "string" ? v.unit.trim() : "";
+    const unitPrice = String(v.unitPrice ?? "");
+    const portionLabel = typeof v.portionLabel === "string" ? v.portionLabel.trim() : "";
+    const kitchenStation = typeof v.kitchenStation === "string" ? v.kitchenStation.trim() : "";
+    const notes = typeof v.notes === "string" ? v.notes.trim() : "";
+    const modifiers = Array.isArray(v.modifiers) ? v.modifiers : [];
+    if (!UUID.test(itemId) || !itemName || itemName.length > 200 || !QTY.test(quantity) || Number(quantity) <= 0 ||
+      !unit || unit.length > 20 || !MONEY.test(unitPrice) || portionLabel.length > 60 ||
+      kitchenStation.length > 80 || notes.length > 500 || modifiers.length > 20) return null;
+    lines.push({ itemId, itemName, quantity, unit, unitPrice, portionLabel, modifiers, kitchenStation, notes });
+  }
+  return lines;
+}
+function totals(lines: DraftLine[]) {
+  const subtotal = round2(lines.reduce((sum, line) => sum + Number(line.quantity) * Number(line.unitPrice), 0));
+  return { subtotal: subtotal.toFixed(2), total: subtotal.toFixed(2) };
+}
+export function createRestaurantRouter(pool: CloudPgPool) {
+  const router = Router();
+  router.use(createCloudSessionMiddleware(pool));
+
+  router.get("/tenants/:tenantId/shops/:shopId/restaurant/tables", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      if (!UUID.test(tenantId) || !UUID.test(shopId)) { res.status(400).json({ error: "Valid tenant and shop IDs are required." }); return; }
+      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {
+        const mode = await client.query<{ business_type: string }>("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2", [tenantId, shopId]);
+        if (mode.rows[0]?.business_type !== "restaurant") return { status: 404, body: { error: "Restaurant workflows are available only for Restaurant mode." } };
+        const rows = await client.query("SELECT t.id,t.table_number,t.section,t.capacity,t.status,t.version,t.active_order_id,o.order_number,o.customer_name_snapshot,o.total_amount::text,o.version AS order_version FROM public.restaurant_tables t LEFT JOIN public.restaurant_orders o ON o.tenant_id=t.tenant_id AND o.shop_id=t.shop_id AND o.id=t.active_order_id WHERE t.tenant_id=$1 AND t.shop_id=$2 ORDER BY t.section NULLS FIRST,t.table_number", [tenantId, shopId]);
+        return { status: 200, body: { items: rows.rows } };
+      });
+      res.setHeader("Cache-Control", "no-store"); res.status(result.status).json(result.body);
+    } catch (error) { next(error); }
+  });
+
+  router.get("/tenants/:tenantId/shops/:shopId/restaurant/orders/:orderId", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, orderId } = req.params;
+      if (![tenantId, shopId, orderId].every(v => UUID.test(v))) { res.status(400).json({ error: "Valid tenant, shop and order IDs are required." }); return; }
+      const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {
+        const order = await client.query("SELECT id,table_id,order_number,order_type,status,customer_party_id,customer_name_snapshot,notes,notes_snapshot,extra_charges,subtotal::text,total_amount::text,version,draft_snapshot,legacy_invoice_number FROM public.restaurant_orders WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, orderId]);
+        if (!order.rows[0]) return { status: 404, body: { error: "Restaurant order was not found." } };
+        const lines = await client.query("SELECT id,line_number,item_id,item_name_snapshot,quantity::text,unit,unit_price::text,portion_label,modifiers,kitchen_station,line_status,notes FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3 ORDER BY line_number", [tenantId, shopId, orderId]);
+        return { status: 200, body: { order: order.rows[0], lines: lines.rows } };
+      });
+      res.setHeader("Cache-Control", "no-store"); res.status(result.status).json(result.body);
+    } catch (error) { next(error); }
+  });
+
+  router.put("/tenants/:tenantId/shops/:shopId/restaurant/tables/:tableId/order", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, tableId } = req.params;
+      const body = req.body as Record<string, unknown> | null;
+      if (![tenantId, shopId, tableId].every(v => UUID.test(v))) { res.status(400).json({ error: "Valid tenant, shop and table IDs are required." }); return; }
+      if (!body || typeof body !== "object" || Array.isArray(body)) { res.status(400).json({ error: "An order draft is required." }); return; }
+      const allowed = new Set(["orderId","expectedVersion","orderNumber","orderType","customerPartyId","customerName","notes","lines"]);
+      if (Object.keys(body).some(k => !allowed.has(k))) { res.status(400).json({ error: "Order contains unsupported properties." }); return; }
+      const expectedVersion = Number(body.expectedVersion);
+      const orderId = body.orderId == null || body.orderId === "" ? null : String(body.orderId);
+      const orderNumber = typeof body.orderNumber === "string" ? body.orderNumber.trim() : "";
+      const orderType = String(body.orderType ?? "dine_in");
+      const customerPartyId = body.customerPartyId == null || body.customerPartyId === "" ? null : String(body.customerPartyId);
+      const customerName = typeof body.customerName === "string" ? body.customerName.trim() : "";
+      const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+      const lines = validLines(body.lines);
+      if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || (orderId && !UUID.test(orderId)) ||
+        !orderNumber || orderNumber.length > 80 || !["dine_in","takeaway","delivery"].includes(orderType) ||
+        (customerPartyId && !UUID.test(customerPartyId)) || customerName.length > 200 || notes.length > 2000 || !lines) {
+        res.status(400).json({ error: "Order number, version, order type and valid cart lines are required." }); return;
+      }
+      const { subtotal, total } = totals(lines);
+      const userId = String(res.locals.cloudUserId);
+      const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "restaurant.order.manage", async client => {
+        const table = await client.query<{ id: string; status: string; active_order_id: string | null; version: number }>("SELECT id,status,active_order_id,version FROM public.restaurant_tables WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE", [tenantId, shopId, tableId]);
+        if (!table.rows[0]) return { status: 404, body: { error: "Table was not found." } };
+        let savedId = orderId;
+        let nextVersion = 1;
+        if (savedId) {
+          const locked = await client.query<{ version: number; status: string }>("SELECT version,status FROM public.restaurant_orders WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND table_id=$4 FOR UPDATE", [tenantId, shopId, savedId, tableId]);
+          if (!locked.rows[0]) return { status: 404, body: { error: "Order was not found for this table." } };
+          if (locked.rows[0].status !== "open" && locked.rows[0].status !== "submitted") return { status: 409, body: { error: "This order is already closed." } };
+          if (locked.rows[0].version !== expectedVersion) return { status: 409, body: { error: "This order changed on another device. Reload it before saving.", currentVersion: locked.rows[0].version } };
+          nextVersion = locked.rows[0].version + 1;
+          await client.query("UPDATE public.restaurant_orders SET customer_party_id=$4,customer_name_snapshot=$5,notes=$6,notes_snapshot=$6,subtotal=$7,total_amount=$8,version=$9,draft_snapshot=$10::jsonb,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, savedId, customerPartyId, customerName, notes, subtotal, total, nextVersion, JSON.stringify({ lines, customerPartyId, customerName, notes })]);
+          await client.query("DELETE FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3 AND line_status='pending'", [tenantId, shopId, savedId]);
+        } else {
+          if (expectedVersion !== 0 || table.rows[0].active_order_id) return { status: 409, body: { error: "This table already has an active order. Reopen that order instead." } };
+          const created = await client.query<{ id: string }>("INSERT INTO public.restaurant_orders(tenant_id,shop_id,table_id,order_number,order_type,status,customer_party_id,customer_name_snapshot,notes,notes_snapshot,subtotal,total_amount,version,draft_snapshot,created_by) VALUES($1,$2,$3,$4,$5,'open',$6,$7,$8,$8,$9,$10,1,$11::jsonb,$12) RETURNING id", [tenantId, shopId, tableId, orderNumber, orderType, customerPartyId, customerName, notes, subtotal, total, JSON.stringify({ lines, customerPartyId, customerName, notes }), userId]);
+          savedId = created.rows[0]?.id ?? null;
+          if (!savedId) throw new Error("Order could not be created.");
+          await client.query("UPDATE public.restaurant_tables SET status='occupied',active_order_id=$4,version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, tableId, savedId]);
+        }
+        if (!savedId) throw new Error("Order ID is missing.");
+        const startLine = await client.query<{ next_line: number }>("SELECT COALESCE(max(line_number),0)::int+1 AS next_line FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3", [tenantId, shopId, savedId]);
+        let lineNumber = startLine.rows[0]?.next_line ?? 1;
+        for (const line of lines) {
+          await client.query("INSERT INTO public.restaurant_order_lines(tenant_id,shop_id,order_id,line_number,item_id,item_name_snapshot,quantity,unit,unit_price,portion_label,modifiers,kitchen_station,line_status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,'pending',$13)", [tenantId, shopId, savedId, lineNumber++, line.itemId, line.itemName, line.quantity, line.unit, line.unitPrice, line.portionLabel || null, JSON.stringify(line.modifiers), line.kitchenStation || null, line.notes]);
+        }
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.order.saved','restaurant_order',$4,$5::jsonb,$6)", [tenantId, shopId, userId, savedId, JSON.stringify({ version: nextVersion, total, lineCount: lines.length }), randomUUID()]);
+        return { status: 200, body: { orderId: savedId, version: nextVersion, subtotal, total, lines } };
+      });
+      res.setHeader("Cache-Control", "no-store"); res.status(result.status).json(result.body);
+    } catch (error) { next(error); }
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/restaurant/orders/:orderId/kot", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, orderId } = req.params;
+      if (![tenantId, shopId, orderId].every(v => UUID.test(v))) { res.status(400).json({ error: "Valid tenant, shop and order IDs are required." }); return; }
+      const userId = String(res.locals.cloudUserId);
+      const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "restaurant.kot.manage", async client => {
+        const order = await client.query<{ status: string; version: number }>("SELECT status,version FROM public.restaurant_orders WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE", [tenantId, shopId, orderId]);
+        if (!order.rows[0]) return { status: 404, body: { error: "Order was not found." } };
+        if (!["open","submitted"].includes(order.rows[0].status)) return { status: 409, body: { error: "Closed orders cannot be sent to kitchen." } };
+        const changed = await client.query("UPDATE public.restaurant_order_lines SET line_status='sent_to_kitchen' WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3 AND line_status='pending' RETURNING id,line_number,item_name_snapshot,quantity::text,unit,portion_label,modifiers,kitchen_station,notes", [tenantId, shopId, orderId]);
+        if (!changed.rowCount) return { status: 409, body: { error: "There are no new items waiting for KOT." } };
+        await client.query("UPDATE public.restaurant_orders SET status='submitted',version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, orderId]);
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.kot.sent','restaurant_order',$4,$5::jsonb,$6)", [tenantId, shopId, userId, orderId, JSON.stringify({ lines: changed.rows }), randomUUID()]);
+        return { status: 200, body: { sent: changed.rows.length, lines: changed.rows } };
+      });
+      res.setHeader("Cache-Control", "no-store"); res.status(result.status).json(result.body);
+    } catch (error) { next(error); }
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/restaurant/orders/:orderId/checkout", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, orderId } = req.params;
+      const body = req.body as Record<string, unknown> | null;
+      if (![tenantId, shopId, orderId].every(v => UUID.test(v))) { res.status(400).json({ error: "Valid tenant, shop and order IDs are required." }); return; }
+      const invoiceNumber = typeof body?.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";
+      const invoiceDate = typeof body?.invoiceDate === "string" ? body.invoiceDate : "";
+      if (!invoiceNumber || invoiceNumber.length > 80 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(invoiceDate) || Number.isNaN(Date.parse(invoiceDate + "T00:00:00Z"))) { res.status(400).json({ error: "A valid invoice number and date are required." }); return; }
+      const userId = String(res.locals.cloudUserId);
+      const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "sales.create", async client => {
+        const orderResult = await client.query<{ id: string; table_id: string | null; order_number: string; order_type: string; status: string; customer_party_id: string | null; customer_name_snapshot: string | null; subtotal: string; version: number; invoice_id: string | null }>("SELECT id,table_id,order_number,order_type,status,customer_party_id,customer_name_snapshot,subtotal::text,version,invoice_id FROM public.restaurant_orders WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE", [tenantId, shopId, orderId]);
+        const order = orderResult.rows[0];
+        if (!order) return { status: 404, body: { error: "Order was not found." } };
+        if (order.invoice_id) return { status: 200, body: { invoiceId: order.invoice_id, alreadyCheckedOut: true } };
+        if (!["open","submitted"].includes(order.status)) return { status: 409, body: { error: "Order cannot be checked out in its current state." } };
+        const lines = await client.query<{ item_id: string | null; item_name_snapshot: string; quantity: string; unit: string; unit_price: string; line_number: number; notes: string | null }>("SELECT item_id,item_name_snapshot,quantity::text,unit,unit_price::text,line_number,notes FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3 AND line_status<>'cancelled' ORDER BY line_number", [tenantId, shopId, orderId]);
+        if (!lines.rows.length) return { status: 409, body: { error: "An empty order cannot be checked out." } };
+        const amounts = lines.rows.map(line => ({ ...line, amount: round2(Number(line.quantity) * Number(line.unit_price)) }));
+        const subtotal = round2(amounts.reduce((sum, line) => sum + line.amount, 0));
+        const taxRows = await client.query<{ item_id: string; hsn: string; gst_rate: string }>("SELECT id,hsn,gst_rate::text FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=ANY($3::uuid[])", [tenantId, shopId, amounts.map(x => x.item_id).filter(Boolean)]);
+        const taxMap = new Map(taxRows.rows.map(row => [row.item_id, row]));
+        const taxDetails = amounts.map(line => { const rate = Number(line.item_id ? taxMap.get(line.item_id)?.gst_rate ?? 0 : 0); const tax = round2(line.amount * rate / 100); return { ...line, hsn: line.item_id ? taxMap.get(line.item_id)?.hsn ?? "" : "", rate, tax, total: round2(line.amount + tax) }; });
+        const taxTotal = round2(taxDetails.reduce((sum, line) => sum + line.tax, 0));
+        const total = round2(subtotal + taxTotal);
+        const invoice = await client.query<{ id: string }>("INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,subtotal,tax_total,total_amount,paid_amount,remaining_amount,status,payment_type,billing_mode,notes,table_id,order_type,created_by,posted_at) VALUES($1,$2,$3,'sale',$4,$5,$6,$7,$8,$9,0,$9,'posted','unpaid','gst',$10,$11,$12,$13,now()) RETURNING id", [tenantId, shopId, invoiceNumber, invoiceDate, order.customer_party_id, order.customer_name_snapshot ?? "", subtotal, taxTotal, total, "Restaurant order " + order.order_number, order.table_id, order.order_type, userId]);
+        const invoiceId = invoice.rows[0]?.id;
+        if (!invoiceId) throw new Error("Invoice could not be created.");
+        for (let index = 0; index < taxDetails.length; index++) {
+          const line = taxDetails[index];
+          const cgst = round2(line.tax / 2), sgst = round2(line.tax - cgst);
+          await client.query("INSERT INTO public.invoice_lines(tenant_id,shop_id,invoice_id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity,unit,unit_price,discount_amount,gst_rate,amount_before_tax,tax_amount,cgst_amount,sgst_amount,igst_amount,total_amount,extra_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0,$11,$12,$13,$14,$15,0,$16,$17::jsonb)", [tenantId, shopId, invoiceId, index + 1, line.item_id, line.item_name_snapshot, line.hsn, line.quantity, line.unit, line.unit_price, line.rate, line.amount, line.tax, cgst, sgst, line.total, JSON.stringify({ restaurantOrderId: orderId, sourceLineNumber: line.line_number, notes: line.notes })]);
+        }
+        await client.query("UPDATE public.restaurant_orders SET status='billed',invoice_id=$4,legacy_invoice_number=$5,closed_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, orderId, invoiceId, invoiceNumber]);
+        if (order.table_id) await client.query("UPDATE public.restaurant_tables SET status='available',active_order_id=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND active_order_id=$4", [tenantId, shopId, order.table_id, orderId]);
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.order.checked_out','restaurant_order',$4,$5::jsonb,$6)", [tenantId, shopId, userId, orderId, JSON.stringify({ invoiceId, invoiceNumber, total }), randomUUID()]);
+        return { status: 201, body: { invoiceId, invoiceNumber, subtotal: subtotal.toFixed(2), taxTotal: taxTotal.toFixed(2), total: total.toFixed(2) } };
+      });
+      res.setHeader("Cache-Control", "no-store"); res.status(result.status).json(result.body);
+    } catch (error) { next(error); }
+  });
+  return router;
+}
