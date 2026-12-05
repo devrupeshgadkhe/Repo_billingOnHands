@@ -67,4 +67,17 @@ CREATE INDEX service_jobs_status_date_idx ON public.service_jobs(tenant_id,shop_
 CREATE INDEX service_jobs_customer_idx ON public.service_jobs(tenant_id,shop_id,customer_party_id,received_at DESC);
 CREATE INDEX service_job_lines_job_idx ON public.service_job_lines(tenant_id,shop_id,job_id,line_number);
 
+-- Apply the same forced tenant/shop isolation as the core cloud tables.
+ALTER TABLE public.service_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.service_jobs FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.service_job_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.service_job_lines FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_shop_isolation ON public.service_jobs FOR ALL TO billing_app_runtime
+  USING (tenant_id=app_private.current_tenant_id() AND shop_id=app_private.current_shop_id() AND app_private.has_active_shop_membership(tenant_id,shop_id))
+  WITH CHECK (tenant_id=app_private.current_tenant_id() AND shop_id=app_private.current_shop_id() AND app_private.has_active_shop_membership(tenant_id,shop_id));
+CREATE POLICY tenant_shop_isolation ON public.service_job_lines FOR ALL TO billing_app_runtime
+  USING (tenant_id=app_private.current_tenant_id() AND shop_id=app_private.current_shop_id() AND app_private.has_active_shop_membership(tenant_id,shop_id))
+  WITH CHECK (tenant_id=app_private.current_tenant_id() AND shop_id=app_private.current_shop_id() AND app_private.has_active_shop_membership(tenant_id,shop_id));
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.service_jobs,public.service_job_lines TO billing_app_runtime;
+
 COMMIT;
