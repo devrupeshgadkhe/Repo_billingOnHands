@@ -10,7 +10,7 @@ const godownId="77777777-7777-4777-8777-777777777777";
 const claimId="88888888-8888-4888-8888-888888888888";
 
 test("creates a flexible service job, posts its GST invoice and manages warranty",async({page})=>{
- let job:any=null,invoiceLinked=false,claim:any=null;
+ let job:any=null,invoiceLinked=false,claim:any=null,invoiceRemaining="210.00";
  const lines=[{id:"line-1",lineType:"part",itemId:partId,description:"Replacement Display",quantity:"2",unit:"pcs",unitPrice:"100.00",lineTotal:"200.00"}];
  await page.route("**/api/auth/csrf",route=>route.fulfill({json:{csrfToken:"service-e2e-csrf"}}));
  await page.route("**/api/context/tenants",route=>route.fulfill({json:{tenants:[{tenant_id:tenantId,tenant_name:"Service E2E",tenant_slug:"service-e2e",tenant_role:"owner"}]}}));
@@ -24,7 +24,9 @@ test("creates a flexible service job, posts its GST invoice and manages warranty
   if(path.endsWith("/service/jobs")&&method==="POST"){
    const body=route.request().postDataJSON();job={id:jobId,job_number:body.jobNumber,customer_party_id:body.customerPartyId,customer_name_snapshot:body.customerName,customer_phone_snapshot:body.customerPhone,service_category:body.serviceCategory,asset_type:body.assetType,asset_brand:body.assetBrand,asset_model:body.assetModel,asset_identifier:body.assetIdentifier,complaint:body.complaint,technician_name:body.technicianName,status:"received",estimate_amount:"200.00",final_amount:"0.00",advance_amount:"0.00",warranty_days:30,warranty_terms:"30 day warranty",lines};return route.fulfill({status:201,json:{job}});
   }
+  if(path.endsWith("/invoices")&&method==="GET")return route.fulfill({json:{items:invoiceLinked?[{id:invoiceId,invoice_number:"SC-INV-E2E-1",remaining_amount:invoiceRemaining,status:invoiceRemaining==="0.00"?"paid":"posted"}]:[]}});
   if(path.endsWith("/invoices")&&method==="POST")return route.fulfill({status:201,json:{invoice:{id:invoiceId,invoiceNumber:route.request().postDataJSON().invoiceNumber,totalAmount:"210.00",remainingAmount:"210.00"}}});
+  if(path.endsWith("/invoices/"+invoiceId+"/payments")&&method==="POST"){invoiceRemaining="0.00";return route.fulfill({status:201,json:{payment:{remainingAmount:"0.00",status:"paid"}}});}
   if(path.endsWith("/service/jobs/"+jobId+"/invoice")&&method==="POST"){invoiceLinked=true;return route.fulfill({json:{job:{...job,invoice_id:invoiceId},invoice:{id:invoiceId,invoiceNumber:"SC-INV-E2E-1",status:"posted"}}});}
   if(path.endsWith("/service/jobs/"+jobId+"/warranty-claims")&&method==="GET")return route.fulfill({json:{items:claim?[claim]:[]}});
   if(path.endsWith("/service/jobs/"+jobId+"/warranty-claims")&&method==="POST"){claim={id:claimId,claim_number:route.request().postDataJSON().claimNumber,issue_description:route.request().postDataJSON().issueDescription,status:"received",resolution_notes:""};return route.fulfill({status:201,json:{claim}});}
@@ -48,6 +50,9 @@ test("creates a flexible service job, posts its GST invoice and manages warranty
  await page.getByLabel("Stock location").selectOption(godownId);
  await page.getByRole("button",{name:"Post GST invoice"}).click();
  await expect(page.getByText(/Invoice .* posted/)).toBeVisible();
+ await page.getByRole("button",{name:"Payment"}).click();
+ await page.getByRole("button",{name:"Post payment"}).click();
+ await expect(page.getByText(/Payment posted/)).toBeVisible();
  await page.getByRole("button",{name:/Warranty/}).click();
  await page.getByLabel("Claim number").fill("WC-E2E-001");
  await page.getByLabel("Issue description").fill("Screen flickering");
