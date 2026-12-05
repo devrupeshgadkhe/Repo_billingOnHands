@@ -225,9 +225,10 @@ export function createRestaurantRouter(pool: CloudPgPool) {
         const taxMap = new Map(taxRows.rows.map(row => [row.item_id, row]));
         if (taxMap.size !== new Set(amounts.map(x => x.item_id).filter(Boolean)).size) return { status: 409, body: { error: "An item in this order is no longer active in this shop." } };
         const partyState = order.customer_party_id ? await client.query<{ state: string }>("SELECT state FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, order.customer_party_id]) : { rows: [] as { state: string }[] };
-        const shopState = await client.query<{ state: string }>("SELECT state FROM public.business_profiles WHERE tenant_id=$1 AND shop_id=$2", [tenantId, shopId]);
+        const shopState = await client.query<{ state: string; gstin: string }>("SELECT state,gstin FROM public.business_profiles WHERE tenant_id=$1 AND shop_id=$2", [tenantId, shopId]);
+        const gstEnabled = Boolean(shopState.rows[0]?.gstin?.trim());
         const sameState = (shopState.rows[0]?.state ?? "").trim().toLowerCase() === (partyState.rows[0]?.state ?? shopState.rows[0]?.state ?? "").trim().toLowerCase();
-        const taxDetails = amounts.map(line => { const item = line.item_id ? taxMap.get(line.item_id) : undefined; const rate = Number(item?.gst_rate ?? 0); const tax = round2(line.amount * rate / 100); const cgst = sameState ? round2(tax / 2) : 0; const sgst = sameState ? round2(tax - cgst) : 0; const igst = sameState ? 0 : tax; return { ...line, hsn: item?.hsn ?? "", rate, tax, cgst, sgst, igst, total: round2(line.amount + tax), item }; });
+        const taxDetails = amounts.map(line => { const item = line.item_id ? taxMap.get(line.item_id) : undefined; const rate = gstEnabled ? Number(item?.gst_rate ?? 0) : 0; const tax = round2(line.amount * rate / 100); const cgst = sameState ? round2(tax / 2) : 0; const sgst = sameState ? round2(tax - cgst) : 0; const igst = sameState ? 0 : tax; return { ...line, hsn: item?.hsn ?? "", rate, tax, cgst, sgst, igst, total: round2(line.amount + tax), item }; });
         const taxTotal = round2(taxDetails.reduce((sum, line) => sum + line.tax, 0));
         const cgstTotal = round2(taxDetails.reduce((sum, line) => sum + line.cgst, 0));
         const sgstTotal = round2(taxDetails.reduce((sum, line) => sum + line.sgst, 0));
@@ -245,7 +246,7 @@ export function createRestaurantRouter(pool: CloudPgPool) {
             if (Number(balance.rows[0]?.quantity ?? 0) < quantity) return { status: 409, body: { error: "Insufficient stock for " + (taxMap.get(itemId)?.item_id ?? "a restaurant item") + "." } };
           }
         }
-        const invoice = await client.query<{ id: string }>("INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,subtotal,tax_total,cgst_total,sgst_total,igst_total,total_amount,paid_amount,remaining_amount,status,payment_type,billing_mode,notes,table_id,order_type,created_by,posted_at) VALUES($1,$2,$3,'sale',$4,$5,$6,$7,$8,$9,$10,$11,$12,0,$12,'posted','unpaid','gst',$13,$14,$15,$16,now()) RETURNING id", [tenantId, shopId, invoiceNumber, invoiceDate, order.customer_party_id, order.customer_name_snapshot ?? "", subtotal, taxTotal, cgstTotal, sgstTotal, igstTotal, total, "Restaurant order " + order.order_number, order.table_id, order.order_type, userId]);
+        const invoice = await client.query<{ id: string }>("INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,subtotal,tax_total,cgst_total,sgst_total,igst_total,total_amount,paid_amount,remaining_amount,status,payment_type,billing_mode,notes,table_id,order_type,created_by,posted_at) VALUES($1,$2,$3,'sale',$4,$5,$6,$7,$8,$9,$10,$11,$12,0,$12,'posted','unpaid',$13,$14,$15,$16,$17,now()) RETURNING id", [tenantId, shopId, invoiceNumber, invoiceDate, order.customer_party_id, order.customer_name_snapshot ?? "", subtotal, taxTotal, cgstTotal, sgstTotal, igstTotal, total, gstEnabled ? "gst" : "non_gst", "Restaurant order " + order.order_number, order.table_id, order.order_type, userId]);
         const invoiceId = invoice.rows[0]?.id;
         if (!invoiceId) throw new Error("Invoice could not be created.");
         for (let index = 0; index < taxDetails.length; index++) {
