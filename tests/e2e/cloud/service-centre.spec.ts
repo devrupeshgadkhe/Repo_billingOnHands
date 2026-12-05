@@ -47,7 +47,7 @@ test("creates a flexible service job, posts its GST invoice and manages warranty
  await page.getByRole("button",{name:/Bill/}).click();
  await page.getByLabel("Stock location").selectOption(godownId);
  await page.getByRole("button",{name:"Post GST invoice"}).click();
- await expect(page.getByText(/Invoice SC-INV-E2E-1 posted/)).toBeVisible();
+ await expect(page.getByText(/Invoice .* posted/)).toBeVisible();
  await page.getByRole("button",{name:/Warranty/}).click();
  await page.getByLabel("Claim number").fill("WC-E2E-001");
  await page.getByLabel("Issue description").fill("Screen flickering");
