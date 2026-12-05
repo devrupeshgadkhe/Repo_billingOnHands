@@ -720,8 +720,10 @@ The restaurant checkout uses the configured default godown for stock-tracked men
 Implemented on `cloud-migration-phase1` only:
 
 - Flexible Service Centre job cards with customer/asset intake, technician, inspection/diagnosis, work performed, expected date, estimate, advance and warranty details.
-- Service, labour, spare-part and other job lines linked to the shop catalogue. Part lines must map to a catalogue item.
+- Service, labour, spare-part and other job lines linked to the shop catalogue. Every line must map to a catalogue item; spare parts must use stock-tracked items, while service/labour/other charges must use non-stock items.
+- Inspection diagnosis, work performed, technician, expected date, estimate and warranty terms can be updated with versioning and audit snapshots.
 - Final GST sales invoice is posted through the existing invoice workflow and linked to the job card. This reuses the established GST calculation, stock ledger, party ledger, invoice payment allocations and audit trail. Stock-tracked spare parts are deducted only when the invoice is posted.
+- Subsequent payments can be received from the job card using the standard invoice payment-allocation endpoint; the job’s advance is carried into the initial invoice payment.
 - Job delivery is blocked until a posted sales invoice is linked.
 - Warranty claims can be registered only against a billed job within its configured warranty period, with an audited claim status lifecycle.
 - Added additive schema migration `014_service_centre_billing_warranty.sql`, forced RLS for warranty claims, and explicit RLS inventory coverage.
