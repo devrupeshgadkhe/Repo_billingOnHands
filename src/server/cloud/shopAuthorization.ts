@@ -24,6 +24,7 @@ export const SHOP_CAPABILITIES = [
   "offers.manage",
   "restaurant.order.manage",
   "restaurant.kot.manage",
+  "service.job.manage",
   "liquor.purchase.manage",
   "liquor.counter_sale.create",
   "liquor.rate_card.manage",
@@ -50,13 +51,13 @@ const ROLE_DEFAULTS: Readonly<Record<ShopRole, ReadonlySet<ShopCapability>>> = {
     "party.read", "party.manage", "sales.create", "sales.edit_draft",
     "purchase.create", "payment.receive", "payment.make", "stock.read",
     "stock.adjust", "stock.transfer", "reports.operational.read", "reports.financial.read", "finance.transaction.manage", "quotation.manage", "challan.manage", "offers.manage",
-    "restaurant.order.manage", "restaurant.kot.manage",
+    "restaurant.order.manage", "restaurant.kot.manage", "service.job.manage",
     "liquor.purchase.manage", "liquor.counter_sale.create", "liquor.rate_card.manage"
   ]),
   cashier: new Set([
     "shop.profile.read", "catalog.read", "party.read", "sales.create",
     "payment.receive", "stock.read", "quotation.manage", "restaurant.order.manage",
-    "restaurant.kot.manage", "liquor.counter_sale.create"
+    "restaurant.kot.manage", "service.job.manage", "liquor.counter_sale.create"
   ]),
   stock_operator: new Set([
     "shop.profile.read", "catalog.read", "stock.read", "stock.adjust", "stock.transfer", "challan.manage"

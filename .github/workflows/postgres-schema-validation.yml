@@ -87,6 +87,9 @@ jobs:
       - name: Apply formal liquor return documents and supplier ledger backfill
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/012_liquor_formal_returns.sql
 
+      - name: Apply flexible Service Centre job cards
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/013_service_centre_job_cards.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
@@ -99,7 +102,7 @@ jobs:
             FROM information_schema.tables
             WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
 
-            IF table_count < 54 THEN
+            IF table_count < 56 THEN
               RAISE EXCEPTION 'Expected at least 54 tables after all three drafts; found %', table_count;
             END IF;
 
@@ -112,6 +115,8 @@ jobs:
               OR to_regclass('public.restaurant_order_charges') IS NULL
               OR to_regclass('public.document_number_sequences') IS NULL
               OR to_regclass('public.migration_record_mappings') IS NULL
+              OR to_regclass('public.service_jobs') IS NULL
+              OR to_regclass('public.service_job_lines') IS NULL
               OR to_regclass('public.app_sessions') IS NULL
               OR to_regclass('public.app_password_reset_tokens') IS NULL
               OR to_regclass('app_private.cloud_rate_limit_buckets') IS NULL THEN

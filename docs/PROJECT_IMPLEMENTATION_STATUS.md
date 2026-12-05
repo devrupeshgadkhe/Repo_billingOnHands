@@ -702,3 +702,14 @@ The restaurant checkout uses the configured default godown for stock-tracked men
 
 - Recipe/ingredient stock consumption, restaurant-specific charges/discounts and split/partial payment workflow.
 - Remaining non-liquor modules, local JSON import/reconciliation, offline SQLite sync design and production operational/security gates listed above.
+
+
+## Flexible Service Centre Cloud Module — implementation slice (2026-12-05)
+
+- Added a dedicated `service_center` business type without changing existing business-type values.
+- Added tenant/shop-scoped service job cards with customer and contact snapshots, flexible asset category/type/brand/model/serial-or-registration details, complaint, technician, expected completion, estimate, advance, warranty and internal notes.
+- Added job card status workflow: received → inspection → awaiting approval / approved → in progress → ready → delivered, with controlled on-hold and cancellation paths. Transitions are locked, versioned and audited.
+- Added flexible service/parts/labour/other line schema and validation. Inventory posting and invoice/payment settlement are not implied; they remain separate integrations to avoid silently consuming stock or creating accounting entries.
+- Cloud workspace exposes Service Centre only for shops configured as `service_center`; local Electron/JSON operation is unchanged.
+- CI applies the additive schema on PostgreSQL 15/16 and checks the new tables.
+
