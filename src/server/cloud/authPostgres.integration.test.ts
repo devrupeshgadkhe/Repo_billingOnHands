@@ -615,7 +615,14 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const serviceJobBody=await serviceJobResponse.json() as {job:{id:string;estimate_amount:string}};
     assert.equal(Number(serviceJobBody.job.estimate_amount),700);
     const serviceJobId=serviceJobBody.job.id;
-    console.log("SERVICE_INTEGRATION: job created",serviceJobId);
+    const jobDetails=await serviceFetch(serviceApi+"/jobs/"+serviceJobId,{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({diagnosis:"Confirmed display assembly fault",workPerformed:"Replaced display and tested touch response",technicianName:"Technician Two",expectedAt:"2026-12-06",estimateAmount:"700",warrantyDays:45,warrantyTerms:"45 day repair warranty",internalNotes:"Customer approved estimate"})});
+    assert.equal(jobDetails.status,200,await jobDetails.clone().text());
+    const jobDetailsBody=await jobDetails.json() as {job:{diagnosis:string;work_performed:string;technician_name:string;warranty_days:number}};
+    assert.equal(jobDetailsBody.job.diagnosis,"Confirmed display assembly fault");
+    assert.equal(jobDetailsBody.job.work_performed,"Replaced display and tested touch response");
+    assert.equal(jobDetailsBody.job.technician_name,"Technician Two");
+    assert.equal(Number(jobDetailsBody.job.warranty_days),45);
+    console.log("SERVICE_INTEGRATION: job created and details updated",serviceJobId);
     for(const status of ["inspection","approved","in_progress","ready"]){
       const transition=await serviceFetch(serviceApi+"/jobs/"+serviceJobId+"/status",{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status})});
       assert.equal(transition.status,200);
@@ -627,11 +634,16 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     })});
     console.log("SERVICE_INTEGRATION: invoice response",serviceInvoiceResponse.status,await serviceInvoiceResponse.clone().text());
     assert.equal(serviceInvoiceResponse.status,201);
-    const serviceInvoiceBody=await serviceInvoiceResponse.json() as {invoice:{id:string;invoiceNumber:string}};
+    const serviceInvoiceBody=await serviceInvoiceResponse.json() as {invoice:{id:string;invoiceNumber:string;remainingAmount:string}};
     console.log("SERVICE_INTEGRATION: invoice created",serviceInvoiceBody.invoice.id);
     const linkInvoice=await serviceFetch(serviceApi+"/jobs/"+serviceJobId+"/invoice",{method:"POST",headers:serviceHeaders,body:JSON.stringify({invoiceId:serviceInvoiceBody.invoice.id})});
     console.log("SERVICE_INTEGRATION: invoice link response",linkInvoice.status,await linkInvoice.clone().text());
     assert.equal(linkInvoice.status,200);
+    const servicePayment=await serviceFetch(baseUrl+"/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/invoices/"+serviceInvoiceBody.invoice.id+"/payments",{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-invoice-settlement-001"},body:JSON.stringify({paymentDate:"2026-12-05",amount:serviceInvoiceBody.invoice.remainingAmount,paymentMode:"upi",referenceNumber:"SC-UPI-INT-001",notes:"Final service job settlement"})});
+    assert.equal(servicePayment.status,201,await servicePayment.clone().text());
+    const servicePaymentBody=await servicePayment.json() as {payment:{remainingAmount:string;status:string}};
+    assert.equal(servicePaymentBody.payment.remainingAmount,"0.00");
+    assert.equal(servicePaymentBody.payment.status,"paid");
     const delivered=await serviceFetch(serviceApi+"/jobs/"+serviceJobId+"/status",{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status:"delivered"})});
     assert.equal(delivered.status,200);
     const serviceStock=await adminPool.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,servicePartId,serviceGodownId]);
