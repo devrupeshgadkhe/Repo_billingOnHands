@@ -10,11 +10,12 @@ const TRANSITIONS:Record<string,string[]>={received:["inspection","cancelled"],i
 const MONEY=/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/;
 function validText(v:unknown,max:number,required=false){return typeof v==="string"&&v.trim().length<=(max)&&(!required||v.trim().length>0);}
 function isServiceShop(client:any,tenantId:string,shopId:string){return client.query("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]).then((r:any)=>r.rows[0]?.business_type==="service_center");}
+function withServiceShopTransaction(pool:CloudPgPool,context:{userId:string;tenantId:string;shopId:string},work:(client:any)=>Promise<any>){return withAuthorizedShopTransaction(pool,context,"service.job.manage",async client=>{await client.query("SET LOCAL statement_timeout='10s'");return work(client);});}
 export function createServiceCentreRouter(pool:CloudPgPool){
  const router=Router();router.use(createCloudSessionMiddleware(pool));
  router.get("/tenants/:tenantId/shops/:shopId/service/jobs",async(req,res,next)=>{try{
   const {tenantId,shopId}=req.params;if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
-  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+  const result=await withServiceShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},async client=>{
    if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre workflows are available only for Service Centre mode."}};
    const status=typeof req.query.status==="string"?req.query.status:"";
    if(status&&!STATUSES.includes(status as any))return{status:400,body:{error:"Invalid job status filter."}};
@@ -29,7 +30,7 @@ export function createServiceCentreRouter(pool:CloudPgPool){
   const lines=b.lines.map((x:any)=>({lineType:String(x.lineType??"service"),itemId:x.itemId?String(x.itemId):null,description:String(x.description??"").trim(),quantity:String(x.quantity??"1"),unit:String(x.unit??"pcs"),unitPrice:String(x.unitPrice??"0")}));
   if(lines.some((x:any)=>!["service","part","labour","other"].includes(x.lineType)||(!x.itemId)||(x.itemId&&!UUID.test(x.itemId))||!x.description||x.description.length>300||!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/.test(x.quantity)||Number(x.quantity)<=0||!MONEY.test(x.unitPrice)||!validText(x.unit,20,true))){res.status(400).json({error:"One or more service/part lines are invalid."});return;}
   const total=lines.reduce((s:number,x:any)=>s+Number(x.quantity)*Number(x.unitPrice),0);
-  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+  const result=await withServiceShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},async client=>{
    if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre workflows are available only for Service Centre mode."}};
    if(b.customerPartyId&&!UUID.test(String(b.customerPartyId)))return{status:400,body:{error:"Invalid customer."}};
    if(b.customerPartyId){const customer=await client.query("SELECT id FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true AND party_type IN ('customer','both')",[tenantId,shopId,b.customerPartyId]);if(!customer.rows[0])return{status:400,body:{error:"Select an active customer party from this shop."}};}
@@ -46,7 +47,7 @@ export function createServiceCentreRouter(pool:CloudPgPool){
   const allowed=new Set(["diagnosis","workPerformed","technicianName","expectedAt","estimateAmount","warrantyDays","warrantyTerms","internalNotes"]);
   if(![tenantId,shopId,jobId].every(x=>UUID.test(x))||!b||typeof b!=="object"||Array.isArray(b)||Object.keys(b).length===0||Object.keys(b).some(k=>!allowed.has(k))){res.status(400).json({error:"Only supported job inspection and work fields can be updated."});return;}
   if((b.diagnosis!==undefined&&!validText(b.diagnosis,3000))||(b.workPerformed!==undefined&&!validText(b.workPerformed,3000))||(b.technicianName!==undefined&&!validText(b.technicianName,160))||(b.expectedAt!==undefined&&b.expectedAt!==null&&!validText(b.expectedAt,40))||(b.estimateAmount!==undefined&&!MONEY.test(String(b.estimateAmount)))||(b.warrantyDays!==undefined&&(!Number.isSafeInteger(Number(b.warrantyDays))||Number(b.warrantyDays)<0||Number(b.warrantyDays)>3650))||(b.warrantyTerms!==undefined&&!validText(b.warrantyTerms,1000))||(b.internalNotes!==undefined&&!validText(b.internalNotes,3000))){res.status(400).json({error:"One or more job update fields are invalid."});return;}
-  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+  const result=await withServiceShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},async client=>{
    if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre mode is required."}};
    const current=await client.query("SELECT * FROM public.service_jobs WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,jobId]);const job=current.rows[0] as any;
    if(!job)return{status:404,body:{error:"Job card not found."}};
@@ -59,7 +60,7 @@ export function createServiceCentreRouter(pool:CloudPgPool){
  router.patch("/tenants/:tenantId/shops/:shopId/service/jobs/:jobId/status",async(req,res,next)=>{try{
   const {tenantId,shopId,jobId}=req.params;const status=String((req.body as any)?.status??"");
   if(![tenantId,shopId,jobId].every(UUID.test.bind(UUID))||!STATUSES.includes(status as any)){res.status(400).json({error:"Valid IDs and job status are required."});return;}
-  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+  const result=await withServiceShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},async client=>{
    if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre workflows are available only for Service Centre mode."}};
    const current=await client.query("SELECT * FROM public.service_jobs WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,jobId]);const job=current.rows[0] as any;
    if(!job)return{status:404,body:{error:"Job card not found."}};
@@ -74,7 +75,7 @@ export function createServiceCentreRouter(pool:CloudPgPool){
  router.post("/tenants/:tenantId/shops/:shopId/service/jobs/:jobId/invoice",async(req,res,next)=>{try{
   const {tenantId,shopId,jobId}=req.params;const invoiceId=String((req.body as any)?.invoiceId??"");
   if(![tenantId,shopId,jobId,invoiceId].every(x=>UUID.test(x))){res.status(400).json({error:"Valid tenant, shop, job and invoice IDs are required."});return;}
-  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+  const result=await withServiceShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},async client=>{
    if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre mode is required."}};
    const jobResult=await client.query("SELECT * FROM public.service_jobs WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,jobId]);
    const job=jobResult.rows[0] as any;if(!job)return{status:404,body:{error:"Job card not found."}};
@@ -91,7 +92,7 @@ export function createServiceCentreRouter(pool:CloudPgPool){
  }catch(e){next(e);}});
  router.get("/tenants/:tenantId/shops/:shopId/service/jobs/:jobId/warranty-claims",async(req,res,next)=>{try{
   const {tenantId,shopId,jobId}=req.params;if(![tenantId,shopId,jobId].every(x=>UUID.test(x))){res.status(400).json({error:"Valid tenant, shop and job IDs are required."});return;}
-  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+  const result=await withServiceShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},async client=>{
    if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre mode is required."}};
    const rows=await client.query("SELECT * FROM public.service_warranty_claims WHERE tenant_id=$1 AND shop_id=$2 AND job_id=$3 ORDER BY reported_at DESC",[tenantId,shopId,jobId]);
    return{status:200,body:{items:rows.rows}};
@@ -100,7 +101,7 @@ export function createServiceCentreRouter(pool:CloudPgPool){
  router.post("/tenants/:tenantId/shops/:shopId/service/jobs/:jobId/warranty-claims",async(req,res,next)=>{try{
   const {tenantId,shopId,jobId}=req.params;const b=req.body as any;
   if(![tenantId,shopId,jobId].every(x=>UUID.test(x))||!b||!validText(b.claimNumber,60,true)||!validText(b.issueDescription,3000,true)){res.status(400).json({error:"A claim number and issue description are required."});return;}
-  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+  const result=await withServiceShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},async client=>{
    if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre mode is required."}};
    const jobResult=await client.query("SELECT * FROM public.service_jobs WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,jobId]);const job=jobResult.rows[0] as any;
    if(!job)return{status:404,body:{error:"Job card not found."}};
@@ -116,7 +117,7 @@ export function createServiceCentreRouter(pool:CloudPgPool){
   const {tenantId,shopId,claimId}=req.params;const b=req.body as any;const status=String(b?.status??"");const resolution=typeof b?.resolutionNotes==="string"?b.resolutionNotes.trim():"";
   const transitions:Record<string,string[]>={received:["inspection","rejected"],inspection:["approved","rejected"],approved:["in_progress","rejected"],in_progress:["resolved"],resolved:["closed"],rejected:[],closed:[]};
   if(![tenantId,shopId,claimId].every(x=>UUID.test(x))||!Object.hasOwn(transitions,status)&&!["received","inspection","approved","rejected","in_progress","resolved","closed"].includes(status)||resolution.length>3000){res.status(400).json({error:"Valid warranty claim status and resolution are required."});return;}
-  const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"service.job.manage",async client=>{
+  const result=await withServiceShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},async client=>{
    if(!await isServiceShop(client,tenantId,shopId))return{status:404,body:{error:"Service Centre mode is required."}};
    const current=await client.query("SELECT * FROM public.service_warranty_claims WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,claimId]);const claim=current.rows[0] as any;
    if(!claim)return{status:404,body:{error:"Warranty claim not found."}};
