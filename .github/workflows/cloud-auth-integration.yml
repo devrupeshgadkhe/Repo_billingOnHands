@@ -95,6 +95,9 @@ jobs:
       - name: Run catalog and stock ledger integrity tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/007_catalog_stock_integrity.sql
 
+      - name: Run restaurant order lifecycle schema tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/008_restaurant_order_integrity.sql
+
       - name: Run real PostgreSQL authentication API integration test
         env:
           TEST_DATABASE_ADMIN_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_auth_test
