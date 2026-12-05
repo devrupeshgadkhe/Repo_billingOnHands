@@ -14,6 +14,7 @@ import { createCatalogStockRouter } from "./catalogStockRoutes.ts";
 import { createLiquorRouter } from "./liquorRoutes.ts";
 import { createInvoiceRouter } from "./invoiceRoutes.ts";
 import { createFinanceRouter } from "./financeRoutes.ts";
+import { createRestaurantRouter } from "./restaurantRoutes.ts";
 import { assertCloudRuntimeDatabaseRole } from "./cloudServer.ts";
 import { withAuthorizedShopTransaction, CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
@@ -205,6 +206,24 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         "VALUES ($1, $2, $3, 'customer', $4)",
       [tenantId, shopId, "Seed Customer", "9876543210"]
     );
+    const restaurantShopInsert = await adminPool.query<{ id: string }>(
+      "INSERT INTO public.shops(tenant_id,name,code,business_type,status) VALUES($1,$2,$3,'restaurant','active') RETURNING id",
+      [tenantId, "Restaurant Integration Shop", "REST-INT"]
+    );
+    const restaurantShopId = restaurantShopInsert.rows[0]?.id;
+    assert.ok(restaurantShopId);
+    await adminPool.query("INSERT INTO public.shop_memberships(tenant_id,shop_id,user_id,role,status) VALUES($1,$2,$3,'shop_owner','active')", [tenantId, restaurantShopId, userId]);
+    await adminPool.query("INSERT INTO public.business_profiles(tenant_id,shop_id,legal_name,display_name,state) VALUES($1,$2,'Restaurant Legal','Restaurant Test','Maharashtra')", [tenantId, restaurantShopId]);
+    const restaurantGodown = await adminPool.query<{ id: string }>("INSERT INTO public.godowns(tenant_id,shop_id,name,is_default) VALUES($1,$2,'Restaurant Main',true) RETURNING id", [tenantId, restaurantShopId]);
+    const restaurantGodownId = restaurantGodown.rows[0]?.id;
+    assert.ok(restaurantGodownId);
+    const restaurantItem = await adminPool.query<{ id: string }>("INSERT INTO public.items(tenant_id,shop_id,name,base_unit,purchase_price,sale_price,gst_rate,track_stock,is_available) VALUES($1,$2,'Paneer Tikka','plate',100,180,5,true,true) RETURNING id", [tenantId, restaurantShopId]);
+    const restaurantItemId = restaurantItem.rows[0]?.id;
+    assert.ok(restaurantItemId);
+    await adminPool.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,NULL,10)", [tenantId, restaurantShopId, restaurantItemId, restaurantGodownId]);
+    const restaurantTable = await adminPool.query<{ id: string }>("INSERT INTO public.restaurant_tables(tenant_id,shop_id,table_number,section,capacity) VALUES($1,$2,'T1','Indoor',4) RETURNING id", [tenantId, restaurantShopId]);
+    const restaurantTableId = restaurantTable.rows[0]?.id;
+    assert.ok(restaurantTableId);
 
     const app = express();
     app.set("trust proxy", 1);
@@ -221,6 +240,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     app.use("/api/v2", createLiquorRouter(cloudPool));
     app.use("/api/v2", createInvoiceRouter(cloudPool));
   app.use("/api/v2", createFinanceRouter(cloudPool));
+    app.use("/api/v2", createRestaurantRouter(cloudPool));
     app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
       if (res.headersSent) {
         next(error);
