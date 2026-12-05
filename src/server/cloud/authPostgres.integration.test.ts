@@ -2171,6 +2171,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
     ).catch(() => undefined);
     if (server) {
+      server.closeAllConnections();
       await new Promise<void>((resolve, reject) =>
         server!.close(error => error ? reject(error) : resolve())
       );
