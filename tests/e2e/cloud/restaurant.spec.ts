@@ -63,7 +63,7 @@ test("saves, reopens, sends KOT and checks out a restaurant table order", async 
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "Restaurant E2E Shop" })).toBeVisible();
   await page.getByRole("navigation").getByRole("button", { name: "Restaurant Tables" }).click();
-  await expect(page.getByRole("heading", { name: "Restaurant Tables" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Restaurant Tables", level: 2 })).toBeVisible();
   await page.getByRole("button", { name: /Table T1/ }).click();
   await page.getByLabel("Customer name").fill("Walk-in Guest");
   await page.locator(".cr-add select").selectOption(itemId);
