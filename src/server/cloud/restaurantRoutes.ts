@@ -5,8 +5,8 @@ import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MONEY = /^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,2})?$/;
-const QTY = /^(?:0|[1-9]\\d{0,8})(?:\\.\\d{1,3})?$/;
+const MONEY = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/;
+const QTY = /^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/;
 type DraftLine = { itemId: string; itemName: string; quantity: string; unit: string; unitPrice: string; portionLabel: string; modifiers: unknown[]; kitchenStation: string; notes: string };
 function round2(value: number) { return Math.round((value + Number.EPSILON) * 100) / 100; }
 function lineSignature(line: { itemId?: string; item_id?: string | null; itemName?: string; item_name_snapshot?: string; quantity: string; unit: string; unitPrice?: string; unit_price?: string; portionLabel?: string | null; portion_label?: string | null; modifiers: unknown; kitchenStation?: string | null; kitchen_station?: string | null; notes: string | null }) { return JSON.stringify([line.itemId ?? line.item_id,line.itemName ?? line.item_name_snapshot,Number(line.quantity),line.unit,Number(line.unitPrice ?? line.unit_price),line.portionLabel ?? line.portion_label,line.modifiers,line.kitchenStation ?? line.kitchen_station,line.notes]); }
@@ -192,7 +192,7 @@ export function createRestaurantRouter(pool: CloudPgPool) {
       if (![tenantId, shopId, orderId].every(v => UUID.test(v))) { res.status(400).json({ error: "Valid tenant, shop and order IDs are required." }); return; }
       const invoiceNumber = typeof body?.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";
       const invoiceDate = typeof body?.invoiceDate === "string" ? body.invoiceDate : "";
-      if (!invoiceNumber || invoiceNumber.length > 80 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(invoiceDate) || Number.isNaN(Date.parse(invoiceDate + "T00:00:00Z"))) { res.status(400).json({ error: "A valid invoice number and date are required." }); return; }
+      if (!invoiceNumber || invoiceNumber.length > 80 || !/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate) || Number.isNaN(Date.parse(invoiceDate + "T00:00:00Z"))) { res.status(400).json({ error: "A valid invoice number and date are required." }); return; }
       const userId = String(res.locals.cloudUserId);
       const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "sales.create", async client => {
         const orderResult = await client.query<{ id: string; table_id: string | null; order_number: string; order_type: string; status: string; customer_party_id: string | null; customer_name_snapshot: string | null; subtotal: string; version: number; invoice_id: string | null }>("SELECT id,table_id,order_number,order_type,status,customer_party_id,customer_name_snapshot,subtotal::text,version,invoice_id FROM public.restaurant_orders WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE", [tenantId, shopId, orderId]);
