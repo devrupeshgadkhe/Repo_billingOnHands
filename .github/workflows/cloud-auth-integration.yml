@@ -19,6 +19,10 @@ on:
       - ".github/workflows/cloud-auth-integration.yml"
   workflow_dispatch:
 
+concurrency:
+  group: cloud-auth-postgres-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
