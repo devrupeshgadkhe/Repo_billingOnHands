@@ -60,7 +60,7 @@ test("saves, reopens, sends KOT and checks out a restaurant table order", async 
     }
     if (path.endsWith("/restaurant/orders/" + orderId + "/checkout") && method === "POST") {
       checkedOut = true;
-      return route.fulfill({ status: 201, json: { invoiceId: "66666666-6666-4666-8666-666666666666", invoiceNumber: route.request().postDataJSON().invoiceNumber, total: order.total_amount } });
+      return route.fulfill({ status: 201, json: { invoiceId: "66666666-6666-4666-8666-666666666666", invoiceNumber: route.request().postDataJSON().invoiceNumber, subtotal: "360.00", taxTotal: "18.00", total: "378.00" } });
     }
     return route.fulfill({ status: 404, json: { error: "Unexpected restaurant E2E request: " + method + " " + path } });
   });
