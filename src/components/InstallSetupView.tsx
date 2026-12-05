@@ -32,6 +32,7 @@ const BUSINESS_ICONS: Record<string, string> = {
   garment: "👕",
   electronics: "⚡",
   mall: "🏪",
+  service_center: "🔧",
   general: "🏢"
 };
 

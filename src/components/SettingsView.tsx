@@ -744,6 +744,7 @@ export default function SettingsView({
                        (business.businessType || formData.businessType) === 'electronics' ? '⚡' :
                        (business.businessType || formData.businessType) === 'wine_shop' ? '🍷' :
                        (business.businessType || formData.businessType) === 'mall' ? '🏪' :
+                       (business.businessType || formData.businessType) === 'service_center' ? '🔧' :
                        (business.businessType || formData.businessType) === 'krishi_seva' ? '🌱' : '🏢'}
                     </span>
                     <div>
@@ -870,6 +871,19 @@ export default function SettingsView({
                         <div className="flex items-center gap-1.5 text-blue-900 bg-blue-50/70 p-2 rounded-lg border border-blue-200">
                           <span>🛡️</span>
                           <span><strong>Warranty Bills:</strong> Brand warranty period validation</span>
+                        </div>
+                      </>
+                    )}
+
+                    {formData.businessType === 'service_center' && (
+                      <>
+                        <div className="flex items-center gap-1.5 text-indigo-900 bg-indigo-50/70 p-2 rounded-lg border border-indigo-200">
+                          <span>🔧</span>
+                          <span><strong>Job Cards & Repair Intake:</strong> Track asset brand, model, IMEI/serial, and customer complaint</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-indigo-900 bg-indigo-50/70 p-2 rounded-lg border border-indigo-200">
+                          <span>🧾</span>
+                          <span><strong>Service & Spare Parts Billing:</strong> 1-click conversion to GST invoice with parts & labour lines</span>
                         </div>
                       </>
                     )}

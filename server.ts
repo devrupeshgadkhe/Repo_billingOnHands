@@ -11,7 +11,7 @@ dotenv.config({ override: true });
 
 const appDir = typeof __dirname !== "undefined" ? __dirname : process.cwd();
 import { GoogleGenAI, Type } from "@google/genai";
-import { DatabaseState, Item, Party, Invoice, DeliveryChallan, Quotation, QuotationStatus, Godown, StockTransferVoucher, StockTransferItem, RestaurantTable, InstallStatus, BusinessProfile } from "./src/types.js";
+import { DatabaseState, Item, Party, Invoice, DeliveryChallan, Quotation, QuotationStatus, Godown, StockTransferVoucher, StockTransferItem, RestaurantTable, InstallStatus, BusinessProfile, ServiceJobCard } from "./src/types.js";
 import { APP_VERSION } from "./src/version.js";
 import { munimjiPool, processMunimjiCommand } from "./src/server/munimjiPool.js";
 import { generateEodSummary, sendEodEmailReport, checkScheduledEodEmailJob } from "./src/server/eodReportService.js";
@@ -674,6 +674,69 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
       }))
     : defaultPresetTables;
 
+  const VALID_JOB_STATUSES = [
+    "received",
+    "inspection",
+    "awaiting_approval",
+    "approved",
+    "in_progress",
+    "on_hold",
+    "ready",
+    "delivered",
+    "cancelled"
+  ] as const;
+
+  const serviceJobs: ServiceJobCard[] = Array.isArray(raw.serviceJobs)
+    ? raw.serviceJobs.map((job: any, jIdx: number) => {
+        const lines = Array.isArray(job?.lines)
+          ? job.lines.map((line: any) => {
+              const qty = Number(line?.quantity) || 0;
+              const price = Number(line?.unitPrice) || 0;
+              const total = line?.lineTotal !== undefined ? Number(line.lineTotal) || 0 : qty * price;
+              return {
+                lineType: (["service", "part", "labour", "other"].includes(line?.lineType) ? line.lineType : "service") as "service" | "part" | "labour" | "other",
+                itemId: line?.itemId ? String(line.itemId) : null,
+                description: String(line?.description || ""),
+                quantity: qty,
+                unit: String(line?.unit || "pcs"),
+                unitPrice: price,
+                lineTotal: total
+              };
+            })
+          : [];
+        const linesTotal = lines.reduce((sum: number, l: any) => sum + (Number(l.lineTotal) || 0), 0);
+        const status = VALID_JOB_STATUSES.includes(job?.status) ? job.status : "received";
+        return {
+          id: String(job?.id || `job_${jIdx + 1}`),
+          jobNumber: String(job?.jobNumber || `SC-${jIdx + 1001}`),
+          customerPartyId: job?.customerPartyId ? String(job.customerPartyId) : null,
+          customerName: String(job?.customerName || (job?.customerPartyId && partiesMap.has(job.customerPartyId) ? partiesMap.get(job.customerPartyId) : "Walk-in Customer")),
+          customerPhone: String(job?.customerPhone || ""),
+          serviceCategory: String(job?.serviceCategory || "Repair & Maintenance"),
+          assetType: String(job?.assetType || "Equipment"),
+          assetBrand: job?.assetBrand ? String(job.assetBrand) : "",
+          assetModel: job?.assetModel ? String(job.assetModel) : "",
+          assetIdentifier: job?.assetIdentifier ? String(job.assetIdentifier) : "",
+          complaint: String(job?.complaint || ""),
+          diagnosis: job?.diagnosis ? String(job.diagnosis) : "",
+          workPerformed: job?.workPerformed ? String(job.workPerformed) : "",
+          technicianName: job?.technicianName ? String(job.technicianName) : "",
+          status,
+          estimateAmount: Number(job?.estimateAmount) || 0,
+          finalAmount: job?.finalAmount !== undefined ? Number(job.finalAmount) || 0 : linesTotal,
+          advanceAmount: Number(job?.advanceAmount) || 0,
+          warrantyDays: Number(job?.warrantyDays) || 0,
+          warrantyTerms: job?.warrantyTerms ? String(job.warrantyTerms) : "",
+          expectedAt: job?.expectedAt ? String(job.expectedAt) : null,
+          invoiceId: job?.invoiceId ? String(job.invoiceId) : null,
+          invoiceNumberSnapshot: job?.invoiceNumberSnapshot ? String(job.invoiceNumberSnapshot) : undefined,
+          internalNotes: job?.internalNotes ? String(job.internalNotes) : "",
+          lines,
+          createdAt: String(job?.createdAt || new Date().toISOString())
+        };
+      })
+    : [];
+
   return {
     business,
     items,
@@ -686,7 +749,8 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
     transactions,
     users,
     offers: Array.isArray(raw.offers) ? raw.offers : [],
-    tables
+    tables,
+    serviceJobs
   };
 }
 
@@ -699,6 +763,7 @@ const VALID_BUSINESS_TYPES: NonNullable<BusinessProfile["businessType"]>[] = [
   "restaurant",
   "electronics",
   "mall",
+  "service_center",
   "general"
 ];
 
@@ -1230,6 +1295,69 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
     };
   }
 
+  if (businessType === "service_center") {
+    return {
+      users,
+      business: {
+        name: "Prime Electronics & Laptop Service Centre",
+        gstin: "27PECS1122A1Z8",
+        address: "Shop 12, Tech Hub Market, MG Road, Pune",
+        state: "Maharashtra",
+        phone: "+91 98223 44556",
+        email: "service@primeelectronics.in",
+        signatureText: "For Prime Electronics & Laptop Service Centre",
+        businessType: "service_center",
+        defaultBillingMode: "gst",
+        defaultGstSlab: 18
+      },
+      items: [
+        { id: "srv_1", name: "Laptop Screen Replacement Labour", category: "Repair Labour", hsn: "9987", purchasePrice: 0, salePrice: 650, stockQuantity: 0, minStockAlert: 0, gstRate: 18, unit: "JOB", trackStock: false },
+        { id: "srv_2", name: "Mobile Charging Port Repair Service", category: "Repair Labour", hsn: "9987", purchasePrice: 0, salePrice: 350, stockQuantity: 0, minStockAlert: 0, gstRate: 18, unit: "JOB", trackStock: false },
+        { id: "srv_3", name: "DDR4 8GB Laptop RAM Module", category: "Spare Parts", brand: "Crucial", hsn: "8473", purchasePrice: 1600, salePrice: 2200, mrp: 2500, stockQuantity: 15, minStockAlert: 3, gstRate: 18, unit: "PCS", trackStock: true, barcodes: ["8901112223334"] },
+        { id: "srv_4", name: "Universal 65W Type-C Laptop Adapter", category: "Accessories", brand: "Portronics", hsn: "8504", purchasePrice: 750, salePrice: 1100, mrp: 1499, stockQuantity: 10, minStockAlert: 2, gstRate: 18, unit: "PCS", trackStock: true, barcodes: ["8904445556667"] }
+      ],
+      parties: [
+        { id: "sp_1", name: "Amit Deshmukh", type: "customer", phone: "+91 98555 12345", email: "", address: "Kothrud, Pune", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
+        { id: "sp_2", name: "TechParts Wholesale Hub (Supplier)", type: "supplier", phone: "+91 98222 99887", email: "orders@techparts.in", address: "Sadashiv Peth, Pune", state: "Maharashtra", gstin: "27AABTP9988K1Z3", initialBalance: 0, currentBalance: 12000 }
+      ],
+      serviceJobs: [
+        {
+          id: "job_demo_1",
+          jobNumber: "SC-1001",
+          customerPartyId: "sp_1",
+          customerName: "Amit Deshmukh",
+          customerPhone: "+91 98555 12345",
+          serviceCategory: "Laptop Repair",
+          assetType: "Laptop",
+          assetBrand: "Dell",
+          assetModel: "Inspiron 3593",
+          assetIdentifier: "SN-DL9823101",
+          complaint: "Screen broken and display flickering on startup.",
+          diagnosis: "Physical damage to LCD panel. Replacement required.",
+          workPerformed: "",
+          technicianName: "Rahul Sharma",
+          status: "inspection",
+          estimateAmount: 2850,
+          finalAmount: 2850,
+          advanceAmount: 500,
+          warrantyDays: 90,
+          warrantyTerms: "90 days parts & service warranty.",
+          expectedAt: new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10),
+          internalNotes: "Customer requested urgent turnaround.",
+          lines: [
+            { lineType: "part", itemId: "srv_3", description: "DDR4 8GB Laptop RAM Module", quantity: 1, unit: "PCS", unitPrice: 2200, lineTotal: 2200 },
+            { lineType: "labour", itemId: "srv_1", description: "Laptop Screen Replacement Labour", quantity: 1, unit: "JOB", unitPrice: 650, lineTotal: 650 }
+          ],
+          createdAt: new Date().toISOString()
+        }
+      ],
+      invoices: [],
+      challans: [],
+      quotations: [],
+      transactions: []
+    };
+  }
+
   if (businessType === "krishi_seva") {
     return {
       users,
@@ -1733,6 +1861,7 @@ app.post("/api/install/setup", (req, res) => {
         offers: [],
         transactions: [],
         tables: starterTables,
+        serviceJobs: [],
         users: existingDb.users && existingDb.users.length > 0
           ? existingDb.users
           : [{ username: "admin", passwordHash: "admin123", name: "Store Manager", role: "owner" }]
@@ -2028,6 +2157,7 @@ app.post("/api/db/hard-reset", (req, res) => {
       offers: [],
       transactions: [],
       tables: [],
+      serviceJobs: [],
       users: currentDb.users && currentDb.users.length > 0 ? currentDb.users : [
         {
           username: "admin",
@@ -3141,6 +3271,125 @@ app.delete("/api/quotations/:id", (req, res) => {
   db.quotations.splice(quotationIndex, 1);
   writeDb(db);
   res.json({ message: "Quotation deleted successfully." });
+});
+
+// Get all Service Job Cards
+app.get("/api/service/jobs", (req, res) => {
+  const db = readDb();
+  res.json(db.serviceJobs || []);
+});
+
+// Create or Update Service Job Card
+app.post("/api/service/jobs", (req, res) => {
+  try {
+    const db = readDb();
+    if (!Array.isArray(db.serviceJobs)) db.serviceJobs = [];
+    const incoming = req.body || {};
+
+    const party = incoming.customerPartyId
+      ? db.parties.find(p => p.id === String(incoming.customerPartyId))
+      : undefined;
+
+    const jobNumber = String(incoming.jobNumber || "").trim();
+    const customerName = String(incoming.customerName || party?.name || "").trim();
+    const complaint = String(incoming.complaint || "").trim();
+
+    if (!jobNumber || !customerName || !complaint) {
+      return res.status(400).json({ error: "Job number, customer name, and complaint are required." });
+    }
+
+    const lines = Array.isArray(incoming.lines)
+      ? incoming.lines
+          .filter((l: any) => l && (String(l.description || "").trim() || Number(l.unitPrice || 0) > 0 || l.itemId))
+          .map((l: any) => {
+            const quantity = Number(l.quantity) || 1;
+            const unitPrice = Number(l.unitPrice) || 0;
+            return {
+              lineType: (["service", "part", "labour", "other"].includes(l.lineType) ? l.lineType : "service") as "service" | "part" | "labour" | "other",
+              itemId: l.itemId ? String(l.itemId) : null,
+              description: String(l.description || "").trim() || "Service / Repair",
+              quantity,
+              unit: String(l.unit || "pcs"),
+              unitPrice,
+              lineTotal: quantity * unitPrice
+            };
+          })
+      : [];
+
+    const linesTotal = lines.reduce((sum: number, l: any) => sum + l.lineTotal, 0);
+    const estimateAmount = Number(incoming.estimateAmount) || 0;
+    const VALID_STATUSES = [
+      "received",
+      "inspection",
+      "awaiting_approval",
+      "approved",
+      "in_progress",
+      "on_hold",
+      "ready",
+      "delivered",
+      "cancelled"
+    ];
+
+    const jobId = incoming.id ? String(incoming.id) : "job_" + Date.now();
+    const existingIndex = db.serviceJobs.findIndex((j: any) => j.id === jobId);
+    const prev = existingIndex > -1 ? db.serviceJobs[existingIndex] : undefined;
+
+    const normalizedJob: ServiceJobCard = {
+      id: jobId,
+      jobNumber,
+      customerPartyId: incoming.customerPartyId ? String(incoming.customerPartyId) : null,
+      customerName,
+      customerPhone: String(incoming.customerPhone || party?.phone || "").trim(),
+      serviceCategory: String(incoming.serviceCategory || "Repair & Maintenance").trim(),
+      assetType: String(incoming.assetType || "Equipment").trim(),
+      assetBrand: String(incoming.assetBrand || "").trim(),
+      assetModel: String(incoming.assetModel || "").trim(),
+      assetIdentifier: String(incoming.assetIdentifier || "").trim(),
+      complaint,
+      diagnosis: String(incoming.diagnosis || "").trim(),
+      workPerformed: String(incoming.workPerformed || "").trim(),
+      technicianName: String(incoming.technicianName || "").trim(),
+      status: VALID_STATUSES.includes(incoming.status) ? incoming.status : (prev?.status || "received"),
+      estimateAmount,
+      finalAmount: linesTotal > 0 ? linesTotal : (incoming.finalAmount !== undefined ? Number(incoming.finalAmount) || 0 : estimateAmount),
+      advanceAmount: Number(incoming.advanceAmount) || 0,
+      warrantyDays: Number(incoming.warrantyDays) || 0,
+      warrantyTerms: String(incoming.warrantyTerms || "").trim(),
+      expectedAt: incoming.expectedAt ? String(incoming.expectedAt) : null,
+      invoiceId: incoming.invoiceId !== undefined ? incoming.invoiceId : (prev?.invoiceId ?? null),
+      invoiceNumberSnapshot: incoming.invoiceNumberSnapshot !== undefined ? incoming.invoiceNumberSnapshot : prev?.invoiceNumberSnapshot,
+      internalNotes: String(incoming.internalNotes || "").trim(),
+      lines,
+      createdAt: String(incoming.createdAt || prev?.createdAt || new Date().toISOString())
+    };
+
+    if (existingIndex > -1) {
+      db.serviceJobs[existingIndex] = normalizedJob;
+    } else {
+      db.serviceJobs.unshift(normalizedJob);
+    }
+
+    writeDb(db);
+    res.json({ message: "Service job card saved successfully.", job: normalizedJob, serviceJobs: db.serviceJobs });
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to save service job card: " + (err?.message || err) });
+  }
+});
+
+// Delete Service Job Card
+app.delete("/api/service/jobs/:id", (req, res) => {
+  const db = readDb();
+  if (!Array.isArray(db.serviceJobs)) db.serviceJobs = [];
+  const id = req.params.id;
+
+  const idx = db.serviceJobs.findIndex((j: any) => j.id === id);
+  if (idx === -1) {
+    return res.status(404).json({ error: "Service job card not found." });
+  }
+
+  db.serviceJobs.splice(idx, 1);
+  writeDb(db);
+  res.json({ message: "Service job card deleted successfully.", serviceJobs: db.serviceJobs });
 });
 
 
@@ -4604,6 +4853,7 @@ function executeMunimjiUniversalCrud(
         else if (textToSearch.includes("setting") || textToSearch.includes("backup")) targetTab = "settings";
         else if (textToSearch.includes("loyalty") || textToSearch.includes("points")) targetTab = "parties";
         else if (textToSearch.includes("user") || textToSearch.includes("access")) targetTab = "access_control";
+        else if (textToSearch.includes("service") || textToSearch.includes("job") || textToSearch.includes("repair")) targetTab = "service_centre";
         else targetTab = "dashboard";
       }
 
@@ -4618,7 +4868,8 @@ function executeMunimjiUniversalCrud(
         transactions: "Expenses & Transactions",
         reports: "Reports & GST Analytics",
         settings: "Settings & Profile",
-        access_control: "User Access Control"
+        access_control: "User Access Control",
+        service_centre: "Job Cards & Repairs"
       };
 
       const tabTitle = TAB_NAMES[targetTab] || targetTab;

@@ -1,5 +1,13 @@
 # CHANGELOG.md — Important Development History
 
+## [1.1.26] - 2026-12-05
+- **Milestone**: Service Centre & Repair Shop Mode (`service_center`) Local & Cloud Integration.
+- **Summary of Changes**:
+  - Added `'service_center'` business type option in `src/types.ts` (`BUSINESS_TYPES`), `InstallSetupView.tsx`, `SettingsView.tsx`, and `VALID_BUSINESS_TYPES` + `generateTemplateData("service_center")` in `server.ts`.
+  - Created `ServiceCentreView.tsx` enabling repair job cards, asset intake (brand, model, serial/IMEI), customer complaint, technician assignment, estimate/advance/warranty, optional intake lines & spare parts/labour editing, in-app print preview, delete confirmation, and 1-click GST invoice posting.
+  - Added `/api/service/jobs` REST endpoints and normalized/preserved `serviceJobs` in `normalizeDatabaseState`, `/api/install/setup`, and `/api/db/hard-reset` in `server.ts`, plus `service_centre` routing and `hasLoadedDbRef` non-unmounting refreshes in `App.tsx`, `Sidebar.tsx`, and `AccessControlView.tsx`.
+- **Verification**: `compile_applet`, `lint_applet` (`tsc --noEmit`), `npm run test:cloud`, and Playwright E2E job-card creation/persistence/billing passed with zero errors.
+
 ## [1.1.20] - 2026-11-26
 - **Milestone**: Restaurant & Cafe Dedicated Menu Items UI (Option A on Shared `items` Table).
 - **Summary of Changes**:

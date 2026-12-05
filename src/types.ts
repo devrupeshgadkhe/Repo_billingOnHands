@@ -169,7 +169,7 @@ export interface BusinessProfile {
   city?: string;
   pincode?: string;
   signatureText: string;
-  businessType?: 'kirana' | 'krishi_seva' | 'garment' | 'medical' | 'wine_shop' | 'restaurant' | 'electronics' | 'mall' | 'general';
+  businessType?: 'kirana' | 'krishi_seva' | 'garment' | 'medical' | 'wine_shop' | 'restaurant' | 'electronics' | 'mall' | 'service_center' | 'general';
   operationMode?: 'retail' | 'wholesale' | 'both';
   drugLicenseNo?: string;
   fertilizerLicenseNo?: string;
@@ -551,6 +551,45 @@ export interface RestaurantTable {
   runningItemsSummary?: string;
 }
 
+export interface ServiceJobLine {
+  lineType: 'service' | 'part' | 'labour' | 'other';
+  itemId?: string | null;
+  description: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export interface ServiceJobCard {
+  id: string;
+  jobNumber: string;
+  customerPartyId?: string | null;
+  customerName: string;
+  customerPhone: string;
+  serviceCategory: string;
+  assetType: string;
+  assetBrand?: string;
+  assetModel?: string;
+  assetIdentifier?: string; // Serial / IMEI / Reg No
+  complaint: string;
+  diagnosis?: string;
+  workPerformed?: string;
+  technicianName?: string;
+  status: 'received' | 'inspection' | 'awaiting_approval' | 'approved' | 'in_progress' | 'on_hold' | 'ready' | 'delivered' | 'cancelled';
+  estimateAmount: number;
+  finalAmount: number;
+  advanceAmount: number;
+  warrantyDays: number;
+  warrantyTerms?: string;
+  expectedAt?: string | null;
+  invoiceId?: string | null;
+  invoiceNumberSnapshot?: string;
+  internalNotes?: string;
+  lines: ServiceJobLine[];
+  createdAt: string;
+}
+
 export interface InstallStatus {
   businessModeLocked: boolean;
   businessType: BusinessProfile['businessType'] | null;
@@ -572,6 +611,7 @@ export interface DatabaseState {
   users?: UserAccount[];
   transactions: MiscTransaction[];
   tables?: RestaurantTable[];
+  serviceJobs?: ServiceJobCard[];
   installStatus?: InstallStatus;
 }
 
@@ -583,7 +623,7 @@ export interface BarcodeEntry {
 }
 
 export interface BusinessTypeOption {
-  id: 'kirana' | 'krishi_seva' | 'garment' | 'medical' | 'wine_shop' | 'restaurant' | 'electronics' | 'mall' | 'general';
+  id: 'kirana' | 'krishi_seva' | 'garment' | 'medical' | 'wine_shop' | 'restaurant' | 'electronics' | 'mall' | 'service_center' | 'general';
   label: string;
   desc: string;
 }
@@ -597,6 +637,7 @@ export const BUSINESS_TYPES: BusinessTypeOption[] = [
   { id: "garment", label: "Garments, Textiles & Footwear", desc: "Size, color, brand, article design codes, fashion matrix barcodes." },
   { id: "electronics", label: "Electronics & Hardware", desc: "Serial & IMEI numbers, warranty tracking, tech components, high-value invoicing." },
   { id: "mall", label: "Supermarket & Departmental Store", desc: "High-speed multi-counter barcode scanning, section billing, loose & packed catalogs." },
+  { id: "service_center", label: "Service Centre & Repair Shop", desc: "Job cards, repair tracking, spare parts & labour billing, warranty tracking, and technician assignment." },
   { id: "general", label: "General Retail & Wholesale Trade", desc: "Flexible point-of-sale, wholesale & retail dual pricing, custom stock units." }
 ];
 

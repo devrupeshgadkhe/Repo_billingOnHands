@@ -14,12 +14,12 @@
 3. **Applet Compilation Check**:
    - Use `compile_applet` and `lint_applet` to verify the full Vite + Express bundle and TypeScript types.
 
-## Latest Verified Test Results (2026-11-26)
+## Latest Verified Test Results (2026-12-05)
 - `compile_applet` (`npm run build`): **PASSED**
 - `lint_applet` (`tsc --noEmit`): **PASSED**
-- Dev server on port 3000 (`restart_dev_server`): **PASSED**
-- `POST /api/items` (restaurant fields `shortCode`, `dietaryType`, `halfPrice`, `kitchenStation`, `isAvailable`, `trackStock`), `GET /api/db`, availability toggle, and `POST /api/invoices` (`trackStock === false` skipping stock mutation): **PASSED**
-- `GET /api/install-status`, `POST /api/tables/item`, `DELETE /api/tables/:id`, `POST /api/offers` (Cashback scheme), `POST /api/business/switch-vertical` (locked `403`): **PASSED**
+- `npm run test:cloud`: **PASSED** (63 passed, 1 skipped, 0 failed)
+- Playwright E2E (`service_center` install setup, login, Job Cards & Repairs intake, persistence across reload, Work modal update, Post GST Invoice): **PASSED**
+- Previous 2026-11-26 checks (`GET /api/install-status`, `POST /api/tables/item`, `DELETE /api/tables/:id`, `POST /api/offers`, `POST /api/business/switch-vertical`): **PASSED**
 
 ## Manual Verification Procedures
 - **Restaurant & Cafe Menu Items (Option A)**: In `restaurant` mode, open **Menu Items** in the Sidebar, verify hotel-specific KPI cards (Veg, Non-Veg & Egg, Sold Out) and 7-column menu table, create/edit a dish with Half/Full prices and Kitchen Station, toggle `Available` / `Sold Out` inline, and verify **Sales & POS** Quick-Pick Menu Board shows dietary filters, Half/Full quick-add buttons, Sold-Out blocking, and KOT kitchen station labels.

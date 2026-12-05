@@ -22,6 +22,7 @@ import {
   Utensils,
   UtensilsCrossed,
   Tag,
+  Wrench,
   X
 } from "lucide-react";
 import { BusinessProfile } from "../types.js";
@@ -82,6 +83,9 @@ export default function Sidebar({
     },
     ...((business?.businessType === 'restaurant' || activeTab === 'tables') ? [
       { id: "tables", label: "Restaurant Tables", icon: UtensilsCrossed, badge: 0 }
+    ] : []),
+    ...((business?.businessType === 'service_center' || activeTab === 'service_centre') ? [
+      { id: "service_centre", label: "Job Cards & Repairs", icon: Wrench, badge: 0 }
     ] : []),
     { id: "sales", label: "Sales & POS", icon: ReceiptIndianRupee, badge: 0 },
     { id: "godowns", label: "Godowns & Stock", icon: Building, badge: 0 },
