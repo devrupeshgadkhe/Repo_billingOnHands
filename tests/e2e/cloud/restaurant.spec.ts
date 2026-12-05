@@ -46,7 +46,7 @@ test("saves, reopens, sends KOT and checks out a restaurant table order", async 
       order = { id: orderId, table_id: tableId, order_number: body.orderNumber, order_type: "dine_in", status: "open", customer_party_id: null, customer_name_snapshot: body.customerName, notes: body.notes, notes_snapshot: body.notes, version: 1, invoice_id: null };
       lines = body.lines.map((line: any, index: number) => ({ ...line, id: "line-" + index, line_number: index + 1, item_id: line.itemId, item_name_snapshot: line.itemName, unit_price: line.unitPrice, portion_label: line.portionLabel, kitchen_station: line.kitchenStation, line_status: "pending" }));
       order.total_amount = lines.reduce((sum: number, line: any) => sum + Number(line.quantity) * Number(line.unit_price), 0).toFixed(2);
-      return route.fulfill({ json: { orderId, version: 1, subtotal: order.total_amount, total: order.total_amount } });
+      return route.fulfill({ json: { orderId, orderNumber: body.orderNumber, version: 1, subtotal: order.total_amount, total: order.total_amount } });
     }
     if (path.endsWith("/restaurant/orders/" + orderId + "/kot") && method === "POST") {
       kotSent = true;
