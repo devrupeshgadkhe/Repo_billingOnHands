@@ -66,7 +66,7 @@ test("saves, reopens, sends KOT and checks out a restaurant table order", async 
   await expect(page.getByRole("heading", { name: "Restaurant Tables" })).toBeVisible();
   await page.getByRole("button", { name: /Table T1/ }).click();
   await page.getByLabel("Customer name").fill("Walk-in Guest");
-  await page.getByLabel("Select menu item").selectOption(itemId);
+  await page.locator(".cr-add select").selectOption(itemId);
   await page.getByRole("button", { name: "Add" }).click();
   await expect(page.getByText("Paneer Tikka")).toBeVisible();
   await page.getByRole("button", { name: "Save / Update" }).click();
