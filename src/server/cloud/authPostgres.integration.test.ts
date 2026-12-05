@@ -617,7 +617,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const serviceJobId=serviceJobBody.job.id;
     console.log("SERVICE_INTEGRATION: job created",serviceJobId);
     for(const status of ["inspection","approved","in_progress","ready"]){
-      const transition=await fetch(serviceApi+"/jobs/"+serviceJobId+"/status",{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status})});
+      const transition=await serviceFetch(serviceApi+"/jobs/"+serviceJobId+"/status",{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status})});
       assert.equal(transition.status,200);
     }
     console.log("SERVICE_INTEGRATION: job moved to ready");
@@ -629,25 +629,25 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(serviceInvoiceResponse.status,201);
     const serviceInvoiceBody=await serviceInvoiceResponse.json() as {invoice:{id:string;invoiceNumber:string}};
     console.log("SERVICE_INTEGRATION: invoice created",serviceInvoiceBody.invoice.id);
-    const linkInvoice=await fetch(serviceApi+"/jobs/"+serviceJobId+"/invoice",{method:"POST",headers:serviceHeaders,body:JSON.stringify({invoiceId:serviceInvoiceBody.invoice.id})});
+    const linkInvoice=await serviceFetch(serviceApi+"/jobs/"+serviceJobId+"/invoice",{method:"POST",headers:serviceHeaders,body:JSON.stringify({invoiceId:serviceInvoiceBody.invoice.id})});
     console.log("SERVICE_INTEGRATION: invoice link response",linkInvoice.status,await linkInvoice.clone().text());
     assert.equal(linkInvoice.status,200);
-    const delivered=await fetch(serviceApi+"/jobs/"+serviceJobId+"/status",{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status:"delivered"})});
+    const delivered=await serviceFetch(serviceApi+"/jobs/"+serviceJobId+"/status",{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status:"delivered"})});
     assert.equal(delivered.status,200);
     const serviceStock=await adminPool.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,servicePartId,serviceGodownId]);
     assert.equal(Number(serviceStock.rows[0]?.quantity),8);
     const warrantyApi=serviceApi+"/jobs/"+serviceJobId+"/warranty-claims";
     console.log("SERVICE_INTEGRATION: delivered and stock verified");
-    const claimResponse=await fetch(warrantyApi,{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-warranty-claim-001"},body:JSON.stringify({claimNumber:"WC-INT-001",issueDescription:"Display flickering after repair"})});
+    const claimResponse=await serviceFetch(warrantyApi,{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-warranty-claim-001"},body:JSON.stringify({claimNumber:"WC-INT-001",issueDescription:"Display flickering after repair"})});
     console.log("SERVICE_INTEGRATION: warranty claim response",claimResponse.status,await claimResponse.clone().text());
     assert.equal(claimResponse.status,201);
     const claimBody=await claimResponse.json() as {claim:{id:string;status:string}};
     assert.equal(claimBody.claim.status,"received");
     for(const status of ["inspection","approved","in_progress","resolved"]){
-      const update=await fetch(serviceApi+"/warranty-claims/"+claimBody.claim.id,{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status,resolutionNotes:status==="resolved"?"Replaced display connector under warranty":""})});
+      const update=await serviceFetch(serviceApi+"/warranty-claims/"+claimBody.claim.id,{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status,resolutionNotes:status==="resolved"?"Replaced display connector under warranty":""})});
       assert.equal(update.status,200);
     }
-    const warrantyList=await fetch(warrantyApi,{headers:serviceHeaders});
+    const warrantyList=await serviceFetch(warrantyApi,{headers:serviceHeaders});
     assert.equal(warrantyList.status,200);
     assert.equal((await warrantyList.json() as {items:unknown[]}).items.length,1);
 
