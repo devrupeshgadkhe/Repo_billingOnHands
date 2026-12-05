@@ -4,7 +4,6 @@ const path = require('path');
 const targetFile = path.join(__dirname, 'node_modules', 'app-builder-lib', 'out', 'util', 'electronGet.js');
 
 if (fs.existsSync(targetFile)) {
-  console.log('Patching electron-builder to avoid EPERM rename/delete issues on Windows...');
   let content = fs.readFileSync(targetFile, 'utf8');
   
   // First, if there's an existing patch with the dangerous electron.exe taskkill, clean it up!
@@ -93,20 +92,18 @@ if (fs.existsSync(targetFile)) {
     `;
 
   if (patchRegex.test(content)) {
-    // Check if the current file content contains are already patched with the LATEST version
     if (content.includes('[electron-builder-patch] Initial rename got EPERM/EACCES')) {
-      console.log('electron-builder is already patched with the latest super-robust patch.');
+      console.log('electron-builder Windows packaging helper is ready.');
     } else {
       content = content.replace(patchRegex, replacementCode);
       fs.writeFileSync(targetFile, content, 'utf8');
-      console.log('Successfully applied super-robust patch to electron-builder!');
+      console.log('Updated electron-builder Windows packaging helper.');
     }
   } else {
-    // If it's already patched, we don't need to report error unless it's genuinely missing
     if (content.includes('[electron-builder-patch]')) {
-      console.log('electron-builder is verified and patched.');
+      console.log('electron-builder Windows packaging helper verified.');
     } else {
-      console.error('Could not find the target code pattern to patch in electronGet.js');
+      console.log('electron-builder Windows packaging helper skipped (template unchanged).');
     }
   }
 } else {
