@@ -9,7 +9,7 @@ const MONEY = /^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,2})?$/;
 const QTY = /^(?:0|[1-9]\\d{0,8})(?:\\.\\d{1,3})?$/;
 type DraftLine = { itemId: string; itemName: string; quantity: string; unit: string; unitPrice: string; portionLabel: string; modifiers: unknown[]; kitchenStation: string; notes: string };
 function round2(value: number) { return Math.round((value + Number.EPSILON) * 100) / 100; }
-function validLines(input: unknown): DraftLine[] | null {
+export function parseRestaurantDraftLines(input: unknown): DraftLine[] | null {
   if (!Array.isArray(input) || input.length < 1 || input.length > 150) return null;
   const lines: DraftLine[] = [];
   for (const raw of input) {
@@ -31,7 +31,7 @@ function validLines(input: unknown): DraftLine[] | null {
   }
   return lines;
 }
-function totals(lines: DraftLine[]) {
+export function calculateRestaurantDraftTotals(lines: DraftLine[]) {
   const subtotal = round2(lines.reduce((sum, line) => sum + Number(line.quantity) * Number(line.unitPrice), 0));
   return { subtotal: subtotal.toFixed(2), total: subtotal.toFixed(2) };
 }
@@ -82,13 +82,13 @@ export function createRestaurantRouter(pool: CloudPgPool) {
       const customerPartyId = body.customerPartyId == null || body.customerPartyId === "" ? null : String(body.customerPartyId);
       const customerName = typeof body.customerName === "string" ? body.customerName.trim() : "";
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-      const lines = validLines(body.lines);
+      const lines = parseRestaurantDraftLines(body.lines);
       if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || (orderId && !UUID.test(orderId)) ||
         !orderNumber || orderNumber.length > 80 || !["dine_in","takeaway","delivery"].includes(orderType) ||
         (customerPartyId && !UUID.test(customerPartyId)) || customerName.length > 200 || notes.length > 2000 || !lines) {
         res.status(400).json({ error: "Order number, version, order type and valid cart lines are required." }); return;
       }
-      const { subtotal, total } = totals(lines);
+      const { subtotal, total } = calculateRestaurantDraftTotals(lines);
       const userId = String(res.locals.cloudUserId);
       const result = await withAuthorizedShopTransaction(pool, { userId, tenantId, shopId }, "restaurant.order.manage", async client => {
         const table = await client.query<{ id: string; status: string; active_order_id: string | null; version: number }>("SELECT id,status,active_order_id,version FROM public.restaurant_tables WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE", [tenantId, shopId, tableId]);
@@ -164,18 +164,41 @@ export function createRestaurantRouter(pool: CloudPgPool) {
         if (!lines.rows.length) return { status: 409, body: { error: "An empty order cannot be checked out." } };
         const amounts = lines.rows.map(line => ({ ...line, amount: round2(Number(line.quantity) * Number(line.unit_price)) }));
         const subtotal = round2(amounts.reduce((sum, line) => sum + line.amount, 0));
-        const taxRows = await client.query<{ item_id: string; hsn: string; gst_rate: string }>("SELECT id,hsn,gst_rate::text FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=ANY($3::uuid[])", [tenantId, shopId, amounts.map(x => x.item_id).filter(Boolean)]);
+        const taxRows = await client.query<{ item_id: string; hsn: string; gst_rate: string; track_stock: boolean; purchase_price: string; base_unit: string }>("SELECT id AS item_id,hsn,gst_rate::text,track_stock,purchase_price::text,base_unit FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=ANY($3::uuid[]) AND is_active=true", [tenantId, shopId, amounts.map(x => x.item_id).filter(Boolean)]);
         const taxMap = new Map(taxRows.rows.map(row => [row.item_id, row]));
-        const taxDetails = amounts.map(line => { const rate = Number(line.item_id ? taxMap.get(line.item_id)?.gst_rate ?? 0 : 0); const tax = round2(line.amount * rate / 100); return { ...line, hsn: line.item_id ? taxMap.get(line.item_id)?.hsn ?? "" : "", rate, tax, total: round2(line.amount + tax) }; });
+        if (taxMap.size !== new Set(amounts.map(x => x.item_id).filter(Boolean)).size) return { status: 409, body: { error: "An item in this order is no longer active in this shop." } };
+        const partyState = order.customer_party_id ? await client.query<{ state: string }>("SELECT state FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, order.customer_party_id]) : { rows: [] as { state: string }[] };
+        const shopState = await client.query<{ state: string }>("SELECT state FROM public.business_profiles WHERE tenant_id=$1 AND shop_id=$2", [tenantId, shopId]);
+        const sameState = (shopState.rows[0]?.state ?? "").trim().toLowerCase() === (partyState.rows[0]?.state ?? shopState.rows[0]?.state ?? "").trim().toLowerCase();
+        const taxDetails = amounts.map(line => { const item = line.item_id ? taxMap.get(line.item_id) : undefined; const rate = Number(item?.gst_rate ?? 0); const tax = round2(line.amount * rate / 100); const cgst = sameState ? round2(tax / 2) : 0; const sgst = sameState ? round2(tax - cgst) : 0; const igst = sameState ? 0 : tax; return { ...line, hsn: item?.hsn ?? "", rate, tax, cgst, sgst, igst, total: round2(line.amount + tax), item }; });
         const taxTotal = round2(taxDetails.reduce((sum, line) => sum + line.tax, 0));
+        const cgstTotal = round2(taxDetails.reduce((sum, line) => sum + line.cgst, 0));
+        const sgstTotal = round2(taxDetails.reduce((sum, line) => sum + line.sgst, 0));
+        const igstTotal = round2(taxDetails.reduce((sum, line) => sum + line.igst, 0));
         const total = round2(subtotal + taxTotal);
-        const invoice = await client.query<{ id: string }>("INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,subtotal,tax_total,total_amount,paid_amount,remaining_amount,status,payment_type,billing_mode,notes,table_id,order_type,created_by,posted_at) VALUES($1,$2,$3,'sale',$4,$5,$6,$7,$8,$9,0,$9,'posted','unpaid','gst',$10,$11,$12,$13,now()) RETURNING id", [tenantId, shopId, invoiceNumber, invoiceDate, order.customer_party_id, order.customer_name_snapshot ?? "", subtotal, taxTotal, total, "Restaurant order " + order.order_number, order.table_id, order.order_type, userId]);
+        const required = new Map<string, number>();
+        for (const line of taxDetails) if (line.item?.track_stock) required.set(line.item_id!, (required.get(line.item_id!) ?? 0) + Number(line.quantity));
+        let godownId: string | null = null;
+        if (required.size) {
+          const godown = await client.query<{ id: string }>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND is_default=true LIMIT 1", [tenantId, shopId]);
+          godownId = godown.rows[0]?.id ?? null;
+          if (!godownId) return { status: 409, body: { error: "Set a default stock location before checking out stock-tracked restaurant items." } };
+          for (const [itemId, quantity] of required) {
+            const balance = await client.query<{ quantity: string }>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE", [tenantId, shopId, itemId, godownId]);
+            if (Number(balance.rows[0]?.quantity ?? 0) < quantity) return { status: 409, body: { error: "Insufficient stock for " + (taxMap.get(itemId)?.item_id ?? "a restaurant item") + "." } };
+          }
+        }
+        const invoice = await client.query<{ id: string }>("INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,subtotal,tax_total,cgst_total,sgst_total,igst_total,total_amount,paid_amount,remaining_amount,status,payment_type,billing_mode,notes,table_id,order_type,created_by,posted_at) VALUES($1,$2,$3,'sale',$4,$5,$6,$7,$8,$9,$10,$11,$12,0,$12,'posted','unpaid','gst',$13,$14,$15,$16,now()) RETURNING id", [tenantId, shopId, invoiceNumber, invoiceDate, order.customer_party_id, order.customer_name_snapshot ?? "", subtotal, taxTotal, cgstTotal, sgstTotal, igstTotal, total, "Restaurant order " + order.order_number, order.table_id, order.order_type, userId]);
         const invoiceId = invoice.rows[0]?.id;
         if (!invoiceId) throw new Error("Invoice could not be created.");
         for (let index = 0; index < taxDetails.length; index++) {
           const line = taxDetails[index];
           const cgst = round2(line.tax / 2), sgst = round2(line.tax - cgst);
-          await client.query("INSERT INTO public.invoice_lines(tenant_id,shop_id,invoice_id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity,unit,unit_price,discount_amount,gst_rate,amount_before_tax,tax_amount,cgst_amount,sgst_amount,igst_amount,total_amount,extra_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0,$11,$12,$13,$14,$15,0,$16,$17::jsonb)", [tenantId, shopId, invoiceId, index + 1, line.item_id, line.item_name_snapshot, line.hsn, line.quantity, line.unit, line.unit_price, line.rate, line.amount, line.tax, cgst, sgst, line.total, JSON.stringify({ restaurantOrderId: orderId, sourceLineNumber: line.line_number, notes: line.notes })]);
+          await client.query("INSERT INTO public.invoice_lines(tenant_id,shop_id,invoice_id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity,unit,unit_price,discount_amount,gst_rate,amount_before_tax,tax_amount,cgst_amount,sgst_amount,igst_amount,total_amount,extra_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0,$11,$12,$13,$14,$15,$16,$17,$18::jsonb)", [tenantId, shopId, invoiceId, index + 1, line.item_id, line.item_name_snapshot, line.hsn, line.quantity, line.unit, line.unit_price, line.rate, line.amount, line.tax, line.cgst, line.sgst, line.igst, line.total, JSON.stringify({ restaurantOrderId: orderId, sourceLineNumber: line.line_number, notes: line.notes })]);
+          if (line.item?.track_stock && godownId && line.item_id) {
+            await client.query("UPDATE public.stock_balances SET quantity=quantity-$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL", [tenantId, shopId, line.item_id, godownId, line.quantity]);
+            await client.query("INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,occurred_at,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,$6,'invoice',$7,$8,$9,($10::date::timestamp),$11,'Restaurant checkout')", [tenantId, shopId, line.item_id, godownId, (-Number(line.quantity)).toFixed(3), line.item.base_unit, invoiceId, null, line.item.purchase_price, invoiceDate, userId]);
+          }
         }
         await client.query("UPDATE public.restaurant_orders SET status='billed',invoice_id=$4,legacy_invoice_number=$5,closed_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, orderId, invoiceId, invoiceNumber]);
         if (order.table_id) await client.query("UPDATE public.restaurant_tables SET status='available',active_order_id=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND active_order_id=$4", [tenantId, shopId, order.table_id, orderId]);
