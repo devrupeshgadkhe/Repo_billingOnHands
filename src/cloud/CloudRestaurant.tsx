@@ -4,7 +4,7 @@ import {getJson,postJson,putJson} from "./cloudApi";
 type Table={id:string;table_number:string;section:string|null;capacity:number;status:string;version:number;active_order_id:string|null;order_number:string|null;customer_name_snapshot:string|null;total_amount:string|null;order_version:number|null};
 type Product={id:string;name:string;baseUnit:string;salePrice:string;gstRate:string};
 type Line={itemId:string;itemName:string;quantity:string;unit:string;unitPrice:string;portionLabel:string;modifiers:unknown[];kitchenStation:string;notes:string;lineStatus?:string};
-type Order={id:string;table_id:string;order_number:string;order_type:string;status:string;customer_party_id:string|null;customer_name_snapshot:string|null;notes:string;version:number;invoice_id:string|null};
+type Order={id:string;table_id:string;order_number:string;order_type:string;status:string;customer_party_id:string|null;customer_name_snapshot:string|null;notes:string;notes_snapshot?:string;version:number;invoice_id:string|null};
 type Props={tenantId:string;shopId:string};
 const today=()=>new Date().toISOString().slice(0,10);
 export default function CloudRestaurant({tenantId,shopId}:Props){
