@@ -593,7 +593,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     await adminPool.query("UPDATE public.shops SET business_type='service_center' WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
     const serviceParty = await adminPool.query<{id:string}>("SELECT id FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND name='Seed Customer'",[tenantId,shopId]);
     const servicePartyId = serviceParty.rows[0]?.id; assert.ok(servicePartyId);
-    const serviceGodown = await adminPool.query<{id:string}>("INSERT INTO public.godowns(tenant_id,shop_id,name,is_default) VALUES($1,$2,'Service Main',false) RETURNING id",[tenantId,shopId]);
+    const serviceGodown = await adminPool.query<{id:string}>("INSERT INTO public.godowns(tenant_id,shop_id,name,is_default) VALUES($1,$2,'Service Main',true) RETURNING id",[tenantId,shopId]);
     const serviceGodownId = serviceGodown.rows[0]?.id; assert.ok(serviceGodownId);
     const servicePart = await adminPool.query<{id:string}>("INSERT INTO public.items(tenant_id,shop_id,name,base_unit,purchase_price,sale_price,gst_rate,track_stock,is_available) VALUES($1,$2,'Replacement Display','pcs',80,100,5,true,true) RETURNING id",[tenantId,shopId]);
     const servicePartId = servicePart.rows[0]?.id; assert.ok(servicePartId);
@@ -958,7 +958,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.equal(godownCreate.status, 201);
     const godownBody = await godownCreate.json() as { godown: { id: string; is_default: boolean } };
-    assert.equal(godownBody.godown.is_default, true);
+    assert.equal(godownBody.godown.is_default, false);
 
     const openingStock = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/stock/adjustments",
