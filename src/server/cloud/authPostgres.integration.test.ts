@@ -15,6 +15,7 @@ import { createLiquorRouter } from "./liquorRoutes.ts";
 import { createInvoiceRouter } from "./invoiceRoutes.ts";
 import { createFinanceRouter } from "./financeRoutes.ts";
 import { createRestaurantRouter } from "./restaurantRoutes.ts";
+import { createServiceCentreRouter } from "./serviceCentreRoutes.ts";
 import { assertCloudRuntimeDatabaseRole } from "./cloudServer.ts";
 import { withAuthorizedShopTransaction, CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
@@ -246,6 +247,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     app.use("/api/v2", createInvoiceRouter(cloudPool));
   app.use("/api/v2", createFinanceRouter(cloudPool));
     app.use("/api/v2", createRestaurantRouter(cloudPool));
+    app.use("/api/v2", createServiceCentreRouter(cloudPool));
     app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
       if (res.headersSent) {
         next(error);
@@ -581,6 +583,58 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "WHERE tenant_id = $1 AND shop_id = $2 AND user_id = $3",
       [tenantId, shopId, userId]
     );
+
+    // Exercise the complete cloud Service Centre path on the existing integration shop.
+    await adminPool.query("UPDATE public.shops SET business_type='service_center' WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
+    const serviceParty = await adminPool.query<{id:string}>("SELECT id FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND name='Seed Customer'",[tenantId,shopId]);
+    const servicePartyId = serviceParty.rows[0]?.id; assert.ok(servicePartyId);
+    const serviceGodown = await adminPool.query<{id:string}>("INSERT INTO public.godowns(tenant_id,shop_id,name,is_default) VALUES($1,$2,'Service Main',true) RETURNING id",[tenantId,shopId]);
+    const serviceGodownId = serviceGodown.rows[0]?.id; assert.ok(serviceGodownId);
+    const servicePart = await adminPool.query<{id:string}>("INSERT INTO public.items(tenant_id,shop_id,name,base_unit,purchase_price,sale_price,gst_rate,track_stock,is_available) VALUES($1,$2,'Replacement Display','pcs',80,100,5,true,true) RETURNING id",[tenantId,shopId]);
+    const servicePartId = servicePart.rows[0]?.id; assert.ok(servicePartId);
+    const serviceLabour = await adminPool.query<{id:string}>("INSERT INTO public.items(tenant_id,shop_id,name,base_unit,purchase_price,sale_price,gst_rate,track_stock,is_available) VALUES($1,$2,'Repair Labour','job',0,500,18,false,true) RETURNING id",[tenantId,shopId]);
+    const serviceLabourId = serviceLabour.rows[0]?.id; assert.ok(serviceLabourId);
+    await adminPool.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,NULL,10)",[tenantId,shopId,servicePartId,serviceGodownId]);
+    const serviceApi = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/service";
+    const serviceHeaders = {...commonHeaders,cookie:"__Host-boh_session="+sessionToken+"; __Host-boh_csrf="+rotatedCsrf,"x-csrf-token":rotatedCsrf,"content-type":"application/json"};
+    const serviceJobResponse = await fetch(serviceApi+"/jobs",{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-job-create-001"},body:JSON.stringify({
+      jobNumber:"SC-INT-001",customerPartyId:servicePartyId,customerName:"Seed Customer",customerPhone:"9876543210",
+      serviceCategory:"Electronics Repair",assetType:"Mobile Phone",assetBrand:"Test Brand",assetModel:"Test Model",assetIdentifier:"IMEI-INT-001",
+      complaint:"Display is damaged",technicianName:"Technician One",expectedAt:"",estimateAmount:"700",advanceAmount:"0",warrantyDays:30,warrantyTerms:"30 day service warranty",internalNotes:"",
+      lines:[{lineType:"part",itemId:servicePartId,description:"Replacement Display",quantity:"2",unit:"pcs",unitPrice:"100"},{lineType:"labour",itemId:serviceLabourId,description:"Repair Labour",quantity:"1",unit:"job",unitPrice:"500"}]
+    })});
+    assert.equal(serviceJobResponse.status,201);
+    const serviceJobBody=await serviceJobResponse.json() as {job:{id:string;estimate_amount:string}};
+    assert.equal(Number(serviceJobBody.job.estimate_amount),700);
+    const serviceJobId=serviceJobBody.job.id;
+    for(const status of ["inspection","approved","in_progress","ready"]){
+      const transition=await fetch(serviceApi+"/jobs/"+serviceJobId+"/status",{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status})});
+      assert.equal(transition.status,200);
+    }
+    const serviceInvoiceResponse=await fetch(baseUrl+"/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/invoices",{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-invoice-create-001"},body:JSON.stringify({
+      documentType:"sale",invoiceNumber:"SC-INV-INT-001",invoiceDate:"2026-12-05",partyId:servicePartyId,godownId:serviceGodownId,billingMode:"gst",notes:"Service Job Card SC-INT-001",
+      lines:[{itemId:servicePartId,quantity:"2",unitPrice:"100",discountAmount:"0",gstRate:"5"},{itemId:serviceLabourId,quantity:"1",unitPrice:"500",discountAmount:"0",gstRate:"18"}],payments:[]
+    })});
+    assert.equal(serviceInvoiceResponse.status,201);
+    const serviceInvoiceBody=await serviceInvoiceResponse.json() as {invoice:{id:string;invoiceNumber:string}};
+    const linkInvoice=await fetch(serviceApi+"/jobs/"+serviceJobId+"/invoice",{method:"POST",headers:serviceHeaders,body:JSON.stringify({invoiceId:serviceInvoiceBody.invoice.id})});
+    assert.equal(linkInvoice.status,200);
+    const delivered=await fetch(serviceApi+"/jobs/"+serviceJobId+"/status",{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status:"delivered"})});
+    assert.equal(delivered.status,200);
+    const serviceStock=await adminPool.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,servicePartId,serviceGodownId]);
+    assert.equal(Number(serviceStock.rows[0]?.quantity),8);
+    const warrantyApi=serviceApi+"/jobs/"+serviceJobId+"/warranty-claims";
+    const claimResponse=await fetch(warrantyApi,{method:"POST",headers:{...serviceHeaders,"Idempotency-Key":"service-warranty-claim-001"},body:JSON.stringify({claimNumber:"WC-INT-001",issueDescription:"Display flickering after repair"})});
+    assert.equal(claimResponse.status,201);
+    const claimBody=await claimResponse.json() as {claim:{id:string;status:string}};
+    assert.equal(claimBody.claim.status,"received");
+    for(const status of ["inspection","approved","in_progress","resolved"]){
+      const update=await fetch(serviceApi+"/warranty-claims/"+claimBody.claim.id,{method:"PATCH",headers:serviceHeaders,body:JSON.stringify({status,resolutionNotes:status==="resolved"?"Replaced display connector under warranty":""})});
+      assert.equal(update.status,200);
+    }
+    const warrantyList=await fetch(warrantyApi,{headers:serviceHeaders});
+    assert.equal(warrantyList.status,200);
+    assert.equal((await warrantyList.json() as {items:unknown[]}).items.length,1);
 
     await adminPool.query(
       "UPDATE public.shops SET business_type='wine_shop' WHERE tenant_id=$1 AND id=$2",
