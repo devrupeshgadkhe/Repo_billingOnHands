@@ -384,6 +384,22 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       method: "POST", headers: restaurantHeaders, body: "{}"
     });
     assert.equal(restaurantKotDuplicate.status, 409);
+    const restaurantKotLineId = (restaurantKotBody as unknown as { lines: Array<{ id: string }> }).lines[0]?.id;
+    assert.ok(restaurantKotLineId);
+    const kitchenPrepared = await fetch(restaurantApiBase + "/orders/" + savedRestaurantBody.orderId + "/lines/" + restaurantKotLineId + "/kitchen-status", {
+      method: "PATCH", headers: restaurantHeaders, body: JSON.stringify({ status: "prepared" })
+    });
+    assert.equal(kitchenPrepared.status, 200);
+    assert.equal((await kitchenPrepared.json() as { line: { line_status: string } }).line.line_status, "prepared");
+    const kitchenServed = await fetch(restaurantApiBase + "/orders/" + savedRestaurantBody.orderId + "/lines/" + restaurantKotLineId + "/kitchen-status", {
+      method: "PATCH", headers: restaurantHeaders, body: JSON.stringify({ status: "served" })
+    });
+    assert.equal(kitchenServed.status, 200);
+    assert.equal((await kitchenServed.json() as { line: { line_status: string } }).line.line_status, "served");
+    const invalidKitchenTransition = await fetch(restaurantApiBase + "/orders/" + savedRestaurantBody.orderId + "/lines/" + restaurantKotLineId + "/kitchen-status", {
+      method: "PATCH", headers: restaurantHeaders, body: JSON.stringify({ status: "prepared" })
+    });
+    assert.equal(invalidKitchenTransition.status, 409);
 
     const restaurantCheckout = await fetch(restaurantApiBase + "/orders/" + savedRestaurantBody.orderId + "/checkout", {
       method: "POST", headers: restaurantHeaders,
