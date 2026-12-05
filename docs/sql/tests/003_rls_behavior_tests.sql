@@ -10,7 +10,7 @@ DECLARE
     'item_batches','godowns','stock_balances','stock_movements','invoices',
     'invoice_lines','invoice_charges','payments','payment_allocations',
     'misc_transactions','restaurant_tables','restaurant_orders',
-    'restaurant_order_lines','liquor_item_profiles','liquor_rate_cards',
+    'restaurant_order_lines','service_jobs','service_job_lines','liquor_item_profiles','liquor_rate_cards',
     'liquor_rate_card_lines','liquor_purchase_receipts','liquor_purchase_lines',
     'liquor_purchase_charges','liquor_counter_sales','liquor_counter_sale_lines',
     'liquor_daily_closings','liquor_daily_closing_lines','audit_logs',
