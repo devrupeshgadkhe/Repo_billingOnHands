@@ -52,7 +52,7 @@ export function createRestaurantRouter(pool: CloudPgPool) {
         res.status(400).json({ error: "Table number, section and capacity must be valid." }); return;
       }
       const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "restaurant.order.manage", async client => {
-        const inserted = await client.query("INSERT INTO public.restaurant_tables(tenant_id,shop_id,table_number,section,capacity) VALUES($1,$2,$3,$4,$5) RETURNING id,table_number,section,capacity,status,version", [tenantId, shopId, tableNumber, section || null, capacity]);
+        const inserted = await client.query<{ id: string; table_number: string; section: string | null; capacity: number; status: string; version: number }>("INSERT INTO public.restaurant_tables(tenant_id,shop_id,table_number,section,capacity) VALUES($1,$2,$3,$4,$5) RETURNING id,table_number,section,capacity,status,version", [tenantId, shopId, tableNumber, section || null, capacity]);
         const table = inserted.rows[0];
         await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.table.created','restaurant_table',$4,$5::jsonb,$6)", [tenantId, shopId, String(res.locals.cloudUserId), table.id, JSON.stringify(table), randomUUID()]);
         return { status: 201, body: { table } };
