@@ -218,7 +218,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const restaurantShopId = restaurantShopInsert.rows[0]?.id;
     assert.ok(restaurantShopId);
     await adminPool.query("INSERT INTO public.shop_memberships(tenant_id,shop_id,user_id,role,status) VALUES($1,$2,$3,'shop_owner','active')", [tenantId, restaurantShopId, userId]);
-    await adminPool.query("INSERT INTO public.business_profiles(tenant_id,shop_id,legal_name,display_name,state) VALUES($1,$2,'Restaurant Legal','Restaurant Test','Maharashtra')", [tenantId, restaurantShopId]);
+    await adminPool.query("INSERT INTO public.business_profiles(tenant_id,shop_id,legal_name,display_name,gstin,state) VALUES($1,$2,'Restaurant Legal','Restaurant Test','27AAAAA1111A1Z1','Maharashtra')", [tenantId, restaurantShopId]);
     const restaurantGodown = await adminPool.query<{ id: string }>("INSERT INTO public.godowns(tenant_id,shop_id,name,is_default) VALUES($1,$2,'Restaurant Main',true) RETURNING id", [tenantId, restaurantShopId]);
     const restaurantGodownId = restaurantGodown.rows[0]?.id;
     assert.ok(restaurantGodownId);
