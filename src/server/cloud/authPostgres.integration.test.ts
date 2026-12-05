@@ -447,8 +447,9 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const shopList = await shopListResponse.json() as {
       shops: Array<{ shop_id: string; shop_name: string }>;
     };
-    assert.equal(shopList.shops.length, 1);
-    assert.equal(shopList.shops[0]?.shop_id, shopId);
+    assert.equal(shopList.shops.length, 2);
+    assert.ok(shopList.shops.some(shop => shop.shop_id === shopId));
+    assert.ok(shopList.shops.some(shop => shop.shop_id === restaurantShopId));
 
     const foreignTenantResponse = await fetch(
       baseUrl + "/api/context/tenants/" + foreignTenantId + "/shops",
