@@ -53,6 +53,11 @@ test("saves, reopens, sends KOT and checks out a restaurant table order", async 
       lines = lines.map(line => ({ ...line, line_status: "sent_to_kitchen" }));
       return route.fulfill({ json: { sent: lines.length, lines } });
     }
+    if (path.endsWith("/restaurant/orders/" + orderId + "/lines/line-0/kitchen-status") && method === "PATCH") {
+      const status = route.request().postDataJSON().status;
+      lines = lines.map(line => line.id === "line-0" ? { ...line, line_status: status } : line);
+      return route.fulfill({ json: { line: { id: "line-0", line_status: status }, orderVersion: (order?.version || 1) + 1 } });
+    }
     if (path.endsWith("/restaurant/orders/" + orderId + "/checkout") && method === "POST") {
       checkedOut = true;
       return route.fulfill({ status: 201, json: { invoiceId: "66666666-6666-4666-8666-666666666666", invoiceNumber: route.request().postDataJSON().invoiceNumber, total: order.total_amount } });
