@@ -95,6 +95,7 @@ export function createRestaurantRouter(pool: CloudPgPool) {
         if (!table.rows[0]) return { status: 404, body: { error: "Table was not found." } };
         let savedId = orderId;
         let nextVersion = 1;
+        let previousStatus = new Map<string, string>();
         if (savedId) {
           const locked = await client.query<{ version: number; status: string }>("SELECT version,status FROM public.restaurant_orders WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND table_id=$4 FOR UPDATE", [tenantId, shopId, savedId, tableId]);
           if (!locked.rows[0]) return { status: 404, body: { error: "Order was not found for this table." } };
@@ -103,7 +104,7 @@ export function createRestaurantRouter(pool: CloudPgPool) {
           nextVersion = locked.rows[0].version + 1;
           await client.query("UPDATE public.restaurant_orders SET customer_party_id=$4,customer_name_snapshot=$5,notes=$6,notes_snapshot=$6,subtotal=$7,total_amount=$8,version=$9,draft_snapshot=$10::jsonb,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, savedId, customerPartyId, customerName, notes, subtotal, total, nextVersion, JSON.stringify({ lines, customerPartyId, customerName, notes })]);
           const previousLines = await client.query<{ item_id: string | null; item_name_snapshot: string; quantity: string; unit: string; unit_price: string; portion_label: string | null; modifiers: unknown; kitchen_station: string | null; line_status: string; notes: string | null }>("SELECT item_id,item_name_snapshot,quantity::text,unit,unit_price::text,portion_label,modifiers,kitchen_station,line_status,notes FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3 ORDER BY line_number", [tenantId, shopId, savedId]);
-          const previousStatus = new Map(previousLines.rows.map(line => [JSON.stringify([line.item_id,line.item_name_snapshot,line.quantity,line.unit,line.unit_price,line.portion_label,line.modifiers,line.kitchen_station,line.notes]), line.line_status]));
+          previousStatus = new Map(previousLines.rows.map(line => [JSON.stringify([line.item_id,line.item_name_snapshot,line.quantity,line.unit,line.unit_price,line.portion_label,line.modifiers,line.kitchen_station,line.notes]), line.line_status]));
           await client.query("DELETE FROM public.restaurant_order_lines WHERE tenant_id=$1 AND shop_id=$2 AND order_id=$3", [tenantId, shopId, savedId]);
         } else {
           if (expectedVersion !== 0 || table.rows[0].active_order_id) return { status: 409, body: { error: "This table already has an active order. Reopen that order instead." } };
