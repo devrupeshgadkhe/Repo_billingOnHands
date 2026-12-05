@@ -175,7 +175,7 @@ export function createRestaurantRouter(pool: CloudPgPool) {
           await client.query("INSERT INTO public.restaurant_order_lines(tenant_id,shop_id,order_id,line_number,item_id,item_name_snapshot,quantity,unit,unit_price,portion_label,modifiers,kitchen_station,line_status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14)", [tenantId, shopId, savedId, lineNumber++, line.itemId, line.itemName, line.quantity, line.unit, line.unitPrice, line.portionLabel || null, JSON.stringify(line.modifiers), line.kitchenStation || null, lineStatus, line.notes]);
         }
         await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'restaurant.order.saved','restaurant_order',$4,$5::jsonb,$6)", [tenantId, shopId, userId, savedId, JSON.stringify({ version: nextVersion, total, lineCount: lines.length }), randomUUID()]);
-        return { status: 200, body: { orderId: savedId, version: nextVersion, subtotal, total, lines } };
+        return { status: 200, body: { orderId: savedId, orderNumber, version: nextVersion, subtotal, total, lines } };
       });
       res.setHeader("Cache-Control", "no-store"); res.status(result.status).json(result.body);
     } catch (error) { next(error); }
