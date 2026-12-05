@@ -2101,6 +2101,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.ok(revoked.rows[0]?.revoked_at);
   } finally {
+    server?.closeAllConnections();
     await adminPool.query(
       "DELETE FROM public.audit_logs WHERE tenant_id IN " +
       "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
