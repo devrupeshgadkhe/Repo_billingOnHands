@@ -438,7 +438,7 @@ export default function TablesView({
             </div>
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-col items-center justify-center">
               <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(window.location.origin + "/?table=" + activeQrTable.id)}`}
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(window.location.origin + "/customer.html?table=" + activeQrTable.id)}`}
                 alt="Table QR Code"
                 className="w-40 h-40 object-contain bg-white p-2 rounded-lg border border-slate-200 shadow-xs"
               />

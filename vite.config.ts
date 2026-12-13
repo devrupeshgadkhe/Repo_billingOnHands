@@ -17,6 +17,7 @@ export default defineConfig(() => {
         input: {
           local: path.resolve(__dirname, 'index.html'),
           cloud: path.resolve(__dirname, 'cloud.html'),
+          customer: path.resolve(__dirname, 'customer.html'),
         },
       },
     },
