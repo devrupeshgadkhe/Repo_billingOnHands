@@ -2866,6 +2866,148 @@ app.delete("/api/tables/:id", (req, res) => {
   }
 });
 
+// Public Guest Table Digital Menu
+app.get("/api/public/table-menu", (req, res) => {
+  try {
+    const db = readDb();
+    const tableParam = String(req.query.tableId || req.query.table || "").trim();
+    if (!tableParam) {
+      return res.status(400).json({ error: "Missing table identifier." });
+    }
+    const table = (db.tables || []).find(
+      (t) => t.id === tableParam || t.tableNumber.toLowerCase() === tableParam.toLowerCase()
+    );
+    if (!table) {
+      return res.status(404).json({ error: "Table not found." });
+    }
+    const dishes = (db.items || [])
+      .filter((i) => i.isAvailable !== false && i.itemRole !== "purchase_item")
+      .map((i) => ({
+        id: i.id,
+        name: i.name,
+        category: i.category || "General",
+        salePrice: Number(i.salePrice) || 0,
+        dietaryType: i.dietaryType || "veg",
+        description: (i as any).description || i.brand || "",
+        unit: i.unit || "plate"
+      }));
+
+    res.json({
+      success: true,
+      restaurant: {
+        name: db.business?.name || "Restaurant & Cafe",
+        address: db.business?.address || "",
+        phone: db.business?.phone || ""
+      },
+      table: {
+        id: table.id,
+        tableNumber: table.tableNumber,
+        section: table.section || "Main Dining",
+        status: table.status,
+        currentOrderTotal: table.currentOrderTotal || 0,
+        runningItems: table.runningItems || [],
+        kotHistory: table.kotHistory || []
+      },
+      dishes
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to load table menu: " + (err?.message || err) });
+  }
+});
+
+// Public Guest Place Order -> Auto-KOT & Table Occupied Sync
+app.post("/api/public/table-order", (req, res) => {
+  try {
+    const db = readDb();
+    const { tableId, customerName, notes, lines } = req.body || {};
+    const tableParam = String(tableId || "").trim();
+    if (!tableParam) {
+      return res.status(400).json({ error: "Table identifier is required." });
+    }
+    if (!Array.isArray(lines) || lines.length === 0) {
+      return res.status(400).json({ error: "Please add at least one dish to your order." });
+    }
+
+    if (!Array.isArray(db.tables)) db.tables = [];
+    const tableIndex = db.tables.findIndex(
+      (t) => t.id === tableParam || t.tableNumber.toLowerCase() === tableParam.toLowerCase()
+    );
+    if (tableIndex < 0) {
+      return res.status(404).json({ error: "Table not found." });
+    }
+
+    const table = db.tables[tableIndex];
+    if (!Array.isArray(table.runningItems)) table.runningItems = [];
+    if (!Array.isArray(table.kotHistory)) table.kotHistory = [];
+    if (!Array.isArray(table.sentKotItems)) table.sentKotItems = [];
+
+    const kotNumber = "KOT-" + Math.floor(1000 + Math.random() * 9000);
+    const nowIso = new Date().toISOString();
+
+    for (const line of lines) {
+      const lineQty = Number(line.quantity) || 1;
+      const linePrice = Number(line.price) || 0;
+      const existing = table.runningItems.find((r) => r.itemId === line.itemId);
+      if (existing) {
+        existing.quantity += lineQty;
+      } else {
+        table.runningItems.push({
+          itemId: String(line.itemId || "custom_" + Date.now()),
+          itemName: String(line.itemName || "Dish"),
+          quantity: lineQty,
+          customPrice: linePrice,
+          discount: 0,
+          gstRate: 5
+        });
+      }
+
+      table.sentKotItems.push({
+        key: line.itemId + "_" + Date.now(),
+        itemId: String(line.itemId),
+        itemName: String(line.itemName || "Dish"),
+        quantity: lineQty
+      });
+    }
+
+    const newTotal = table.runningItems.reduce(
+      (sum, item) => sum + (Number(item.customPrice) || 0) * (Number(item.quantity) || 0),
+      0
+    );
+    table.currentOrderTotal = Math.round(newTotal * 100) / 100;
+    table.runningItemsSummary = table.runningItems
+      .map((i) => i.quantity + "x " + i.itemName)
+      .slice(0, 4)
+      .join(", ");
+    if (table.runningItems.length > 4) table.runningItemsSummary += "...";
+
+    table.status = "occupied";
+    table.runningOrderUpdatedAt = nowIso;
+    if (customerName) table.runningPartyName = String(customerName);
+    if (notes) table.runningNotes = String(notes);
+
+    const kotSummary = lines.map((l) => l.quantity + "x " + l.itemName).join(", ");
+    table.kotHistory.unshift({
+      kotNumber,
+      printedAt: nowIso,
+      waiterName: customerName ? "Guest (" + customerName + ")" : "Guest Self-Order",
+      itemCount: lines.reduce((s, l) => s + (Number(l.quantity) || 1), 0),
+      summary: kotSummary
+    });
+
+    writeDb(db);
+
+    res.json({
+      success: true,
+      kotNumber,
+      tableNumber: table.tableNumber,
+      currentOrderTotal: table.currentOrderTotal,
+      runningItems: table.runningItems
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to place table order: " + (err?.message || err) });
+  }
+});
+
 // Kitchen Stock Issue / Purchase Raw-Material Deduction Endpoints
 app.get("/api/kitchen-consumptions", (req, res) => {
   const db = readDb();

@@ -19,6 +19,7 @@ import DeliveryChallansView from "./components/DeliveryChallansView";
 import QuotationsView from "./components/QuotationsView";
 import GodownsView from "./components/GodownsView";
 import TablesView from "./components/TablesView";
+import CustomerTableOrderView from "./components/CustomerTableOrderView";
 import OffersView from "./components/OffersView";
 import InstallSetupView from "./components/InstallSetupView";
 import ServiceCentreView from "./components/ServiceCentreView";
@@ -1070,6 +1071,17 @@ export default function App() {
         </div>
       </div>
     );
+  }
+
+  // Dedicated Isolated Guest Table Menu & Ordering Gate
+  // If the user arrived via a table QR code link (?table=... or ?tableId=... or /customer.html)
+  // NEVER render the main ERP software, even if this device is authenticated!
+  const urlParams = new URLSearchParams(window.location.search);
+  const tableQuery = urlParams.get("table") || urlParams.get("tableId");
+  const isTableOrderRoute = !!tableQuery || window.location.pathname.includes("customer") || window.location.pathname.includes("table-order");
+
+  if (isTableOrderRoute) {
+    return <CustomerTableOrderView tableId={tableQuery || undefined} />;
   }
 
   // First-time installation business mode selection & permanent lock

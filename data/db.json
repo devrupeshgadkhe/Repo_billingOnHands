@@ -35,7 +35,62 @@
       "lastSendStatus": "success",
       "lastSentDate": "2026-10-03",
       "lastSentAt": "2026-10-03T13:36:01.666Z"
-    }
+    },
+    "schemeConfig": {
+      "activeSchemeType": "all_active",
+      "enabled": true,
+      "loyalty": {
+        "enabled": true,
+        "pointsPer100Rupees": 1,
+        "redemptionRate": 1,
+        "minPointsToRedeem": 10,
+        "maxRedemptionPercentage": 50,
+        "expiryDays": 365
+      },
+      "instantDiscount": {
+        "enabled": true,
+        "discountType": "percentage",
+        "discountValue": 5,
+        "minBillAmount": 1000,
+        "maxDiscountAmount": 500,
+        "autoApply": true
+      },
+      "cashback": {
+        "enabled": true,
+        "cashbackPercent": 5,
+        "minBillAmount": 500,
+        "maxCashbackPerBill": 250,
+        "autoCreditToKhata": true
+      },
+      "bogo": {
+        "enabled": false,
+        "defaultBuyQty": 1,
+        "defaultFreeQty": 1,
+        "appliesToAllItems": true
+      },
+      "slabDiscount": {
+        "enabled": true,
+        "slabs": [
+          {
+            "minAmount": 1000,
+            "discountType": "percentage",
+            "discountValue": 5
+          },
+          {
+            "minAmount": 2500,
+            "discountType": "percentage",
+            "discountValue": 8
+          },
+          {
+            "minAmount": 5000,
+            "discountType": "percentage",
+            "discountValue": 12
+          }
+        ]
+      }
+    },
+    "defaultBillingMode": "gst",
+    "allowLanWaiterAccess": false
   },
   "items": [
     {
@@ -48,7 +103,10 @@
       "minStockAlert": 10,
       "gstRate": 18,
       "unit": "PCS",
-      "barcodes": []
+      "barcodes": [],
+      "godownStock": {
+        "godown_main": 45
+      }
     },
     {
       "id": "item_2",
@@ -60,7 +118,10 @@
       "minStockAlert": 5,
       "gstRate": 18,
       "unit": "BOX",
-      "barcodes": []
+      "barcodes": [],
+      "godownStock": {
+        "godown_main": 12
+      }
     },
     {
       "id": "item_3",
@@ -72,7 +133,10 @@
       "minStockAlert": 30,
       "gstRate": 12,
       "unit": "PCS",
-      "barcodes": []
+      "barcodes": [],
+      "godownStock": {
+        "godown_main": 150
+      }
     },
     {
       "id": "item_4",
@@ -84,7 +148,10 @@
       "minStockAlert": 8,
       "gstRate": 18,
       "unit": "SET",
-      "barcodes": []
+      "barcodes": [],
+      "godownStock": {
+        "godown_main": 6
+      }
     },
     {
       "id": "item_5",
@@ -96,7 +163,10 @@
       "minStockAlert": 100,
       "gstRate": 5,
       "unit": "MTR",
-      "barcodes": []
+      "barcodes": [],
+      "godownStock": {
+        "godown_main": 420
+      }
     },
     {
       "id": "item_1790861267866",
@@ -108,7 +178,10 @@
       "minStockAlert": 5,
       "gstRate": 18,
       "unit": "KGS",
-      "barcodes": []
+      "barcodes": [],
+      "godownStock": {
+        "godown_main": 52
+      }
     },
     {
       "id": "item_1790929265642",
@@ -120,7 +193,10 @@
       "minStockAlert": 5,
       "gstRate": 18,
       "unit": "PCS",
-      "barcodes": []
+      "barcodes": [],
+      "godownStock": {
+        "godown_main": 25
+      }
     },
     {
       "id": "item_1790929269936",
@@ -132,7 +208,46 @@
       "minStockAlert": 5,
       "gstRate": 18,
       "unit": "PCS",
-      "barcodes": []
+      "barcodes": [],
+      "godownStock": {
+        "godown_main": 100
+      }
+    },
+    {
+      "id": "dish_paneer",
+      "name": "Paneer Butter Masala",
+      "hsn": "2106",
+      "purchasePrice": 150,
+      "salePrice": 260,
+      "stockQuantity": 100,
+      "minStockAlert": 5,
+      "gstRate": 5,
+      "unit": "plate",
+      "category": "Main Course",
+      "barcodes": [],
+      "godownStock": {
+        "godown_main": 100
+      },
+      "dietaryType": "veg",
+      "isAvailable": true
+    },
+    {
+      "id": "dish_naan",
+      "name": "Butter Garlic Naan",
+      "hsn": "2106",
+      "purchasePrice": 20,
+      "salePrice": 50,
+      "stockQuantity": 200,
+      "minStockAlert": 10,
+      "gstRate": 5,
+      "unit": "pcs",
+      "category": "Breads",
+      "barcodes": [],
+      "godownStock": {
+        "godown_main": 200
+      },
+      "dietaryType": "veg",
+      "isAvailable": true
     }
   ],
   "parties": [
@@ -254,7 +369,13 @@
       "pointsRedeemed": 0,
       "pointsDiscount": 0,
       "pointsEarned": 0,
-      "notes": "Goods delivered in good condition."
+      "schemeDiscount": 0,
+      "cashbackEarned": 0,
+      "bogoFreeItems": [],
+      "notes": "Goods delivered in good condition.",
+      "extraCharges": [],
+      "isNonGst": false,
+      "billingMode": "gst"
     },
     {
       "id": "inv_2",
@@ -293,7 +414,13 @@
       "pointsRedeemed": 0,
       "pointsDiscount": 0,
       "pointsEarned": 0,
-      "notes": "Interstate supply to Karnataka store."
+      "schemeDiscount": 0,
+      "cashbackEarned": 0,
+      "bogoFreeItems": [],
+      "notes": "Interstate supply to Karnataka store.",
+      "extraCharges": [],
+      "isNonGst": false,
+      "billingMode": "gst"
     },
     {
       "id": "inv_3",
@@ -332,7 +459,13 @@
       "pointsRedeemed": 0,
       "pointsDiscount": 0,
       "pointsEarned": 0,
-      "notes": "Stock procurement of cables."
+      "schemeDiscount": 0,
+      "cashbackEarned": 0,
+      "bogoFreeItems": [],
+      "notes": "Stock procurement of cables.",
+      "extraCharges": [],
+      "isNonGst": false,
+      "billingMode": "gst"
     },
     {
       "id": "dn_1790861267900",
@@ -372,9 +505,28 @@
       "pointsRedeemed": 0,
       "pointsDiscount": 0,
       "pointsEarned": 0,
-      "notes": "Cash counter sale"
+      "schemeDiscount": 0,
+      "cashbackEarned": 0,
+      "bogoFreeItems": [],
+      "notes": "Cash counter sale",
+      "extraCharges": [],
+      "isNonGst": false,
+      "billingMode": "gst"
     }
   ],
+  "godowns": [
+    {
+      "id": "godown_main",
+      "name": "Main Store",
+      "address": "Suite 405, Tech Green Boulevard, Bandra East",
+      "managerName": "Store In-charge",
+      "phone": "+91 98765 43210",
+      "isDefault": true,
+      "notes": "Primary billing and sales godown",
+      "createdAt": "2026-12-13"
+    }
+  ],
+  "stockTransfers": [],
   "challans": [],
   "quotations": [],
   "transactions": [
@@ -402,5 +554,51 @@
       "role": "staff"
     }
   ],
-  "offers": []
+  "offers": [],
+  "tables": [
+    {
+      "id": "tbl_1",
+      "tableNumber": "T-1",
+      "section": "AC Dining",
+      "capacity": 4,
+      "status": "available",
+      "currentOrderTotal": 0,
+      "runningItems": [],
+      "runningExtraCharges": [],
+      "runningNotes": "Make it mild spicy",
+      "runningPartyName": "Rupesh",
+      "runningOrderUpdatedAt": "2026-12-13T10:51:06.833Z",
+      "sentKotItems": [
+        {
+          "key": "dish_paneer_1797159066833",
+          "itemId": "dish_paneer",
+          "itemName": "Paneer Butter Masala",
+          "quantity": 2
+        },
+        {
+          "key": "dish_naan_1797159066833",
+          "itemId": "dish_naan",
+          "itemName": "Butter Garlic Naan",
+          "quantity": 3
+        }
+      ],
+      "kotHistory": []
+    },
+    {
+      "id": "tbl_2",
+      "tableNumber": "T-2",
+      "section": "Main Hall",
+      "capacity": 4,
+      "status": "available",
+      "currentOrderTotal": 0,
+      "runningItemsSummary": "",
+      "runningItems": [],
+      "runningExtraCharges": [],
+      "runningNotes": "",
+      "sentKotItems": [],
+      "kotHistory": []
+    }
+  ],
+  "kitchenConsumptions": [],
+  "serviceJobs": []
 }
