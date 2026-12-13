@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from "react";
-import { UtensilsCrossed, Plus, Users, Receipt, Edit, Trash2, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
+import { UtensilsCrossed, Plus, Users, Receipt, Edit, Trash2, Sparkles, CheckCircle2, AlertCircle, QrCode } from "lucide-react";
 import { RestaurantTable } from "../types.js";
 import { useDialog } from "../context/DialogContext.js";
 
@@ -30,6 +30,7 @@ export default function TablesView({
   const { showAlert } = useDialog();
   const canManageTables = permissions ? permissions.create !== false : sessionRole !== "waiter";
   const canDeleteTables = permissions ? permissions.delete !== false : sessionRole !== "waiter";
+  const [activeQrTable, setActiveQrTable] = useState<RestaurantTable | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingTable, setEditingTable] = useState<RestaurantTable | null>(null);
   const [selectedSection, setSelectedSection] = useState<string>("all");
@@ -373,6 +374,14 @@ export default function TablesView({
                     </button>
                   )}
 
+                  <button
+                    type="button"
+                    onClick={() => setActiveQrTable(t)}
+                    className="p-2 border border-indigo-200 hover:bg-indigo-50 text-indigo-600 rounded-xl transition cursor-pointer"
+                    title="Table QR Code"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                  </button>
                   {canManageTables && (
                     <button
                       type="button"

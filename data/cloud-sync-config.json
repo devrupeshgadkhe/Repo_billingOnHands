@@ -1,0 +1,16 @@
+{
+  "clientId": "BOH-FFBB77B30E",
+  "deviceId": "DEV-74533D139A90",
+  "deviceName": "Primary Store Terminal",
+  "planTier": "local",
+  "cloudSyncEnabled": false,
+  "subscriptionStatus": "inactive",
+  "migrationStatus": "not_started",
+  "cloudApiBaseUrl": "",
+  "tenantId": "",
+  "shopId": "",
+  "lastSyncedSeq": 0,
+  "lastBootstrapAt": null,
+  "lastBootstrapChecksum": null,
+  "updatedAt": "2026-12-13T09:34:18.519Z"
+}
