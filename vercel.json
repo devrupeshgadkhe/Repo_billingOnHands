@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 30,
+      "memory": 1024
+    }
+  },
+  "redirects": [
+    { "source": "/dev", "destination": "/cloud.html?view=dev", "permanent": false },
+    { "source": "/enroll", "destination": "/cloud.html?view=enroll", "permanent": false },
+    { "source": "/cloud", "destination": "/cloud.html", "permanent": false },
+    { "source": "/customer", "destination": "/customer.html", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/health", "destination": "/api/index?__boh_path=/health" },
+    { "source": "/health/ready", "destination": "/api/index?__boh_path=/health/ready" },
+    { "source": "/api/(.*)", "destination": "/api/index?__boh_path=/api/$1" }
+  ]
+}
