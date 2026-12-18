@@ -52,7 +52,10 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Browser end-to-end tests
+      - name: Restaurant running bill and table workflow E2E
+        run: npx tsx scripts/verify-table-and-party.ts
+
+      - name: Cloud browser end-to-end tests
         run: npm run test:e2e:cloud
         env:
           CI: "true"
