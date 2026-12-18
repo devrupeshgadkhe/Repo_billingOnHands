@@ -92,10 +92,22 @@ export function createCloudDatabasePool(
     throw new Error("A PostgreSQL pool cannot be created in local persistence mode.");
   }
 
+  const rawUrlLower = config.databaseUrl.toLowerCase();
   const connectionString = parseDatabaseUrl(config.databaseUrl);
+  const parsedHost = new URL(connectionString).hostname.toLowerCase();
+  const isManagedSupabaseOnVercel =
+    process.env.VERCEL === "1" &&
+    parsedHost.endsWith(".supabase.co") &&
+    !rawUrlLower.includes("sslmode=verify-full") &&
+    !rawUrlLower.includes("sslmode=verify-ca");
+  const allowManagedSelfSigned =
+    process.env.CLOUD_PG_SSL_NO_VERIFY === "1" ||
+    rawUrlLower.includes("sslmode=no-verify") ||
+    isManagedSupabaseOnVercel;
+
   const poolConfig: PoolConfig = {
     connectionString,
-    ssl: { rejectUnauthorized: true },
+    ssl: { rejectUnauthorized: !allowManagedSelfSigned },
     max: DEFAULT_POOL_MAX,
     idleTimeoutMillis: DEFAULT_IDLE_TIMEOUT_MS,
     connectionTimeoutMillis: DEFAULT_CONNECTION_TIMEOUT_MS,

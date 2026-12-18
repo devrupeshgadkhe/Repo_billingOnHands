@@ -14,6 +14,16 @@
 3. **Applet Compilation Check**:
    - Use `compile_applet` and `lint_applet` to verify the full Vite + Express bundle and TypeScript types.
 
+## Latest Verified Test Results (2026-12-18)
+- `npx tsx scripts/verify-production-readiness-e2e.ts` (with live Supabase Postgres multi-container simulation): **PASSED** (All 11 verticals clean-start isolation audit, Playwright browser F5 refresh persistence & UI mode isolation, and Vercel `api/bundle.mjs` + Supabase cold-start container handoff with `/health/ready` 200)
+- `npx tsx scripts/verify-vercel-deployment-e2e.ts`: **PASSED**
+- `npx tsx scripts/verify-sample-data-isolation-e2e.ts`: **PASSED** (All verticals + Restaurant & Medical Playwright sample data UI)
+- `npx tsx scripts/verify-liquor-shop-e2e.ts`: **PASSED**
+- `npx tsx scripts/verify-restaurant-architecture-e2e.ts`: **PASSED**
+- `npx tsx scripts/verify-cloud-readiness-e2e.ts`: **PASSED**
+- `npm run test:cloud`: **PASSED** (66 passed, 1 skipped, 0 failed)
+- `npm run vercel-build`, `compile_applet` (`npm run build`), & `lint_applet` (`tsc --noEmit`): **PASSED**
+
 ## Latest Verified Test Results (2026-12-15)
 - `npx tsx scripts/verify-vercel-deployment-e2e.ts`: **PASSED** (Verified `vercel.json`, `api/index.ts` bundle compilation, `/health` & `/health/ready` degraded/ready responses, path traversal guard, stateless `dev_1.*` HMAC developer sessions, strict same-origin browser CSRF bootstrap, and auto-derived Vercel HTTPS origin checks)
 - `npm run test:cloud`: **PASSED** (66 passed, 1 skipped live DB test, 0 failed)

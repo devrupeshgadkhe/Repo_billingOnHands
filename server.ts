@@ -431,18 +431,29 @@ const initialData: DatabaseState = {
 // Ensure JSON file exists with built-in auth accounts
 export function normalizeDatabaseState(raw: any): DatabaseState {
   if (!raw || typeof raw !== "object") {
-    return { ...initialData, users: [{ username: "admin", passwordHash: "admin123", name: "Store Manager", role: "owner" }] };
+    return createBlankDatabaseState("general");
   }
+
+  const resolvedName =
+    typeof raw.business?.name === "string" && raw.business.name.trim()
+      ? raw.business.name
+      : "My Store";
 
   const business = {
     ...raw.business,
-    name: String(raw.business?.name || "Apex Electro-Tech Systems"),
-    gstin: String(raw.business?.gstin || "27AAAAA1111A1Z1"),
-    address: String(raw.business?.address || "Suite 405, Tech Green Boulevard, Bandra East"),
-    state: String(raw.business?.state || "Maharashtra"),
-    phone: String(raw.business?.phone || "+91 98765 43210"),
-    email: String(raw.business?.email || "billing@apexelectro.com"),
-    signatureText: String(raw.business?.signatureText || "For Apex Electro-Tech Systems"),
+    name: resolvedName,
+    gstin: typeof raw.business?.gstin === "string" ? raw.business.gstin : "",
+    address: typeof raw.business?.address === "string" ? raw.business.address : "",
+    state:
+      typeof raw.business?.state === "string" && raw.business.state.trim()
+        ? raw.business.state
+        : "Maharashtra",
+    phone: typeof raw.business?.phone === "string" ? raw.business.phone : "",
+    email: typeof raw.business?.email === "string" ? raw.business.email : "",
+    signatureText:
+      typeof raw.business?.signatureText === "string" && raw.business.signatureText.trim()
+        ? raw.business.signatureText
+        : `For ${resolvedName}`,
     schemeConfig: raw.business?.schemeConfig || {
       activeSchemeType: "all_active",
       enabled: true,
@@ -494,7 +505,7 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
     },
     scheduledEmailConfig: raw.business?.scheduledEmailConfig || {
       enabled: false,
-      recipientEmail: raw.business?.email || "rupeshgadkhe@gmail.com",
+      recipientEmail: typeof raw.business?.email === "string" ? raw.business.email : "",
       ccEmails: "",
       senderName: "Billing On Hand Store Reports",
       scheduledTime: "21:00",
@@ -2140,6 +2151,7 @@ app.delete("/api/users/:userName", (req, res) => {
 
 // Get Installation & Business Mode Lock Status
 app.get("/api/install-status", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   const lock = readInstallLock();
   const db = readDb();
   const hasExistingData = computeHasExistingData(db);
@@ -2330,6 +2342,7 @@ app.post("/api/install/setup", (req, res) => {
 
 // Get full Database State (with installation lock metadata enforced)
 app.get("/api/db", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   const data = readDb();
   const lock = readInstallLock();
   if (lock.businessModeLocked && lock.businessType) {
@@ -5992,6 +6005,14 @@ export function startServer(portToUse?: number): Promise<{ app: typeof app; port
       reject(err);
     }
   });
+}
+
+export function getDbDir(): string {
+  return DB_DIR;
+}
+
+export function invalidateServerCaches(): void {
+  sessionTokensCache = null;
 }
 
 export { app };

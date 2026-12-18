@@ -84,8 +84,10 @@ export default function DashboardView({
     // Total Stock asset value
     const stockAssetValue = items.reduce((sum, item) => sum + (item.stockQuantity * item.purchasePrice), 0);
 
-    // Alerts
-    const lowStockItems = items.filter(item => item.stockQuantity <= item.minStockAlert);
+    // Alerts (exclude menu dishes or services where stock tracking is disabled)
+    const lowStockItems = items.filter(
+      item => item.trackStock !== false && item.stockQuantity <= item.minStockAlert
+    );
 
     return {
       receivables,

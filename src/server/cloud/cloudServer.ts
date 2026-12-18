@@ -1,5 +1,5 @@
 import express, { type Express } from "express";
-import { Pool } from "pg";
+import { Pool, type PoolConfig } from "pg";
 import { createCloudAuthRouter } from "./authRoutes.ts";
 import { readCloudServerConfig, type CloudServerConfig } from "./cloudServerConfig.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
@@ -54,8 +54,30 @@ export interface CloudApplication {
 export function createCloudApplication(
   config: CloudServerConfig = readCloudServerConfig()
 ): CloudApplication {
+  let connectionString = config.databaseUrl;
+  let sslConfig: PoolConfig["ssl"] | undefined;
+  try {
+    const parsedUrl = new URL(config.databaseUrl);
+    const sslMode = (parsedUrl.searchParams.get("sslmode") || "").toLowerCase();
+    const isManagedSupabaseOnVercel =
+      process.env.VERCEL === "1" &&
+      parsedUrl.hostname.endsWith(".supabase.co") &&
+      sslMode !== "verify-full" &&
+      sslMode !== "verify-ca";
+    if (process.env.CLOUD_PG_SSL_NO_VERIFY === "1" || isManagedSupabaseOnVercel) {
+      for (const key of ["sslmode", "sslcert", "sslkey", "sslrootcert"]) {
+        parsedUrl.searchParams.delete(key);
+      }
+      connectionString = parsedUrl.toString();
+      sslConfig = { rejectUnauthorized: false };
+    }
+  } catch {
+    // Let Pool report invalid URL if malformed
+  }
+
   const pool = new Pool({
-    connectionString: config.databaseUrl,
+    connectionString,
+    ...(sslConfig ? { ssl: sslConfig } : {}),
     max: 10,
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,

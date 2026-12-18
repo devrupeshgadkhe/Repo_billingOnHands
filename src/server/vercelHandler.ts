@@ -7,6 +7,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Express, Request, Response } from "express";
 import { createCloudApplication, type CloudApplication } from "./cloud/cloudServer.ts";
 import { readCloudServerConfig, type CloudServerConfig } from "./cloud/cloudServerConfig.ts";
+import { flushServerlessStateToPg, syncServerlessStateFromPg } from "./serverlessWorkspaceStore.ts";
 
 interface VercelNodeRequest extends IncomingMessage {
   body?: unknown;
@@ -14,10 +15,16 @@ interface VercelNodeRequest extends IncomingMessage {
   query?: Record<string, string | string[] | undefined>;
 }
 
+interface LocalAppHandle {
+  app: Express;
+  dbDir: string;
+  invalidateServerCaches: () => void;
+}
+
 let cachedCloudApp: CloudApplication | null = null;
 let cachedCloudConfigError: string | null = null;
 let cachedCloudKey = "";
-let cachedLocalAppPromise: Promise<Express> | null = null;
+let cachedLocalAppPromise: Promise<LocalAppHandle> | null = null;
 
 function buildVercelNormalizedEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -25,15 +32,13 @@ function buildVercelNormalizedEnv(): NodeJS.ProcessEnv {
   // Support both explicit CLOUD_DATABASE_URL and Vercel/Supabase Postgres env vars
   let dbUrl = env.CLOUD_DATABASE_URL?.trim() || "";
   if (!dbUrl && env.VERCEL === "1") {
-    dbUrl = (env.POSTGRES_URL || env.DATABASE_URL || "").trim();
+    dbUrl = (env.POSTGRES_URL || env.POSTGRES_URL_NON_POOLING || env.DATABASE_URL || "").trim();
   }
   if (dbUrl) {
     try {
       const parsed = new URL(dbUrl);
-      if (
-        (parsed.protocol === "postgres:" || parsed.protocol === "postgresql:") &&
-        !parsed.searchParams.get("sslmode")
-      ) {
+      const sslMode = (parsed.searchParams.get("sslmode") || "").toLowerCase();
+      if ((parsed.protocol === "postgres:" || parsed.protocol === "postgresql:") && !sslMode) {
         parsed.searchParams.set("sslmode", "require");
         dbUrl = parsed.toString();
       }
@@ -92,10 +97,14 @@ function getCloudAppState(): { app: Express | null; configError: string | null }
   }
 }
 
-async function getLocalApp(): Promise<Express> {
+async function getLocalAppState(): Promise<LocalAppHandle> {
   process.env.BOH_SERVERLESS = "1";
   if (!cachedLocalAppPromise) {
-    cachedLocalAppPromise = import("../../server.ts").then(mod => mod.app as Express);
+    cachedLocalAppPromise = import("../../server.ts").then(mod => ({
+      app: mod.app as Express,
+      dbDir: mod.getDbDir(),
+      invalidateServerCaches: mod.invalidateServerCaches
+    }));
   }
   return cachedLocalAppPromise;
 }
@@ -257,6 +266,23 @@ export async function vercelHandler(req: VercelNodeRequest, res: ServerResponse)
     stripWildcardCorsForDeveloperRoutes(res, req);
   }
 
-  const localApp = await getLocalApp();
+  const { app: localApp, dbDir, invalidateServerCaches } = await getLocalAppState();
+  const syncCtx = await syncServerlessStateFromPg(dbDir, invalidateServerCaches);
+
+  if (syncCtx.active) {
+    const originalEnd = res.end.bind(res);
+    let endFlushed = false;
+    res.end = ((...args: any[]) => {
+      if (endFlushed) {
+        return originalEnd(...args);
+      }
+      endFlushed = true;
+      void flushServerlessStateToPg(dbDir, syncCtx, method).finally(() => {
+        originalEnd(...args);
+      });
+      return res;
+    }) as typeof res.end;
+  }
+
   localApp(req as unknown as Request, res as unknown as Response);
 }

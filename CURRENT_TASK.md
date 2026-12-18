@@ -8,12 +8,18 @@
   3. **Provider-Locked Customer Settings & Setup (`src/server/localSyncReadiness.ts`, `SettingsView.tsx`, `InstallSetupView.tsx`, `CloudApp.tsx`)**: Self-switching `POST /api/cloud-sync/subscription` fails closed with `403 PROVIDER_CONTROLLED_MODE`; customer Settings renders a read-only mode card + **Apply License Key (`BOH1...`)** + **Refresh Cloud Entitlement**; public Cloud Login no longer links to Enrollment; first-run setup supports optional Provider Activation Key (defaulting to `local` when omitted).
   4. **PostgreSQL Migration & Supabase Runner (`docs/sql/017_developer_portal_and_signed_licenses.sql`, `scripts/migrate-supabase.ts`)**: Adds `public.platform_admins`, `public.developer_enrollments_registry`, `public.developer_issued_licenses`, and `app_private.get_shop_entitlement_snapshot` with Forced RLS, plus an idempotent `npm run db:migrate` script.
   5. **Vercel Serverless Production Hosting (`vercel.json`, `api/index.ts`, `src/server/vercelHandler.ts`, `.vercelignore`)**: Routes static multi-page frontend (`/` / `cloud.html` / `customer.html` / `/dev` / `/enroll`), Cloud API (`/api/auth/*`, `/api/context/*`, `/api/v2/*`, `/health/ready`) with auto-derived Vercel HTTPS origins + same-origin browser CSRF support, stateless HMAC Developer tokens (`dev_1.*`), and `/tmp` serverless storage isolation.
-- **Verification**:
-  1. `npx tsx scripts/verify-vercel-deployment-e2e.ts`: **PASSED** (Vercel JSON config, `api/index.ts` esbuild bundle, health probes, path traversal guard, stateless `dev_1.*` token check, non-wildcard developer CORS, auto-derived Vercel origin & same-origin browser CSRF bootstrap).
-  2. `npm run test:cloud`: **PASSED** (66 passed, 1 skipped live DB test, 0 failed).
-  3. `npx tsx scripts/verify-cloud-readiness-e2e.ts` & `npx tsx scripts/verify-enrollment-and-sync-e2e.ts`: **PASSED**.
-  4. `npx tsx scripts/verify-customer-table-order-e2e.ts`: **PASSED**.
-  5. `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **PASSED**.
-- **Pending External Deployment Actions (Outside Sandbox)**:
-  - Initialize/push to GitHub branch `phase one migration` once Git remote credentials/PAT are configured locally/CI (sandbox has no `.git` repository or GitHub PAT).
-  - Configure `CLOUD_DATABASE_URL`, `BOH_DEV_USERNAME`, `BOH_DEV_PASSWORD`, and `BOH_LICENSE_SIGNING_SECRET` on the production server and apply `docs/sql/017_developer_portal_and_signed_licenses.sql` against Supabase/PostgreSQL.
+- **Verification (2026-12-18)**:
+  1. `SUPABASE_TEST_URL=... npx tsx scripts/verify-production-readiness-e2e.ts`: **PASSED** (All 11 business verticals clean-start isolation audit, Playwright browser F5 refresh persistence & UI isolation, and live Vercel `api/bundle.mjs` + Supabase PostgreSQL multi-container cold-start survival with `/health/ready` 200).
+  2. `npx tsx scripts/verify-vercel-deployment-e2e.ts`: **PASSED** (`vercel.json`, `api/bundle.mjs`, health probes, traversal guard, stateless `dev_1.*` auth, non-wildcard developer CORS, auto-derived Vercel origin & same-origin CSRF).
+  3. `npx tsx scripts/verify-sample-data-isolation-e2e.ts`: **PASSED** (Restaurant & Medical Playwright sample flows + Settings wipe/reload + 10-vertical sample isolation audit).
+  4. `npx tsx scripts/verify-liquor-shop-e2e.ts`: **PASSED** (Full Liquor Shop workflows + 19 reports + sample isolation).
+  5. `npx tsx scripts/verify-restaurant-architecture-e2e.ts`: **PASSED** (Restaurant multi-kitchen, delta KOT, waiter RBAC & Retail regression).
+  6. `npx tsx scripts/verify-cloud-readiness-e2e.ts`: **PASSED**.
+  7. `npm run test:cloud`: **PASSED** (66 passed, 1 skipped, 0 failed).
+  8. `npm run vercel-build`, `compile_applet` (`npm run build`), and `lint_applet` (`tsc --noEmit`): **PASSED**.
+- **Fixes Applied for Production Deployment**:
+  - Durable PostgreSQL mirror (`src/server/serverlessWorkspaceStore.ts`) syncing `install-lock.json`, `db.json`, `sessions.json`, and `cloud-sync-config.json` to `public._boh_serverless_state` on Vercel serverless containers so refreshes and cold starts never reset Business Mode or lose data.
+  - Managed Supabase TLS compatibility for `db.*.supabase.co` on Vercel (`src/server/cloud/cloudServer.ts`, `src/server/cloud/dbPool.ts`, `src/server/vercelHandler.ts`).
+  - Removed cross-mode `Apex Electro-Tech Systems` fallback in `normalizeDatabaseState()` (`server.ts`), cleaned `/data/db.json` to a blank initial store, added `Cache-Control: no-store` on `/api/install-status` and `/api/db`, clamped mode-specific tabs in `App.tsx`, excluded non-stock dishes from low-stock alerts in `DashboardView.tsx`, and strictly isolated the restaurant dining bar in `InvoicingView.tsx`.
+  - Ready and merged `phase-one-migration` -> `main`.
+

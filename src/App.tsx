@@ -224,7 +224,7 @@ export default function App() {
     if (!isRetry && !hasLoadedDbRef.current) setIsLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch("/api/db");
+      const res = await fetch("/api/db", { cache: "no-store" });
       if (!res.ok) throw new Error(`Server status ${res.status}: Failed to read database`);
       const data: DatabaseState = await res.json();
       if (!data || typeof data !== "object") {
@@ -269,7 +269,7 @@ export default function App() {
     fetchState();
   }, []);
 
-  // Ensure liquor_shop stays inside liquor_* tabs (allowing shared access_control and settings)
+  // Ensure every business mode stays strictly inside its permitted navigation tabs
   useEffect(() => {
     const bType = dbState?.business?.businessType;
     if (!bType) return;
@@ -277,7 +277,17 @@ export default function App() {
       if (!activeTab.startsWith("liquor_") && activeTab !== "access_control" && activeTab !== "settings") {
         setActiveTab("liquor_dashboard");
       }
-    } else if (activeTab.startsWith("liquor_")) {
+      return;
+    }
+    if (activeTab.startsWith("liquor_")) {
+      setActiveTab("dashboard");
+      return;
+    }
+    if (bType !== "restaurant" && activeTab === "tables") {
+      setActiveTab("dashboard");
+      return;
+    }
+    if (bType !== "service_center" && activeTab === "service_centre") {
       setActiveTab("dashboard");
     }
   }, [dbState?.business?.businessType, activeTab]);

@@ -1917,7 +1917,7 @@ export default function InvoicingView({
         <div className="lg:col-span-8 space-y-4">
           
           {/* Restaurant Dining & Table Selector Bar */}
-          {(business?.businessType === 'restaurant' || tables.length > 0) && (
+          {(business?.businessType === 'restaurant' || !!selectedTableId) && (
             <div className="bg-amber-50/80 border border-amber-200/90 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs shadow-xs">
               <div className="flex items-center gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 font-bold text-amber-950">
