@@ -629,6 +629,11 @@ export interface RestaurantTable {
   currentOrderInvoiceNumber?: string;
   /** Invoice and customer form state for the unsettled table bill. */
   currentOrderDraft?: RestaurantTableOrderDraft;
+  /** Legacy table snapshots retained for backward-compatible cart recovery. */
+  currentOrderItems?: any[];
+  currentOrderExtraCharges?: Array<{ title: string; amount: number }>;
+  currentOrderNotes?: string;
+  currentOrderUpdatedAt?: string;
   currentOrderTotal?: number;
   runningItemsSummary?: string;
   runningItems?: TableRunningOrderItem[];
