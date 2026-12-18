@@ -596,6 +596,28 @@ export interface TableKotLogEntry {
   summary: string;
 }
 
+export interface RestaurantTableOrderDraft {
+  invoiceNumber?: string;
+  invoiceDate?: string;
+  selectedPartyId?: string;
+  partySearchText?: string;
+  partyName?: string;
+  partyGstin?: string;
+  notes?: string;
+  paymentType?: 'cash' | 'bank' | 'unpaid';
+  paidAmount?: number;
+  cashTendered?: number;
+  customPaidAmount?: boolean;
+  billingMode?: 'gst' | 'non_gst';
+  transactionType?: 'sale' | 'purchase' | 'sale_return' | 'purchase_return';
+  originalInvoiceNumber?: string;
+  sourceChallanId?: string;
+  sourceChallanNumber?: string;
+  sourceQuotationId?: string;
+  sourceQuotationNumber?: string;
+  orderType?: 'dine_in' | 'takeaway' | 'delivery';
+}
+
 export interface RestaurantTable {
   id: string;
   tableNumber: string;
@@ -605,6 +627,8 @@ export interface RestaurantTable {
   currentOrderId?: string;
   /** Stable bill number retained while this table's running order remains active. */
   currentOrderInvoiceNumber?: string;
+  /** Invoice and customer form state for the unsettled table bill. */
+  currentOrderDraft?: RestaurantTableOrderDraft;
   currentOrderTotal?: number;
   runningItemsSummary?: string;
   runningItems?: TableRunningOrderItem[];
