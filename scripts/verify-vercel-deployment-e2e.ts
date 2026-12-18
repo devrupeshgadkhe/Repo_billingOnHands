@@ -89,7 +89,7 @@ async function main() {
   const { verifyDeveloperSessionToken } = await import("../src/server/licenseService.ts");
 
   const server = http.createServer((req, res) => {
-    void handler(req, res);
+    void handler(req, res, () => undefined);
   });
 
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
