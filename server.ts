@@ -2927,28 +2927,32 @@ app.post("/api/parties", (req, res) => {
 // Explicitly cleared tables (available/cleaning) and new order IDs are never overridden.
 function preserveActiveRunningOrder(existing: RestaurantTable | undefined, incoming: RestaurantTable): RestaurantTable {
   if (!existing) return incoming;
+
   const sameActiveOrder =
     existing.status === "occupied" &&
     incoming.status === "occupied" &&
     (!incoming.currentOrderId || incoming.currentOrderId === existing.currentOrderId);
-  const incomingHasItems = Array.isArray(incoming.runningItems) && incoming.runningItems.length > 0;
-  const existingHasItems = Array.isArray(existing.runningItems) && existing.runningItems.length > 0;
   if (!sameActiveOrder) return incoming;
-  if (incomingHasItems || !existingHasItems) {
-    return (!incoming.currentOrderInvoiceNumber && existing.currentOrderInvoiceNumber) || (!incoming.currentOrderDraft && existing.currentOrderDraft)
-      ? {
-          ...incoming,
-          currentOrderInvoiceNumber: incoming.currentOrderInvoiceNumber || existing.currentOrderInvoiceNumber,
-          currentOrderDraft: incoming.currentOrderDraft || existing.currentOrderDraft
-        }
-      : incoming;
-  }
 
-  return {
+  const mergedDraft = existing.currentOrderDraft || incoming.currentOrderDraft
+    ? { ...(existing.currentOrderDraft || {}), ...(incoming.currentOrderDraft || {}) }
+    : undefined;
+  const merged: RestaurantTable = {
     ...incoming,
     currentOrderId: incoming.currentOrderId || existing.currentOrderId,
     currentOrderInvoiceNumber: incoming.currentOrderInvoiceNumber || existing.currentOrderInvoiceNumber,
-    currentOrderDraft: incoming.currentOrderDraft || existing.currentOrderDraft,
+    currentOrderDraft: mergedDraft
+  };
+
+  const incomingHasItems = Array.isArray(incoming.runningItems) && incoming.runningItems.length > 0;
+  const existingHasItems = Array.isArray(existing.runningItems) && existing.runningItems.length > 0;
+  if (incomingHasItems || !existingHasItems) return merged;
+
+  // A stale table-card/editor snapshot must not erase the same occupied
+  // order's saved lines. Explicitly clearing the table or starting a new
+  // order bypasses this guard through status/order-ID changes above.
+  return {
+    ...merged,
     currentOrderTotal: Number(incoming.currentOrderTotal) > 0 ? incoming.currentOrderTotal : existing.currentOrderTotal,
     runningItemsSummary: incoming.runningItemsSummary || existing.runningItemsSummary,
     runningItems: existing.runningItems,
