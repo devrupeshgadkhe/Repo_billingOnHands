@@ -29,7 +29,7 @@ export default function TablesView({
   sessionRole,
   business
 }: TablesViewProps) {
-  const { showAlert } = useDialog();
+  const { showAlert, showConfirm } = useDialog();
   const canManageTables = permissions ? permissions.create !== false : sessionRole !== "waiter";
   const canDeleteTables = permissions ? permissions.delete !== false : sessionRole !== "waiter";
   const [activeQrTable, setActiveQrTable] = useState<RestaurantTable | null>(null);
@@ -82,6 +82,17 @@ export default function TablesView({
   };
 
   const handleMarkCleaned = async (t: RestaurantTable) => {
+    const hasUnsettledItems = (t.runningItems?.length || 0) > 0 || Boolean(t.runningItemsSummary?.trim()) || Boolean(t.currentOrderId) || Number(t.currentOrderTotal || 0) > 0;
+    if (hasUnsettledItems) {
+      const confirmed = await showConfirm({
+        title: "Clear Running Table Order?",
+        message: `Table ${t.tableNumber} still has items that have not been checked out. Marking it as Available will permanently clear those items from this running order. Continue only if the bill has been settled or the order should be discarded.`,
+        confirmText: "Clear Items & Mark Available",
+        cancelText: "Keep Order",
+        variant: "danger"
+      });
+      if (!confirmed) return;
+    }
     setActionBusyId(t.id);
     try {
       await onSaveTable({
@@ -131,6 +142,21 @@ export default function TablesView({
     }
 
     setFormError(null);
+    const clearsRunningOrder = Boolean(
+      editingTable &&
+      (status === "available" || status === "cleaning") &&
+      ((editingTable.runningItems?.length || 0) > 0 || Boolean(editingTable.runningItemsSummary?.trim()) || Boolean(editingTable.currentOrderId) || Number(editingTable.currentOrderTotal || 0) > 0)
+    );
+    if (clearsRunningOrder && editingTable) {
+      const confirmed = await showConfirm({
+        title: "Unsettled Items Will Be Deleted",
+        message: `Table ${editingTable.tableNumber} has a running order that has not been checked out. Changing its status to ${status === "available" ? "Available" : "Needs Cleaning"} will delete all saved items, extra charges, and order notes. Do you want to continue?`,
+        confirmText: "Delete Items & Change Status",
+        cancelText: "Cancel",
+        variant: "danger"
+      });
+      if (!confirmed) return;
+    }
     setIsSubmitting(true);
 
     const isClearedStatus = status === "available" || status === "cleaning";
@@ -399,6 +425,17 @@ export default function TablesView({
                     <button
                       type="button"
                       onClick={async () => {
+                        const hasUnsettledItems = (t.runningItems?.length || 0) > 0 || Boolean(t.runningItemsSummary?.trim()) || Boolean(t.currentOrderId) || Number(t.currentOrderTotal || 0) > 0;
+                        if (hasUnsettledItems) {
+                          const confirmed = await showConfirm({
+                            title: "Delete Table With Running Order?",
+                            message: `Table ${t.tableNumber} has items that have not been checked out. Deleting this table will also remove its saved running order. Continue?`,
+                            confirmText: "Delete Table & Items",
+                            cancelText: "Keep Table",
+                            variant: "danger"
+                          });
+                          if (!confirmed) return;
+                        }
                         setActionBusyId(t.id);
                         try {
                           await onDeleteTable(t.id);
