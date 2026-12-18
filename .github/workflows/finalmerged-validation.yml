@@ -37,6 +37,9 @@ jobs:
       - name: Stable and Beta release channel tests
         run: npm run test:release-channel
 
+      - name: Restaurant table order regression tests
+        run: npm run test:table-orders
+
       - name: Cloud foundation tests
         run: npm run test:cloud
 
