@@ -136,9 +136,6 @@
       "!node_modules/@tailwindcss/vite/**/*"
     ],
     "asar": true,
-    "asarUnpack": [
-      "node_modules/argon2/**/*"
-    ],
     "npmRebuild": false
   }
 }
