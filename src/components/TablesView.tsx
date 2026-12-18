@@ -19,6 +19,15 @@ interface TablesViewProps {
   business?: any;
 }
 
+function hasUnsettledTableOrder(table: RestaurantTable): boolean {
+  const summary = String(table.runningItemsSummary || "").trim().toLowerCase();
+  const summaryHasItems = Boolean(summary && !summary.startsWith("bill settled"));
+  return (table.runningItems?.length || 0) > 0 ||
+    summaryHasItems ||
+    Boolean(table.currentOrderId) ||
+    Number(table.currentOrderTotal || 0) > 0;
+}
+
 export default function TablesView({
   tables,
   onSaveTable,
@@ -82,7 +91,7 @@ export default function TablesView({
   };
 
   const handleMarkCleaned = async (t: RestaurantTable) => {
-    const hasUnsettledItems = (t.runningItems?.length || 0) > 0 || Boolean(t.runningItemsSummary?.trim()) || Boolean(t.currentOrderId) || Number(t.currentOrderTotal || 0) > 0;
+    const hasUnsettledItems = hasUnsettledTableOrder(t);
     if (hasUnsettledItems) {
       const confirmed = await showConfirm({
         title: "Clear Running Table Order?",
@@ -147,7 +156,7 @@ export default function TablesView({
     const clearsRunningOrder = Boolean(
       editingTable &&
       (status === "available" || status === "cleaning") &&
-      ((editingTable.runningItems?.length || 0) > 0 || Boolean(editingTable.runningItemsSummary?.trim()) || Boolean(editingTable.currentOrderId) || Number(editingTable.currentOrderTotal || 0) > 0)
+      hasUnsettledTableOrder(editingTable)
     );
     if (clearsRunningOrder && editingTable) {
       const confirmed = await showConfirm({
@@ -429,7 +438,7 @@ export default function TablesView({
                     <button
                       type="button"
                       onClick={async () => {
-                        const hasUnsettledItems = (t.runningItems?.length || 0) > 0 || Boolean(t.runningItemsSummary?.trim()) || Boolean(t.currentOrderId) || Number(t.currentOrderTotal || 0) > 0;
+                        const hasUnsettledItems = hasUnsettledTableOrder(t);
                         if (hasUnsettledItems) {
                           const confirmed = await showConfirm({
                             title: "Delete Table With Running Order?",
