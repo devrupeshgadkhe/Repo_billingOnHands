@@ -2935,7 +2935,7 @@ function preserveActiveRunningOrder(existing: RestaurantTable | undefined, incom
   const existingHasItems = Array.isArray(existing.runningItems) && existing.runningItems.length > 0;
   if (!sameActiveOrder) return incoming;
   if (incomingHasItems || !existingHasItems) {
-    return (incoming.currentOrderInvoiceNumber || existing.currentOrderInvoiceNumber) && (!incoming.currentOrderInvoiceNumber || !incoming.currentOrderDraft)
+    return (!incoming.currentOrderInvoiceNumber && existing.currentOrderInvoiceNumber) || (!incoming.currentOrderDraft && existing.currentOrderDraft)
       ? {
           ...incoming,
           currentOrderInvoiceNumber: incoming.currentOrderInvoiceNumber || existing.currentOrderInvoiceNumber,
