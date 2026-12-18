@@ -1,0 +1,49 @@
+name: Final Merged Branch Validation
+
+on:
+  push:
+    branches:
+      - dev/finalmerged
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: finalmerged-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Typecheck, build, unit and browser E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript validation
+        run: npm run lint
+
+      - name: Cloud foundation tests
+        run: npm run test:cloud
+
+      - name: Build web application and backend
+        run: npm run build
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser end-to-end tests
+        run: npm run test:e2e:cloud
+        env:
+          CI: "true"
