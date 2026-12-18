@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - cloud-migration-phase1
+      - cloud-migration-phase1-fullstack
     paths:
       - "docs/sql/**"
       - ".github/workflows/postgres-schema-validation.yml"
@@ -97,6 +98,12 @@ jobs:
       - name: Apply Service Centre billing and warranty schema
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/014_service_centre_billing_warranty.sql
 
+      - name: Apply liquor shop mode schema
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/015_liquor_shop_mode.sql
+
+      - name: Apply selective cloud sync and subscription schema
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/016_selective_cloud_sync_and_subscriptions.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
@@ -164,6 +171,12 @@ jobs:
 
       - name: Run catalog and stock integrity tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/007_catalog_stock_integrity.sql
+
+      - name: Run restaurant order integrity tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/008_restaurant_order_integrity.sql
+
+      - name: Run selective cloud sync and subscription tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/009_selective_cloud_sync_tests.sql
 
       - name: Print applied table inventory
         run: |
