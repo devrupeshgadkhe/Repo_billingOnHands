@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from "react";
-import { BusinessProfile, DatabaseState, INDIAN_STATES, BUSINESS_TYPES, InstallStatus, StoreSchemeConfig, SchemeType } from "../types.js";
+import { BusinessProfile, DatabaseState, INDIAN_STATES, BUSINESS_TYPES, InstallStatus, StoreSchemeConfig, SchemeType, KitchenStationConfig, KITCHEN_STATIONS } from "../types.js";
 import { useDialog } from "../context/DialogContext.js";
 import { APP_VERSION, APP_BUILD_DATE } from "../version.js";
 import {
@@ -105,6 +105,54 @@ export default function SettingsView({
     modelsInRotation?: string[];
   } | null>(null);
   const [secretTapCount, setSecretTapCount] = useState(0);
+  const [detectedPrinters, setDetectedPrinters] = useState<Array<{ name: string; displayName?: string; isDefault?: boolean }>>([]);
+  const [newStationName, setNewStationName] = useState("");
+  const [lanInfo, setLanInfo] = useState<{ lanUrls: string[]; localUrl: string; allowLanWaiterAccess: boolean; isDesktopEnv: boolean } | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<{
+    clientId: string;
+    deviceId: string;
+    planTier: "local" | "remote" | "remote_enterprise";
+    cloudSyncEnabled: boolean;
+    cloudDatabaseConfigured?: boolean;
+    subscriptionStatus: string;
+    migrationStatus: string;
+    cloudApiBaseUrl: string;
+    tenantId: string;
+    shopId: string;
+    lastSyncedSeq?: number;
+    lastBootstrapAt?: string | null;
+    lastSyncError?: string | null;
+    licenseKey?: string | null;
+    licensedBusinessType?: string | null;
+    maxShops?: number;
+    maxDevices?: number;
+    entitlementSource?: string;
+    outboxPendingCount: number;
+    validation?: {
+      ready: boolean;
+      blockers: string[];
+      warnings: string[];
+      entityCounts: Record<string, number>;
+      sourceChecksum: string;
+      estimatedPayloadBytes: number;
+    };
+  } | null>(null);
+  const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
+  const [cloudSyncMsg, setCloudSyncMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [activationTokenInput, setActivationTokenInput] = useState("");
+  const [cloudSyncEmail, setCloudSyncEmail] = useState("");
+  const [cloudSyncPassword, setCloudSyncPassword] = useState("");
+  const [showCloudPushAuth, setShowCloudPushAuth] = useState(false);
+
+  const loadCloudSyncStatus = async () => {
+    try {
+      const r = await fetch("/api/cloud-sync/status");
+      if (r.ok) {
+        const d = await r.json();
+        setCloudSyncStatus(d);
+      }
+    } catch {}
+  };
 
   useEffect(() => {
     fetch("/api/ai/engine-signature")
@@ -113,7 +161,26 @@ export default function SettingsView({
         if (d && d.code) setStealthSignature(d);
       })
       .catch(() => {});
+    fetch("/api/server-info")
+      .then(r => r.json())
+      .then(d => {
+        if (d && d.port) setLanInfo(d);
+      })
+      .catch(() => {});
+    void loadCloudSyncStatus();
   }, []);
+
+  const handleDetectOsPrinters = async () => {
+    const electronAPI = (window as any).electronAPI;
+    if (electronAPI?.getPrinters) {
+      try {
+        const list = await electronAPI.getPrinters();
+        setDetectedPrinters(Array.isArray(list) ? list : []);
+      } catch {
+        setDetectedPrinters([]);
+      }
+    }
+  };
 
   useEffect(() => {
     const electronAPI = (window as any).electronAPI;
@@ -484,6 +551,61 @@ export default function SettingsView({
 
   // Factory Hard Reset / Wipe All Data handler with DialogContext confirmation (No window.alert/window.confirm)
   const [isHardResetting, setIsHardResetting] = useState(false);
+  const [isLoadingSample, setIsLoadingSample] = useState(false);
+
+  const handleLoadSampleData = async () => {
+    const lockedType = installStatus?.businessType || business.businessType || formData.businessType || "general";
+    const typeLabel = BUSINESS_TYPES.find((b) => b.id === lockedType)?.label || lockedType;
+
+    const confirmed = await showConfirm({
+      title: `✨ Load Sample Data (${typeLabel})`,
+      message: `This will load sample catalog items, customers/suppliers${lockedType === "restaurant" ? ", and dining tables" : ""} tailored strictly for "${typeLabel}".\n\nExisting transactional/catalog entries will be replaced (an automatic backup is saved first) while keeping your store profile settings and business mode locked.\n\nDo you want to proceed?`,
+      confirmText: "Yes, Load Sample Data",
+      cancelText: "Cancel",
+      variant: "danger"
+    });
+
+    if (!confirmed) return;
+
+    try {
+      setIsLoadingSample(true);
+      const res = await fetch("/api/db/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ businessType: lockedType, preserveProfile: true })
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (onRestoreSuccess) {
+          onRestoreSuccess();
+        } else if (onResetDb) {
+          onResetDb();
+        }
+        await showAlert({
+          title: "Sample Data Loaded",
+          message: `Sample data tailored for "${typeLabel}" has been loaded successfully.`,
+          variant: "success"
+        });
+        setTimeout(() => {
+          window.location.reload();
+        }, 800);
+      } else {
+        await showAlert({
+          title: "Error",
+          message: result.error || "Unable to load sample data.",
+          variant: "danger"
+        });
+      }
+    } catch (err: any) {
+      await showAlert({
+        title: "Error",
+        message: "Failed to load sample data: " + (err?.message || "Network error"),
+        variant: "danger"
+      });
+    } finally {
+      setIsLoadingSample(false);
+    }
+  };
 
   const handleHardReset = async () => {
     const confirmed = await showConfirm({
@@ -743,7 +865,9 @@ export default function SettingsView({
                        (business.businessType || formData.businessType) === 'garment' ? '👕' :
                        (business.businessType || formData.businessType) === 'electronics' ? '⚡' :
                        (business.businessType || formData.businessType) === 'wine_shop' ? '🍷' :
+                       (business.businessType || formData.businessType) === 'liquor_shop' ? '🍾' :
                        (business.businessType || formData.businessType) === 'mall' ? '🏪' :
+                       (business.businessType || formData.businessType) === 'service_center' ? '🔧' :
                        (business.businessType || formData.businessType) === 'krishi_seva' ? '🌱' : '🏢'}
                     </span>
                     <div>
@@ -870,6 +994,40 @@ export default function SettingsView({
                         <div className="flex items-center gap-1.5 text-blue-900 bg-blue-50/70 p-2 rounded-lg border border-blue-200">
                           <span>🛡️</span>
                           <span><strong>Warranty Bills:</strong> Brand warranty period validation</span>
+                        </div>
+                      </>
+                    )}
+
+                    {formData.businessType === 'service_center' && (
+                      <>
+                        <div className="flex items-center gap-1.5 text-indigo-900 bg-indigo-50/70 p-2 rounded-lg border border-indigo-200">
+                          <span>🔧</span>
+                          <span><strong>Job Cards & Repair Intake:</strong> Track asset brand, model, IMEI/serial, and customer complaint</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-indigo-900 bg-indigo-50/70 p-2 rounded-lg border border-indigo-200">
+                          <span>🧾</span>
+                          <span><strong>Service & Spare Parts Billing:</strong> 1-click conversion to GST invoice with parts & labour lines</span>
+                        </div>
+                      </>
+                    )}
+
+                    {formData.businessType === 'liquor_shop' && (
+                      <>
+                        <div className="flex items-center gap-1.5 text-amber-900 bg-amber-50/70 p-2 rounded-lg border border-amber-200">
+                          <span>🍾</span>
+                          <span><strong>Size-Wise Brand SKUs:</strong> Independent bottle tracking (90/180/375/750 ml) with case conversion</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-amber-900 bg-amber-50/70 p-2 rounded-lg border border-amber-200">
+                          <span>🧾</span>
+                          <span><strong>Purchase, TCS & Landed Cost:</strong> Freight, hamali & TCS handling with weighted-average cost</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-amber-900 bg-amber-50/70 p-2 rounded-lg border border-amber-200">
+                          <span>🏪</span>
+                          <span><strong>Wholesale & Counter POS:</strong> Party-wise rate cards, rate override audit & Cash/UPI/Card counter</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-amber-900 bg-amber-50/70 p-2 rounded-lg border border-amber-200">
+                          <span>🔒</span>
+                          <span><strong>10 PM Daily Closing & 19 Reports:</strong> Physical bottle variance lock & authorized reopen audit</span>
                         </div>
                       </>
                     )}
@@ -2732,6 +2890,230 @@ export default function SettingsView({
             </div>
           )}
 
+          {/* Restaurant Multi-Kitchen Thermal Printer Routing & Waiter LAN Wi-Fi Access */}
+          {(activeSettingsTab === "all" || activeSettingsTab === "thermal") && formData.businessType === "restaurant" && (
+            <div id="settings-kitchen-printers-card" className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div className="flex items-center space-x-2">
+                  <Printer className="w-5 h-5 text-amber-600" />
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-sm">Multi-Kitchen KOT Printers & Waiter Wi-Fi</h3>
+                    <p className="text-[11px] text-slate-500">Route KOT slips per kitchen to dedicated 58mm/80mm thermal printers</p>
+                  </div>
+                </div>
+                <button
+                  id="detect-printers-btn"
+                  type="button"
+                  onClick={handleDetectOsPrinters}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-[11px] font-bold cursor-pointer"
+                >
+                  Detect Printers
+                </button>
+              </div>
+
+              {/* Stations List */}
+              <div className="space-y-2.5">
+                {(() => {
+                  const defaultConfigs: KitchenStationConfig[] = KITCHEN_STATIONS.map((name, i) => ({
+                    id: `ks_${i + 1}`,
+                    name,
+                    printerName: "",
+                    paperWidth: "80mm",
+                    enabled: true
+                  }));
+                  const stationConfigs = (formData.kitchenStationsConfig && formData.kitchenStationsConfig.length > 0)
+                    ? formData.kitchenStationsConfig
+                    : defaultConfigs;
+
+                  const updateStations = (next: KitchenStationConfig[]) => {
+                    setFormData(prev => ({ ...prev, kitchenStationsConfig: next }));
+                  };
+
+                  return (
+                    <>
+                      {stationConfigs.map((cfg, idx) => (
+                        <div key={cfg.id || cfg.name} className="p-3 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs">
+                          <div className="sm:col-span-4 flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={cfg.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...stationConfigs];
+                                next[idx] = { ...cfg, enabled: e.target.checked };
+                                updateStations(next);
+                              }}
+                              className="w-4 h-4 accent-emerald-600"
+                            />
+                            <span className="font-bold text-slate-800 truncate">{cfg.name}</span>
+                          </div>
+                          <div className="sm:col-span-5">
+                            <input
+                              id={`kitchen-printer-input-${idx}`}
+                              type="text"
+                              list="detected-os-printers"
+                              value={cfg.printerName || ""}
+                              onChange={(e) => {
+                                const next = [...stationConfigs];
+                                next[idx] = { ...cfg, printerName: e.target.value };
+                                updateStations(next);
+                              }}
+                              placeholder="Thermal Printer Name (e.g. POS-80-Kitchen)"
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-mono outline-none"
+                            />
+                          </div>
+                          <div className="sm:col-span-3 flex items-center gap-1.5">
+                            <select
+                              value={cfg.paperWidth || "80mm"}
+                              onChange={(e) => {
+                                const next = [...stationConfigs];
+                                next[idx] = { ...cfg, paperWidth: e.target.value as '58mm' | '80mm' };
+                                updateStations(next);
+                              }}
+                              className="flex-1 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] font-bold"
+                            >
+                              <option value="80mm">80mm</option>
+                              <option value="58mm">58mm</option>
+                            </select>
+                            {stationConfigs.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => updateStations(stationConfigs.filter((_, sIdx) => sIdx !== idx))}
+                                className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                title="Remove Station"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+
+                      <datalist id="detected-os-printers">
+                        {detectedPrinters.map(p => (
+                          <option key={p.name} value={p.name}>{p.displayName || p.name}</option>
+                        ))}
+                      </datalist>
+
+                      <div className="flex gap-2">
+                        <input
+                          id="add-kitchen-station-input"
+                          type="text"
+                          value={newStationName}
+                          onChange={(e) => setNewStationName(e.target.value)}
+                          placeholder="Add Kitchen Station (e.g. Juice Bar / Pastry)"
+                          className="flex-1 px-3 py-1.5 border border-slate-200 rounded-lg text-xs outline-none"
+                        />
+                        <button
+                          id="add-kitchen-station-btn"
+                          type="button"
+                          onClick={() => {
+                            const clean = newStationName.trim();
+                            if (!clean) return;
+                            if (stationConfigs.some(s => s.name.toLowerCase() === clean.toLowerCase())) return;
+                            updateStations([
+                              ...stationConfigs,
+                              { id: `ks_${Date.now()}`, name: clean, printerName: "", paperWidth: "80mm", enabled: true }
+                            ]);
+                            setNewStationName("");
+                          }}
+                          className="px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-bold cursor-pointer"
+                        >
+                          + Add Station
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+
+              {/* Multi-Waiter LAN Wi-Fi Access */}
+              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2 text-xs">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <span className="font-bold text-emerald-950 block">Multi-Waiter Wi-Fi (LAN) Ordering Access</span>
+                    <span className="text-[11px] text-emerald-800">
+                      Allow waiter phones/tablets on your restaurant Wi-Fi to take table orders
+                    </span>
+                  </div>
+                  <input
+                    id="settings-lan-waiter-toggle"
+                    type="checkbox"
+                    checked={Boolean(formData.allowLanWaiterAccess)}
+                    onChange={(e) => setFormData(prev => ({ ...prev, allowLanWaiterAccess: e.target.checked }))}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                </label>
+                {lanInfo?.lanUrls?.length ? (
+                  <div className="text-[11px] font-mono text-emerald-900 bg-white px-2.5 py-1.5 rounded-lg border border-emerald-200">
+                    LAN URL: {lanInfo.lanUrls[0]}
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Default Restaurant Charges & Service Fees */}
+              <div id="settings-charges-card" className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl space-y-3">
+                <div>
+                  <span className="text-xs font-bold text-amber-950 block">Default Restaurant Charges & Service Fees</span>
+                  <span className="text-[11px] text-amber-800">
+                    Automatically applied on POS checkout when switching between Dine-In, Parcel, and Home Delivery
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-amber-900 uppercase mb-1">Dine-In Service Charge (%)</label>
+                    <input
+                      id="setting-service-charge-percent"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      value={formData.restaurantServiceChargePercent ?? 0}
+                      onChange={(e) => setFormData(prev => ({ ...prev, restaurantServiceChargePercent: Math.max(0, parseFloat(e.target.value) || 0) }))}
+                      placeholder="e.g. 5 or 10"
+                      className="w-full px-3 py-1.5 bg-white border border-amber-300 rounded-lg text-xs font-mono font-bold text-slate-900 outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-amber-900 uppercase mb-1">Parcel / Packaging Charge (₹)</label>
+                    <input
+                      id="setting-packaging-charge"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={formData.restaurantPackagingCharge ?? 0}
+                      onChange={(e) => setFormData(prev => ({ ...prev, restaurantPackagingCharge: Math.max(0, parseFloat(e.target.value) || 0) }))}
+                      placeholder="e.g. 20"
+                      className="w-full px-3 py-1.5 bg-white border border-amber-300 rounded-lg text-xs font-mono font-bold text-slate-900 outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-amber-900 uppercase mb-1">Home Delivery Charge (₹)</label>
+                    <input
+                      id="setting-delivery-charge"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={formData.restaurantDeliveryCharge ?? 0}
+                      onChange={(e) => setFormData(prev => ({ ...prev, restaurantDeliveryCharge: Math.max(0, parseFloat(e.target.value) || 0) }))}
+                      placeholder="e.g. 40"
+                      className="w-full px-3 py-1.5 bg-white border border-amber-300 rounded-lg text-xs font-mono font-bold text-slate-900 outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <button
+                id="save-kitchen-printers-btn"
+                type="button"
+                disabled={isSaving}
+                onClick={() => handleSaveSettings()}
+                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs uppercase tracking-wide transition cursor-pointer"
+              >
+                {isSaving ? "Saving..." : "Save Kitchen Printer & Waiter Wi-Fi Settings"}
+              </button>
+            </div>
+          )}
+
           {/* User security access update form */}
           {session && (activeSettingsTab === "all" || activeSettingsTab === "security") && (
             <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
@@ -2981,6 +3363,408 @@ export default function SettingsView({
           
           {(activeSettingsTab === "all" || activeSettingsTab === "backup") && (
             <>
+              <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center space-x-2">
+                    <Database className="w-5 h-5 text-indigo-600" />
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-sm">Cloud Plan & Sync Readiness</h3>
+                      <p className="text-[11px] text-slate-500">Single shared PostgreSQL readiness (Remote subscribers only)</p>
+                    </div>
+                  </div>
+                  <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
+                    cloudSyncStatus?.cloudSyncEnabled
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : "bg-slate-100 text-slate-700 border-slate-200"
+                  }`}>
+                    {cloudSyncStatus?.cloudSyncEnabled ? "Remote Cloud Plan" : "Local Database Only"}
+                  </span>
+                </div>
+
+                {cloudSyncStatus && (
+                  <div className="space-y-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Client ID</div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5">{cloudSyncStatus.clientId}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Terminal Device ID</div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5">{cloudSyncStatus.deviceId}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Licensed Mode (Provider Locked)</div>
+                        <div className="font-bold text-slate-900 mt-0.5 uppercase">
+                          {cloudSyncStatus.planTier.replace("_", " ")} • {cloudSyncStatus.subscriptionStatus}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 leading-relaxed space-y-1">
+                      <div>
+                        {cloudSyncStatus.cloudSyncEnabled
+                          ? `Remote sync entitlement is active (${cloudSyncStatus.outboxPendingCount} queued local update(s), last synced seq: ${cloudSyncStatus.lastSyncedSeq ?? 0}).`
+                          : "Your business runs on the Local Database Only tier. Zero operational records are stored on cloud servers unless your provider activates a Remote Cloud License."}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        License Key:{" "}
+                        <span className="font-mono font-bold text-slate-700">
+                          {cloudSyncStatus.licenseKey || "Unlicensed Local Mode"}
+                        </span>
+                        {cloudSyncStatus.maxDevices ? ` • Quota: ${cloudSyncStatus.maxShops ?? 1} shop(s), ${cloudSyncStatus.maxDevices} device(s)` : ""}
+                        {" • "}Cloud PostgreSQL Env (`CLOUD_DATABASE_URL`):{" "}
+                        <span className={cloudSyncStatus.cloudDatabaseConfigured ? "font-bold text-emerald-700" : "font-bold text-amber-700"}>
+                          {cloudSyncStatus.cloudDatabaseConfigured ? "Configured on server" : "Not configured on this runtime"}
+                        </span>
+                        {cloudSyncStatus.lastBootstrapAt ? ` • Last bootstrap: ${new Date(cloudSyncStatus.lastBootstrapAt).toLocaleString()}` : ""}
+                      </div>
+                      <div className="text-[10px] text-indigo-700 font-semibold">
+                        Application mode and plan tier are managed exclusively by your software provider. Paste a signed Activation Key below to upgrade or change entitlements.
+                      </div>
+                      {cloudSyncStatus.lastSyncError && (
+                        <div className="text-[10px] text-rose-700 font-semibold">
+                          Last Sync Note: {cloudSyncStatus.lastSyncError}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Developer Signed Activation Key Input */}
+                    <div className="p-3 rounded-lg bg-amber-50/60 border border-amber-200 space-y-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-950">
+                        Activate Provider License Key (Issued via Developer Portal)
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          id="settings-activation-key-input"
+                          type="text"
+                          placeholder="Paste signed Activation Key (BOH1....)"
+                          value={activationTokenInput}
+                          onChange={(e) => setActivationTokenInput(e.target.value)}
+                          className="flex-1 px-3 py-2 bg-white border border-amber-300 rounded-lg text-xs font-mono text-slate-900"
+                        />
+                        <button
+                          id="settings-activate-license-btn"
+                          type="button"
+                          disabled={cloudSyncBusy || !activationTokenInput.trim()}
+                          onClick={async () => {
+                            setCloudSyncBusy(true);
+                            setCloudSyncMsg(null);
+                            try {
+                              const r = await fetch("/api/cloud-sync/activate-license", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  activationToken: activationTokenInput.trim(),
+                                  cloudApiBaseUrl: cloudSyncStatus.cloudApiBaseUrl || undefined
+                                })
+                              });
+                              const d = await r.json();
+                              if (!r.ok) throw new Error(d.error || "License activation failed.");
+                              setActivationTokenInput("");
+                              await loadCloudSyncStatus();
+                              setCloudSyncMsg({
+                                text: `License activated: ${d.config.planTier.replace("_", " ").toUpperCase()} (${d.config.subscriptionStatus}).`
+                              });
+                            } catch (err: any) {
+                              setCloudSyncMsg({ text: err?.message || "License activation failed.", isError: true });
+                            } finally {
+                              setCloudSyncBusy(false);
+                            }
+                          }}
+                          className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white font-bold rounded-lg text-xs uppercase tracking-wider cursor-pointer shrink-0"
+                        >
+                          Apply License Key
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                          Cloud Sync Endpoint URL
+                        </label>
+                        <input
+                          type="url"
+                          placeholder="https://cloud.example.com"
+                          value={cloudSyncStatus.cloudApiBaseUrl}
+                          onChange={(e) =>
+                            setCloudSyncStatus(prev => prev ? { ...prev, cloudApiBaseUrl: e.target.value } : prev)
+                          }
+                          disabled={cloudSyncStatus.planTier === "local"}
+                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 disabled:bg-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                          Tenant ID (UUID)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                          value={cloudSyncStatus.tenantId}
+                          onChange={(e) =>
+                            setCloudSyncStatus(prev => prev ? { ...prev, tenantId: e.target.value } : prev)
+                          }
+                          disabled={cloudSyncStatus.planTier === "local"}
+                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 disabled:bg-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                          Shop ID (UUID)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                          value={cloudSyncStatus.shopId}
+                          onChange={(e) =>
+                            setCloudSyncStatus(prev => prev ? { ...prev, shopId: e.target.value } : prev)
+                          }
+                          disabled={cloudSyncStatus.planTier === "local"}
+                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900 disabled:bg-slate-100"
+                        />
+                      </div>
+                    </div>
+
+                    {cloudSyncStatus.validation && (
+                      <div className="p-3 rounded-lg bg-indigo-50/60 border border-indigo-100 space-y-1.5 text-[11px]">
+                        <div className="flex items-center justify-between font-bold text-slate-800">
+                          <span>Pre-Migration Readiness</span>
+                          <span className={cloudSyncStatus.validation.ready ? "text-emerald-700" : "text-rose-700"}>
+                            {cloudSyncStatus.validation.ready ? "Ready for Cloud Migration" : `${cloudSyncStatus.validation.blockers.length} Blocker(s)`}
+                          </span>
+                        </div>
+                        <div className="text-slate-600 font-mono text-[10px] break-all">
+                          Checksum: {cloudSyncStatus.validation.sourceChecksum.slice(0, 24)}... • Items: {cloudSyncStatus.validation.entityCounts.items ?? 0} • Invoices: {cloudSyncStatus.validation.entityCounts.invoices ?? 0} • Liquor Products: {cloudSyncStatus.validation.entityCounts.liquorProducts ?? 0}
+                        </div>
+                        {cloudSyncStatus.validation.warnings.map((w, i) => (
+                          <div key={i} className="text-amber-800 font-medium">Warning: {w}</div>
+                        ))}
+                        {cloudSyncStatus.validation.blockers.map((b, i) => (
+                          <div key={i} className="text-rose-700 font-semibold">Blocker: {b}</div>
+                        ))}
+                      </div>
+                    )}
+
+                    {showCloudPushAuth && cloudSyncStatus.planTier !== "local" && (
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                        <div className="text-[11px] font-bold text-slate-800">
+                          Authenticate Live Sync Session (credentials stay in memory for this sync only)
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="email"
+                            placeholder="Cloud user email"
+                            value={cloudSyncEmail}
+                            onChange={(e) => setCloudSyncEmail(e.target.value)}
+                            className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                          />
+                          <input
+                            type="password"
+                            placeholder="Cloud user password"
+                            value={cloudSyncPassword}
+                            onChange={(e) => setCloudSyncPassword(e.target.value)}
+                            className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={cloudSyncBusy}
+                            onClick={async () => {
+                              setCloudSyncBusy(true);
+                              setCloudSyncMsg(null);
+                              try {
+                                const r = await fetch("/api/cloud-sync/sync-now", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    email: cloudSyncEmail.trim(),
+                                    password: cloudSyncPassword
+                                  })
+                                });
+                                const d = await r.json();
+                                if (!r.ok) throw new Error(d.error || "Live cloud sync failed.");
+                                setCloudSyncPassword("");
+                                setShowCloudPushAuth(false);
+                                await loadCloudSyncStatus();
+                                setCloudSyncMsg({
+                                  text: `Cloud sync finished: ${d.bootstrapped ? "initial bootstrap completed, " : ""}${d.syncedCount ?? 0} queued change(s) pushed.`
+                                });
+                              } catch (err: any) {
+                                await loadCloudSyncStatus();
+                                setCloudSyncMsg({ text: err?.message || "Live cloud sync failed.", isError: true });
+                              } finally {
+                                setCloudSyncBusy(false);
+                              }
+                            }}
+                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs uppercase tracking-wider cursor-pointer"
+                          >
+                            Execute Live Sync Now
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cloudSyncBusy}
+                            onClick={async () => {
+                              setCloudSyncBusy(true);
+                              setCloudSyncMsg(null);
+                              try {
+                                const r = await fetch("/api/cloud-sync/refresh-entitlement", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    email: cloudSyncEmail.trim(),
+                                    password: cloudSyncPassword
+                                  })
+                                });
+                                const d = await r.json();
+                                if (!r.ok) throw new Error(d.error || "Unable to refresh entitlement.");
+                                await loadCloudSyncStatus();
+                                setCloudSyncMsg({
+                                  text: `Verified provider entitlement: ${d.config.planTier.replace("_", " ").toUpperCase()} (${d.config.subscriptionStatus}).`
+                                });
+                              } catch (err: any) {
+                                setCloudSyncMsg({ text: err?.message || "Entitlement check failed.", isError: true });
+                              } finally {
+                                setCloudSyncBusy(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold rounded-lg text-xs cursor-pointer"
+                          >
+                            Refresh Cloud Entitlement
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setShowCloudPushAuth(false); setCloudSyncPassword(""); }}
+                            className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 font-semibold rounded-lg text-xs cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {cloudSyncMsg && (
+                      <div className={`p-2.5 rounded-lg text-xs font-semibold border ${
+                        cloudSyncMsg.isError
+                          ? "bg-rose-50 text-rose-800 border-rose-200"
+                          : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      }`}>
+                        {cloudSyncMsg.text}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={cloudSyncBusy}
+                        onClick={async () => {
+                          setCloudSyncBusy(true);
+                          setCloudSyncMsg(null);
+                          try {
+                            const r = await fetch("/api/cloud-sync/validate", { method: "POST" });
+                            const d = await r.json();
+                            if (!r.ok) throw new Error(d.error || "Validation failed.");
+                            await loadCloudSyncStatus();
+                            setCloudSyncMsg({
+                              text: d.validation?.ready
+                                ? "Pre-migration validation passed cleanly. Local snapshot is cloud-ready."
+                                : "Validation finished with blockers.",
+                              isError: !d.validation?.ready
+                            });
+                          } catch (err: any) {
+                            setCloudSyncMsg({ text: err?.message || "Validation failed.", isError: true });
+                          } finally {
+                            setCloudSyncBusy(false);
+                          }
+                        }}
+                        className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold rounded-lg text-xs uppercase tracking-wider cursor-pointer"
+                      >
+                        Run Cloud Readiness Check
+                      </button>
+
+                      {cloudSyncStatus.planTier !== "local" && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={cloudSyncBusy}
+                            onClick={async () => {
+                              if (!cloudSyncStatus) return;
+                              setCloudSyncBusy(true);
+                              setCloudSyncMsg(null);
+                              try {
+                                const r = await fetch("/api/cloud-sync/subscription", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    cloudApiBaseUrl: cloudSyncStatus.cloudApiBaseUrl,
+                                    tenantId: cloudSyncStatus.tenantId,
+                                    shopId: cloudSyncStatus.shopId
+                                  })
+                                });
+                                const d = await r.json();
+                                if (!r.ok) throw new Error(d.error || "Unable to save connection settings.");
+                                await loadCloudSyncStatus();
+                                setCloudSyncMsg({
+                                  text: "Cloud connection settings saved cleanly."
+                                });
+                              } catch (err: any) {
+                                setCloudSyncMsg({ text: err?.message || "Failed to save connection settings.", isError: true });
+                              } finally {
+                                setCloudSyncBusy(false);
+                              }
+                            }}
+                            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs uppercase tracking-wider cursor-pointer"
+                          >
+                            Save Connection Settings
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={cloudSyncBusy}
+                            onClick={async () => {
+                              setCloudSyncBusy(true);
+                              setCloudSyncMsg(null);
+                              try {
+                                const r = await fetch("/api/cloud-sync/test-connection", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    cloudApiBaseUrl: cloudSyncStatus?.cloudApiBaseUrl || ""
+                                  })
+                                });
+                                const d = await r.json();
+                                if (!r.ok) throw new Error(d.error || "Connection check failed.");
+                                setCloudSyncMsg({
+                                  text: d.reason || (d.connected ? "Cloud API reachable." : "Cloud API not connected."),
+                                  isError: !d.connected
+                                });
+                              } catch (err: any) {
+                                setCloudSyncMsg({ text: err?.message || "Connection test failed.", isError: true });
+                              } finally {
+                                setCloudSyncBusy(false);
+                              }
+                            }}
+                            className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold rounded-lg text-xs uppercase tracking-wider cursor-pointer"
+                          >
+                            Test Cloud Connection
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={cloudSyncBusy}
+                            onClick={() => setShowCloudPushAuth(prev => !prev)}
+                            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs uppercase tracking-wider cursor-pointer"
+                          >
+                            Push Sync Now
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
                 <div className="flex items-center space-x-2 pb-3 border-b border-slate-100 mb-4">
                   <Database className="w-5 h-5 text-indigo-600" />
@@ -3009,11 +3793,26 @@ export default function SettingsView({
                   Clicking this button permanently wipes all stored transactional data (invoices, purchases, custom item catalog, party balances, quotations, delivery challans, and income/expense vouchers) to return the software to a 100% fresh, clean-slate state.
                 </p>
 
-                <div className="pt-1">
+                <div className="pt-1 space-y-2.5">
+                  <button
+                    id="settings-load-sample-btn"
+                    type="button"
+                    disabled={isLoadingSample || isHardResetting}
+                    onClick={handleLoadSampleData}
+                    className="w-full bg-amber-600 hover:bg-amber-700 active:bg-amber-800 disabled:bg-amber-300 text-white font-bold py-2.5 px-4 rounded-lg text-xs tracking-wider uppercase transition cursor-pointer flex items-center justify-center space-x-2 shadow hover:shadow-md"
+                  >
+                    <Sparkles className={`w-4 h-4 ${isLoadingSample ? "animate-spin" : ""}`} />
+                    <span>
+                      {isLoadingSample
+                        ? "Loading Sample Data..."
+                        : `Load Sample Data (${BUSINESS_TYPES.find((b) => b.id === (installStatus?.businessType || business.businessType || formData.businessType || "general"))?.label.split("&")[0].trim() || "Current Business"})`}
+                    </span>
+                  </button>
+
                   <button
                     id="settings-hard-reset-btn"
                     type="button"
-                    disabled={isHardResetting}
+                    disabled={isHardResetting || isLoadingSample}
                     onClick={handleHardReset}
                     className="w-full bg-rose-600 hover:bg-rose-700 active:bg-rose-800 disabled:bg-rose-300 text-white font-bold py-2.5 px-4 rounded-lg text-xs tracking-wider uppercase transition cursor-pointer flex items-center justify-center space-x-2 shadow hover:shadow-md"
                   >

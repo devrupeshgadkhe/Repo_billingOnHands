@@ -962,11 +962,11 @@ export default function PartiesView({
 
       {/* Modal drawer form */}
       {isModalOpen && (
-        <div id="party-modal-container" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 flex items-center justify-end font-sans">
-          <div id="party-modal-drawer" className="bg-white w-full max-w-md h-screen flex flex-col shadow-2xl p-6 overflow-y-auto">
+        <div id="party-modal-container" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-stretch justify-end font-sans overflow-hidden">
+          <div id="party-modal-drawer" className="bg-white w-full max-w-md h-full max-h-dvh flex flex-col shadow-2xl overflow-hidden">
             
             {/* Modal header */}
-            <div className="flex items-center justify-between pb-4 border-b border-slate-101 mb-6">
+            <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-white">
               <div className="flex items-center space-x-2">
                 <Users className="w-5 h-5 text-emerald-600" />
                 <h3 className="font-bold text-slate-900 text-base">
@@ -975,19 +975,20 @@ export default function PartiesView({
               </div>
               <button
                 id="close-party-modal-btn"
+                type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="text-slate-450 hover:text-slate-700 text-xs font-bold bg-slate-100 rounded px-3 py-1 cursor-pointer"
+                className="text-slate-500 hover:text-slate-700 text-xs font-bold bg-slate-100 rounded px-3 py-1 cursor-pointer"
               >
                 Close
               </button>
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="space-y-4 flex-1 flex flex-col justify-between">
-              <div className="space-y-4">
+            <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div id="party-modal-scroll-body" className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
                 {/* Party Name */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-750 uppercase tracking-wide mb-1.5 label-required">Business / Client Name</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5 label-required">Business / Client Name</label>
                   <input
                     id="modal-party-name"
                     type="text"
@@ -1002,7 +1003,7 @@ export default function PartiesView({
 
                 {/* Class Type Customer vs Supplier */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-750 uppercase tracking-wide mb-1.5 label-required">Contact Category</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5 label-required">Contact Category</label>
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       id="modal-party-category-customer"
@@ -1010,8 +1011,8 @@ export default function PartiesView({
                       onClick={() => setFormData(p => ({ ...p, type: "customer" }))}
                       className={`py-2 px-4 shadow-sm border rounded-lg text-xs font-bold uppercase transition select-none cursor-pointer text-center ${
                         formData.type === "customer"
-                          ? "bg-emerald-50 border-emerald-550 text-emerald-700"
-                          : "bg-white border-slate-205 text-slate-500"
+                          ? "bg-emerald-50 border-emerald-500 text-emerald-700"
+                          : "bg-white border-slate-200 text-slate-500"
                       }`}
                     >
                       Customer (Receivable)
@@ -1022,8 +1023,8 @@ export default function PartiesView({
                       onClick={() => setFormData(p => ({ ...p, type: "supplier" }))}
                       className={`py-2 px-4 shadow-sm border rounded-lg text-xs font-bold uppercase transition select-none cursor-pointer text-center ${
                         formData.type === "supplier"
-                          ? "bg-purple-50 border-purple-555 text-purple-700"
-                          : "bg-white border-slate-205 text-slate-500"
+                          ? "bg-purple-50 border-purple-500 text-purple-700"
+                          : "bg-white border-slate-200 text-slate-500"
                       }`}
                     >
                       Supplier (Payable)
@@ -1034,7 +1035,7 @@ export default function PartiesView({
                 {/* Mobile and Email */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-slate-750 uppercase tracking-wide mb-1.5">Mobile Phone No.</label>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">Mobile Phone No.</label>
                     <input
                       id="modal-party-phone"
                       type="tel"
@@ -1046,7 +1047,7 @@ export default function PartiesView({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-750 uppercase tracking-wide mb-1.5">Email Address</label>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">Email Address</label>
                     <input
                       id="modal-party-email"
                       type="email"
@@ -1061,7 +1062,7 @@ export default function PartiesView({
 
                 {/* Indian States Dropdown */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-750 uppercase tracking-wide mb-1.5 label-required">State (Place of Supply)</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5 label-required">State (Place of Supply)</label>
                   <select
                     id="modal-party-state"
                     name="state"
@@ -1077,7 +1078,7 @@ export default function PartiesView({
 
                 {/* GSTIN (optional) */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-755 uppercase tracking-wide mb-1.5 text-slate-720">Client GSTIN (15 Digits)</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">Client GSTIN (15 Digits)</label>
                   <input
                     id="modal-party-gstin"
                     type="text"
@@ -1093,7 +1094,7 @@ export default function PartiesView({
                 {/* Opening balance - Omit if editing to protect ledgers */}
                 {!editingParty && (
                   <div>
-                    <label className="block text-xs font-bold text-slate-750 uppercase tracking-wide mb-1.5">Opening Balance Receivable/Payable (₹)</label>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">Opening Balance Receivable/Payable (₹)</label>
                     <input
                       id="modal-party-initial-balance"
                       type="number"
@@ -1107,14 +1108,14 @@ export default function PartiesView({
                 )}
               </div>
 
-              {/* Submit Buttons */}
-              <div className="pt-6 border-t border-slate-100">
+              {/* Sticky Submit Footer */}
+              <div className="shrink-0 px-6 py-4 border-t border-slate-100 bg-slate-50/70">
                 <button
                   id="save-party-modal-btn"
                   type="submit"
-                  className="w-full bg-emerald-650 hover:bg-emerald-700 text-white font-semibold py-2.5 px-4 rounded-xl text-xs tracking-wider uppercase shadow transition flex items-center justify-center space-x-2 cursor-pointer"
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 px-4 rounded-xl text-xs tracking-wider uppercase shadow transition flex items-center justify-center space-x-2 cursor-pointer"
                 >
-                  <span>Register Contact</span>
+                  <span>{editingParty ? "Update Contact" : "Register Contact"}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>

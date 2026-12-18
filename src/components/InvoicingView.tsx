@@ -52,8 +52,10 @@ import EWayBillModal from "./EWayBillModal.js";
 import ThermalDesignerModal from "./ThermalDesignerModal.js";
 import KOTPrintModal from "./KOTPrintModal.js";
 import { DietaryMark } from "./ItemsView.js";
+import { inferDietaryType } from "../utils/dietaryUtils.js";
 import { matchItemByBarcode, getItemAllBarcodes } from "../utils/barcodeUtils.js";
-import { RestaurantTable } from "../types.js";
+import { RestaurantTable, TableRunningOrderItem } from "../types.js";
+import { buildRunningItemsSummary, restoreRunningLinesFromTable } from "../utils/tableOrderUtils.js";
 
 interface InvoicingViewProps {
   key?: React.Key;
@@ -71,6 +73,9 @@ interface InvoicingViewProps {
   selectedTableForPOS?: RestaurantTable | null;
   onClearTableForPOS?: () => void;
   onSaveTable?: (table: RestaurantTable) => Promise<void>;
+  sessionRole?: string;
+  sessionName?: string;
+  sessionUsername?: string;
 }
 
 interface InvoiceLine {
@@ -143,10 +148,14 @@ export default function InvoicingView({
   tables = [],
   selectedTableForPOS = null,
   onClearTableForPOS,
-  onSaveTable
+  onSaveTable,
+  sessionRole,
+  sessionName,
+  sessionUsername
 }: InvoicingViewProps) {
   const perms = permissions || { view: true, create: true, update: true, delete: true };
   const isRestaurantMode = business?.businessType === "restaurant";
+  const isWaiterMode = isRestaurantMode && type === "sale" && (sessionRole === "waiter" || perms.create === false);
 
   // Restaurant & Dining Order States
   const [orderType, setOrderType] = useState<'dine_in' | 'takeaway' | 'delivery'>('dine_in');
@@ -166,6 +175,20 @@ export default function InvoicingView({
     }
     return combined;
   }, [initialItems, addedItems]);
+
+  // Menu dishes & direct-sell only in Restaurant Sales; all items in Purchases & Retail
+  const posAvailableItems = useMemo(() => {
+    if (isRestaurantMode && type === "sale") {
+      return items.filter(it => it.itemRole !== "purchase_item");
+    }
+    if (isRestaurantMode && type === "purchase") {
+      return [...items].sort((a, b) => {
+        const rank = (it: Item) => (it.itemRole === "purchase_item" ? 0 : it.itemRole === "direct_sell" ? 1 : 2);
+        return rank(a) - rank(b);
+      });
+    }
+    return items;
+  }, [items, isRestaurantMode, type]);
 
   const parties = useMemo(() => {
     const combined = [...initialParties];
@@ -195,6 +218,101 @@ export default function InvoicingView({
   const [invoiceLines, setInvoiceLines] = useState<InvoiceLine[]>([]);
   const [extraCharges, setExtraCharges] = useState<Array<{ title: string; amount: number }>>([]);
   const [showExtraChargesSection, setShowExtraChargesSection] = useState(false);
+
+  const isManagedChargeTitle = (title: string) => {
+    const t = (title || "").toLowerCase().trim();
+    return (
+      t.startsWith("service charge") ||
+      t.startsWith("packaging / parcel charge") ||
+      t.startsWith("parcel charge") ||
+      t.startsWith("home delivery charge") ||
+      t.startsWith("delivery charge")
+    );
+  };
+
+  const handleOrderTypeChange = (nextType: 'dine_in' | 'takeaway' | 'delivery') => {
+    setOrderType(nextType);
+    if (nextType !== 'dine_in') {
+      setSelectedTableId('');
+    }
+    if (!isRestaurantMode || type !== 'sale') return;
+
+    const pkgCharge = Number(business?.restaurantPackagingCharge) || 0;
+    const delCharge = Number(business?.restaurantDeliveryCharge) || 0;
+    const svcPercent = Number(business?.restaurantServiceChargePercent) || 0;
+
+    setExtraCharges(prev => {
+      const manualOnly = prev.filter(c => !isManagedChargeTitle(c.title));
+      if (nextType === 'takeaway' && pkgCharge > 0) {
+        return [...manualOnly, { title: "Packaging / Parcel Charge", amount: pkgCharge }];
+      }
+      if (nextType === 'delivery' && delCharge > 0) {
+        return [...manualOnly, { title: "Home Delivery Charge", amount: delCharge }];
+      }
+      return manualOnly;
+    });
+
+    if (
+      (nextType === 'takeaway' && pkgCharge > 0) ||
+      (nextType === 'delivery' && delCharge > 0) ||
+      (nextType === 'dine_in' && svcPercent > 0 && invoiceLines.length > 0)
+    ) {
+      setShowExtraChargesSection(true);
+    }
+  };
+
+  // Automatically compute & sync Dine-In Service Charge (%) when items or orderType changes
+  useEffect(() => {
+    if (!isRestaurantMode || type !== 'sale' || invoiceToEdit) return;
+    const svcPercent = Number(business?.restaurantServiceChargePercent) || 0;
+
+    if (orderType !== 'dine_in' || svcPercent <= 0) {
+      setExtraCharges(prev => {
+        const filtered = prev.filter(c => !c.title.toLowerCase().trim().startsWith("service charge"));
+        return filtered.length === prev.length ? prev : filtered;
+      });
+      return;
+    }
+
+    const runningSubtotal = invoiceLines.reduce((sum, line) => {
+      const orig = items.find(i => i.id === line.itemId);
+      const rate = line.customPrice !== undefined && !isNaN(line.customPrice) ? line.customPrice : (orig?.salePrice || 0);
+      const qty = line.quantity || 0;
+      const gross = qty * rate;
+      const rawDisc = typeof line.discount === 'number' && !isNaN(line.discount) ? Math.max(0, line.discount) : 0;
+      const disc = line.discountType === 'amount'
+        ? Math.min(gross, rawDisc)
+        : (gross * Math.min(100, rawDisc)) / 100;
+      return sum + Math.max(0, gross - disc);
+    }, 0);
+
+    if (runningSubtotal <= 0) {
+      setExtraCharges(prev => {
+        const filtered = prev.filter(c => !c.title.toLowerCase().trim().startsWith("service charge"));
+        return filtered.length === prev.length ? prev : filtered;
+      });
+      return;
+    }
+
+    const expectedTitle = `Service Charge (${svcPercent}%)`;
+    const expectedAmount = Math.round(((runningSubtotal * svcPercent) / 100) * 100) / 100;
+
+    setExtraCharges(prev => {
+      const existingIdx = prev.findIndex(c => c.title.toLowerCase().trim().startsWith("service charge"));
+      if (existingIdx >= 0) {
+        const cur = prev[existingIdx];
+        if (cur.title === expectedTitle && Math.abs((cur.amount || 0) - expectedAmount) < 0.01) {
+          return prev;
+        }
+        const copy = [...prev];
+        copy[existingIdx] = { title: expectedTitle, amount: expectedAmount };
+        return copy;
+      }
+      return [...prev, { title: expectedTitle, amount: expectedAmount }];
+    });
+    setShowExtraChargesSection(true);
+  }, [isRestaurantMode, type, orderType, business?.restaurantServiceChargePercent, invoiceLines, items, invoiceToEdit]);
+
   const [paymentType, setPaymentType] = useState<'cash' | 'bank' | 'unpaid'>('cash');
   const [cashTendered, setCashTendered] = useState<number>(0);
   const [paidAmt, setPaidAmt] = useState<number>(0);
@@ -406,6 +524,21 @@ export default function InvoicingView({
           : (matchedDbItem?.gstRate !== undefined ? Number(matchedDbItem.gstRate) : 0);
 
         if (matchedDbItem) {
+          const desiredTrackStock = extractedItem.trackStock !== undefined
+            ? Boolean(extractedItem.trackStock)
+            : matchedDbItem.trackStock;
+          const desiredRole = extractedItem.itemRole || matchedDbItem.itemRole;
+          if (desiredTrackStock !== matchedDbItem.trackStock || desiredRole !== matchedDbItem.itemRole) {
+            fetch("/api/items", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                ...matchedDbItem,
+                trackStock: desiredTrackStock,
+                itemRole: desiredRole
+              })
+            }).catch(() => {});
+          }
           newLines.push({
             itemId: matchedDbItem.id,
             quantity: extractedItem.quantity || 1,
@@ -415,18 +548,26 @@ export default function InvoicingView({
             gstRate: parsedGstRate
           });
         } else {
-          // Register this new item from the bill with accurate details
+          // Register this new item from the bill with accurate details and stockable flag
+          const isStockable = extractedItem.trackStock !== undefined ? Boolean(extractedItem.trackStock) : true;
+          const resolvedRole = extractedItem.itemRole || (
+            isRestaurantMode && type === "purchase"
+              ? (isStockable ? "purchase_item" : "menu_dish")
+              : undefined
+          );
           const newItemId = `item_scanned_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
           const newItem: Item = {
             id: newItemId,
             name: extractedItem.name || `Scanned Item ${idx + 1}`,
             hsn: extractedItem.hsn || "",
             purchasePrice: extractedItem.rate || 0,
-            salePrice: Math.round((extractedItem.rate || 0) * 1.15),
+            salePrice: resolvedRole === "purchase_item" ? 0 : Math.round((extractedItem.rate || 0) * 1.15),
             stockQuantity: 0,
             minStockAlert: 5,
             gstRate: parsedGstRate,
-            unit: extractedItem.unit || "Nos"
+            unit: extractedItem.unit || "Nos",
+            trackStock: isStockable,
+            itemRole: resolvedRole
           };
           newItemsToRegister.push(newItem);
 
@@ -496,8 +637,69 @@ export default function InvoicingView({
     return "₹" + (val || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
-  // Sync / pre-populate form on editing or reset
+  // Track initialization & active table loads so background state refreshes never wipe the cart
+  const initSignatureRef = useRef<string>("");
+  const lastLoadedTablePosRef = useRef<RestaurantTable | null>(null);
+  const selectedTableIdRef = useRef<string>(selectedTableId);
   useEffect(() => {
+    selectedTableIdRef.current = selectedTableId;
+  }, [selectedTableId]);
+
+  const loadTableOrderIntoPOS = (incomingTable: RestaurantTable) => {
+    const tbl = tables.find(t => t.id === incomingTable.id) || incomingTable;
+    setSelectedTableId(tbl.id);
+    setOrderType('dine_in');
+
+    if (tbl.runningBillingMode === 'gst' || tbl.runningBillingMode === 'non_gst') {
+      setBillingMode(tbl.runningBillingMode);
+    }
+
+    if (tbl.runningPartyId && tbl.runningPartyId !== "walkin_customer") {
+      const matchedParty = parties.find(p => p.id === tbl.runningPartyId);
+      setSelectedPartyId(tbl.runningPartyId);
+      setPartySearchText(matchedParty?.name || tbl.runningPartyName || `Table ${tbl.tableNumber} (Dine-In)`);
+    } else {
+      setSelectedPartyId("walkin_customer");
+      setPartySearchText(tbl.runningPartyName || `Table ${tbl.tableNumber} (Dine-In)`);
+    }
+
+    const restoredItems = restoreRunningLinesFromTable(tbl, items, getEffectiveItemGstRate);
+    setInvoiceLines(restoredItems);
+
+    const restoredExtras = Array.isArray(tbl.runningExtraCharges)
+      ? tbl.runningExtraCharges.map(ec => ({ title: String(ec.title || ""), amount: Number(ec.amount) || 0 }))
+      : [];
+    setExtraCharges(restoredExtras);
+    setShowExtraChargesSection(restoredExtras.length > 0);
+    const restoredNotes = tbl.runningNotes || "";
+    setNotes(restoredNotes);
+    setShowNotes(restoredNotes.trim().length > 0);
+    setCustomPaidAmount(false);
+    setCashTendered(0);
+    setErrorText("");
+  };
+
+  // Sync / pre-populate form on editing or mode/type initialization (never wipe when dbState refreshes)
+  useEffect(() => {
+    const nextSignature = `${type}|${invoiceToEdit?.id || ""}|${isReturnMode ? "1" : "0"}`;
+    const isNewSignature = initSignatureRef.current !== nextSignature;
+    if (!isNewSignature) {
+      // If parties loaded asynchronously after mount and no party/table was set yet, default customer gracefully
+      if (!invoiceToEdit && !isReturnMode && type === "sale" && !selectedTableIdRef.current && !selectedPartyId && relevantParties.length > 0) {
+        const cashParty = relevantParties.find(p => p.name.toLowerCase().includes("cash") || p.name.toLowerCase().includes("walk-in"));
+        if (cashParty) {
+          setSelectedPartyId(cashParty.id);
+          setPartySearchText(cashParty.name);
+        } else {
+          setSelectedPartyId(relevantParties[0].id);
+          setPartySearchText(relevantParties[0].name);
+        }
+      }
+      return;
+    }
+
+    initSignatureRef.current = nextSignature;
+
     if (invoiceToEdit) {
       setTxSubtype(invoiceToEdit.type as any);
       setSelectedPartyId(invoiceToEdit.partyId);
@@ -591,38 +793,42 @@ export default function InvoicingView({
         setInvoiceDate(new Date().toISOString().split("T")[0]);
       } else {
         // POS Sales Counter Checkout Mode
-        const cashParty = relevantParties.find(p => p.name.toLowerCase().includes("cash") || p.name.toLowerCase().includes("walk-in"));
-        if (cashParty) {
-          setSelectedPartyId(cashParty.id);
-          setPartySearchText(cashParty.name);
-        } else if (relevantParties.length > 0) {
-          setSelectedPartyId(relevantParties[0].id);
-          setPartySearchText(relevantParties[0].name);
-        } else {
-          setSelectedPartyId("walkin_customer");
-          setPartySearchText("Walk-in Customer (Cash Sale)");
-        }
-        setNotes("");
+        const randomSuffix = Math.floor(100 + Math.random() * 900);
+        setInvoiceNumber(`INV-2026-${randomSuffix}`);
+        setInvoiceDate(new Date().toISOString().split("T")[0]);
         setPaymentType("cash");
         setPaidAmt(0);
         setCashTendered(0);
         setCustomPaidAmount(false);
-        setExtraCharges([]);
-        setInvoiceLines([]);
-        const randomSuffix = Math.floor(100 + Math.random() * 900);
-        setInvoiceNumber(`INV-2026-${randomSuffix}`);
-        setInvoiceDate(new Date().toISOString().split("T")[0]);
+
+        // Preserve incoming table order if opening directly from TablesView
+        if (!selectedTableForPOS && !selectedTableIdRef.current) {
+          const cashParty = relevantParties.find(p => p.name.toLowerCase().includes("cash") || p.name.toLowerCase().includes("walk-in"));
+          if (cashParty) {
+            setSelectedPartyId(cashParty.id);
+            setPartySearchText(cashParty.name);
+          } else if (relevantParties.length > 0) {
+            setSelectedPartyId(relevantParties[0].id);
+            setPartySearchText(relevantParties[0].name);
+          } else {
+            setSelectedPartyId("walkin_customer");
+            setPartySearchText("Walk-in Customer (Cash Sale)");
+          }
+          setNotes("");
+          setExtraCharges([]);
+          setInvoiceLines([]);
+        }
       }
     }
-  }, [type, invoiceToEdit, isReturnMode, parties, relevantParties]);
+  }, [type, invoiceToEdit, isReturnMode, parties, relevantParties, selectedTableForPOS]);
 
-  // Synchronize incoming table selection from TablesView
+  // Synchronize incoming table selection from TablesView and restore its running order
   useEffect(() => {
-    if (selectedTableForPOS) {
-      setSelectedTableId(selectedTableForPOS.id);
-      setOrderType('dine_in');
-      setPartySearchText(`Table ${selectedTableForPOS.tableNumber} (Dine-In)`);
-      setSelectedPartyId("walkin_customer");
+    if (selectedTableForPOS && selectedTableForPOS !== lastLoadedTablePosRef.current) {
+      lastLoadedTablePosRef.current = selectedTableForPOS;
+      loadTableOrderIntoPOS(selectedTableForPOS);
+    } else if (!selectedTableForPOS) {
+      lastLoadedTablePosRef.current = null;
     }
   }, [selectedTableForPOS]);
 
@@ -747,7 +953,9 @@ export default function InvoicingView({
         sgst: itemSgst,
         igst: itemIgst,
         totalAmount: rowTotal,
-        portionLabel: line.portionLabel
+        portionLabel: line.portionLabel,
+        trackStock: originalItem?.trackStock,
+        itemRole: originalItem?.itemRole
       };
     }).filter(i => i.itemName.trim() !== "" && (i.quantity > 0 || i.price > 0));
 
@@ -898,15 +1106,21 @@ export default function InvoicingView({
     });
   };
 
-  // Stepper increment / decrement with fractional support
+  // Stepper increment / decrement with fractional support for weight/volume units
   const handleStepQuantity = (idx: number, delta: number) => {
     setInvoiceLines(prev => {
       const copy = [...prev];
       const cur = copy[idx].quantity || 1;
+      const lineItem = items.find(i => i.id === copy[idx]?.itemId);
+      const unitUpper = (lineItem?.unit || "").toUpperCase();
+      const isContinuousUnit = !isRestaurantMode && ["KGS", "KG", "GMS", "GM", "LTR", "L", "ML", "MTR", "M"].includes(unitUpper);
+
       let stepSize = delta > 0 ? 1 : -1;
-      if (cur < 1 && delta > 0) stepSize = 0.25;
-      else if (cur <= 1 && delta < 0) stepSize = -0.25;
-      else if (cur < 5 && Math.abs(delta) === 1) stepSize = delta * 0.5;
+      if (isContinuousUnit) {
+        if (cur < 1 && delta > 0) stepSize = 0.25;
+        else if (cur <= 1 && delta < 0) stepSize = -0.25;
+        else if (cur < 5 && Math.abs(delta) === 1) stepSize = delta * 0.5;
+      }
 
       const newQty = parseFloat(Math.max(0.001, cur + stepSize).toFixed(3));
       if (newQty <= 0) {
@@ -965,7 +1179,7 @@ export default function InvoicingView({
     if (!query) return [];
     
     const queryWords = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return (items || []).filter(item => {
+    return (posAvailableItems || []).filter(item => {
       const allBarcodes = getItemAllBarcodes(item);
       const hasDirectBarcode = allBarcodes.some(b => (b || "").toLowerCase() === query.toLowerCase());
       if (hasDirectBarcode) return true;
@@ -983,7 +1197,7 @@ export default function InvoicingView({
         allBarcodes.some(b => (b || "").toLowerCase().includes(word))
       );
     });
-  }, [items, parsedQuickTerminal]);
+  }, [posAvailableItems, parsedQuickTerminal]);
 
   // Add Item to cart helper
   const handleAddItemToCart = (item: Item, qty: number = 1, portionLabel?: 'Full' | 'Half') => {
@@ -1053,7 +1267,7 @@ export default function InvoicingView({
 
   // Filter items for quick-pick catalog tiles
   const filteredCatalogItems = useMemo(() => {
-    return (items || []).filter(item => {
+    return (posAvailableItems || []).filter(item => {
       if (!item) return false;
       // Search filter
       if (catalogSearch.trim()) {
@@ -1068,11 +1282,18 @@ export default function InvoicingView({
       }
 
       if (isRestaurantMode && type === "sale") {
+        const effDiet = item.dietaryType || inferDietaryType(item.name);
         if (catalogCategory === "veg_only") {
-          return !item.dietaryType || item.dietaryType === "veg";
+          return effDiet === "veg";
         }
         if (catalogCategory === "non_veg") {
-          return item.dietaryType === "non_veg" || item.dietaryType === "egg";
+          return effDiet === "non_veg";
+        }
+        if (catalogCategory === "egg") {
+          return effDiet === "egg";
+        }
+        if (catalogCategory === "beverage") {
+          return effDiet === "beverage";
         }
         if (catalogCategory === "available") {
           return item.isAvailable !== false;
@@ -1096,22 +1317,22 @@ export default function InvoicingView({
 
       return true;
     });
-  }, [items, catalogSearch, catalogCategory, isRestaurantMode, type]);
+  }, [posAvailableItems, catalogSearch, catalogCategory, isRestaurantMode, type]);
 
   // Unique units for retail filter chips
   const itemUnits = useMemo(() => {
-    const set = new Set(items.map(i => i.unit));
+    const set = new Set(posAvailableItems.map(i => i.unit));
     return Array.from(set);
-  }, [items]);
+  }, [posAvailableItems]);
 
   // Unique menu categories for restaurant POS filter chips
   const restaurantMenuCategories = useMemo(() => {
     const set = new Set<string>();
-    items.forEach(i => {
+    posAvailableItems.forEach(i => {
       if (i.category && i.category.trim()) set.add(i.category.trim());
     });
     return Array.from(set);
-  }, [items]);
+  }, [posAvailableItems]);
 
   // Get quantity of an item currently in cart (across Full/Half variants)
   const getItemCartQuantity = (itemId: string) => {
@@ -1264,7 +1485,8 @@ export default function InvoicingView({
     }
 
     // Determine party details
-    let resolvedPartyName = activeParty?.name || partySearchText.trim() || "Walk-in Customer (Cash Sale)";
+    const defaultWalkinLabel = type === "purchase" ? "Walk-in Supplier (Cash Purchase)" : "Walk-in Customer (Cash Sale)";
+    let resolvedPartyName = activeParty?.name || partySearchText.trim() || defaultWalkinLabel;
     let resolvedPartyGstin = activeParty?.gstin || "";
     let resolvedPartyId = effectivePartyId;
 
@@ -1276,7 +1498,7 @@ export default function InvoicingView({
         resolvedPartyGstin = existingCash.gstin || "";
       } else {
         resolvedPartyId = "walkin_customer";
-        resolvedPartyName = partySearchText.trim() ? partySearchText.trim() : "Walk-in Customer (Cash Sale)";
+        resolvedPartyName = partySearchText.trim() ? partySearchText.trim() : defaultWalkinLabel;
         resolvedPartyGstin = "";
       }
     }
@@ -1318,14 +1540,16 @@ export default function InvoicingView({
       sourceQuotationNumber,
       tableId: selectedTableId || undefined,
       tableNumber: (tables.find(t => t.id === selectedTableId)?.tableNumber) || undefined,
-      orderType: (business?.businessType === "restaurant" || selectedTableId) ? orderType : undefined
+      orderType: (business?.businessType === "restaurant" || selectedTableId) ? orderType : undefined,
+      waiterName: (tables.find(t => t.id === selectedTableId)?.runningWaiterName) || sessionName || undefined,
+      waiterUsername: (tables.find(t => t.id === selectedTableId)?.runningWaiterUsername) || sessionUsername || undefined
     };
 
     try {
       await onSaveInvoice(processedInvoice);
       playPOSSound('success');
 
-      // If dining table was attached, mark table as Needs Cleaning after settlement
+      // If dining table was attached, mark table as Needs Cleaning and clear running order after settlement
       if (selectedTableId && onSaveTable) {
         const tbl = tables.find(t => t.id === selectedTableId);
         if (tbl) {
@@ -1334,7 +1558,18 @@ export default function InvoicingView({
             status: "cleaning",
             currentOrderId: undefined,
             currentOrderTotal: 0,
-            runningItemsSummary: "Bill Settled - Ready for Cleaning"
+            runningItemsSummary: "Bill Settled - Ready for Cleaning",
+            runningItems: [],
+            runningExtraCharges: [],
+            runningNotes: "",
+            runningBillingMode: undefined,
+            runningPartyId: undefined,
+            runningPartyName: undefined,
+            runningOrderUpdatedAt: undefined,
+            runningWaiterName: undefined,
+            runningWaiterUsername: undefined,
+            sentKotItems: [],
+            kotHistory: []
           });
         }
         setSelectedTableId("");
@@ -1382,12 +1617,61 @@ export default function InvoicingView({
     }
   };
 
-  const handleOpenKOTModal = () => {
+  const buildRunningTablePayload = (tbl: RestaurantTable): RestaurantTable => {
+    const serializedRunningItems: TableRunningOrderItem[] = invoiceLines
+      .filter(l => (l.itemId || l.itemName) && (l.quantity || 0) > 0)
+      .map(l => {
+        const it = items.find(i => i.id === l.itemId || (l.itemName && i.name.toLowerCase() === l.itemName.toLowerCase()));
+        return {
+          itemId: it?.id || l.itemId,
+          itemName: l.itemName || it?.name || "Item",
+          hsn: l.hsn || it?.hsn,
+          unit: l.unit || it?.unit,
+          quantity: Number(l.quantity) || 1,
+          customPrice: l.customPrice !== undefined && !isNaN(l.customPrice) ? l.customPrice : (it?.salePrice || 0),
+          discount: Number(l.discount) || 0,
+          discountType: l.discountType || 'percent',
+          gstRate: Number(l.gstRate ?? it?.gstRate ?? 0),
+          portionLabel: l.portionLabel
+        };
+      });
+
+    const summary = buildRunningItemsSummary(serializedRunningItems, items);
+
+    return {
+      ...tbl,
+      status: "occupied",
+      currentOrderId: tbl.currentOrderId || `kot_${tbl.id}_${Date.now()}`,
+      currentOrderTotal: computedInvoiceDetails.grandTotal,
+      runningItemsSummary: summary,
+      runningItems: serializedRunningItems,
+      runningExtraCharges: extraCharges.map(ec => ({ title: String(ec.title || ""), amount: Number(ec.amount) || 0 })),
+      runningNotes: notes || "",
+      runningBillingMode: billingMode,
+      runningPartyId: selectedPartyId || "walkin_customer",
+      runningPartyName: partySearchText || `Table ${tbl.tableNumber} (Dine-In)`,
+      runningOrderUpdatedAt: new Date().toISOString(),
+      runningWaiterName: sessionName || tbl.runningWaiterName,
+      runningWaiterUsername: sessionUsername || tbl.runningWaiterUsername,
+      sentKotItems: tbl.sentKotItems || [],
+      kotHistory: tbl.kotHistory || []
+    };
+  };
+
+  const handleOpenKOTModal = async () => {
     if (invoiceLines.length === 0) {
       setErrorText("Please add at least 1 food item to generate a Kitchen Order Ticket (KOT).");
       return;
     }
     setErrorText("");
+    if (orderType === 'dine_in' && selectedTableId && onSaveTable) {
+      const tbl = tables.find(t => t.id === selectedTableId);
+      if (tbl) {
+        try {
+          await onSaveTable(buildRunningTablePayload(tbl));
+        } catch {}
+      }
+    }
     setIsKotModalOpen(true);
   };
 
@@ -1402,49 +1686,29 @@ export default function InvoicingView({
     }
     const tbl = tables.find(t => t.id === selectedTableId);
     if (!tbl || !onSaveTable) return;
-    const summary = invoiceLines.map(l => {
-      const it = items.find(i => i.id === l.itemId);
-      return `${l.quantity}x ${it?.name || 'Item'}`;
-    }).join(", ");
-    await onSaveTable({
-      ...tbl,
-      status: "occupied",
-      currentOrderTotal: computedInvoiceDetails.grandTotal,
-      runningItemsSummary: summary
-    });
+    await onSaveTable(buildRunningTablePayload(tbl));
     playPOSSound('success');
     setQuickNotification(`Table ${tbl.tableNumber} is now marked Occupied with ₹${computedInvoiceDetails.grandTotal.toFixed(2)} running kitchen order!`);
     setTimeout(() => setQuickNotification(""), 3500);
   };
 
-  // Safe checks if catalog registries are blank
-  if (items.length === 0 || relevantParties.length === 0) {
+  // Safe check if catalog registry is blank (parties can default to Walk-in Cash)
+  if (items.length === 0) {
     return (
       <div id="invoice-setup-warning" className="bg-white rounded-xl border border-dashed border-slate-200 p-8 text-center max-w-lg mx-auto shadow-sm my-12">
         <AlertCircle className="w-12 h-12 text-rose-500 mx-auto mb-4" />
         <h3 className="font-bold text-slate-800 text-lg">Prerequisites Missing</h3>
         <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-          Before creating GST compliant {type === "sale" ? "Sales Invoices" : "Purchases Bills"}, you must first register items in your inventory catalog and create registered parties under contacts.
+          Before creating GST compliant {type === "sale" ? "Sales Invoices" : "Purchases Bills"}, you must first register items in your inventory catalog.
         </p>
         <div className="mt-6 flex justify-center space-x-3">
-          {items.length === 0 && (
-            <button
-              id="warn-nav-items-btn"
-              onClick={() => onNavigateTab("items")}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-1.5 px-3 rounded-lg text-xs transition"
-            >
-              Add first Item
-            </button>
-          )}
-          {relevantParties.length === 0 && (
-            <button
-              id="warn-nav-parties-btn"
-              onClick={() => onNavigateTab("parties")}
-              className="bg-purple-600 hover:bg-purple-700 text-white font-semibold py-1.5 px-3 rounded-lg text-xs transition"
-            >
-              Register a {type === "sale" ? "Customer" : "Supplier"}
-            </button>
-          )}
+          <button
+            id="warn-nav-items-btn"
+            onClick={() => onNavigateTab("items")}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-1.5 px-3 rounded-lg text-xs transition"
+          >
+            Add first Item
+          </button>
         </div>
       </div>
     );
@@ -1653,7 +1917,7 @@ export default function InvoicingView({
         <div className="lg:col-span-8 space-y-4">
           
           {/* Restaurant Dining & Table Selector Bar */}
-          {(business?.businessType === 'restaurant' || tables.length > 0) && (
+          {(business?.businessType === 'restaurant' || !!selectedTableId) && (
             <div className="bg-amber-50/80 border border-amber-200/90 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs shadow-xs">
               <div className="flex items-center gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 font-bold text-amber-950">
@@ -1662,8 +1926,9 @@ export default function InvoicingView({
                 </div>
                 <div className="flex items-center bg-white border border-amber-300 rounded-xl p-0.5 font-bold text-[11px] shadow-2xs">
                   <button
+                    id="pos-order-type-dine_in"
                     type="button"
-                    onClick={() => setOrderType('dine_in')}
+                    onClick={() => handleOrderTypeChange('dine_in')}
                     className={`px-3 py-1 rounded-lg transition cursor-pointer ${
                       orderType === 'dine_in'
                         ? 'bg-amber-600 text-white shadow-xs'
@@ -1673,11 +1938,9 @@ export default function InvoicingView({
                     🍽️ Dine-In
                   </button>
                   <button
+                    id="pos-order-type-takeaway"
                     type="button"
-                    onClick={() => {
-                      setOrderType('takeaway');
-                      setSelectedTableId('');
-                    }}
+                    onClick={() => handleOrderTypeChange('takeaway')}
                     className={`px-3 py-1 rounded-lg transition cursor-pointer ${
                       orderType === 'takeaway'
                         ? 'bg-amber-600 text-white shadow-xs'
@@ -1687,11 +1950,9 @@ export default function InvoicingView({
                     🥡 Parcel / Takeaway
                   </button>
                   <button
+                    id="pos-order-type-delivery"
                     type="button"
-                    onClick={() => {
-                      setOrderType('delivery');
-                      setSelectedTableId('');
-                    }}
+                    onClick={() => handleOrderTypeChange('delivery')}
                     className={`px-3 py-1 rounded-lg transition cursor-pointer ${
                       orderType === 'delivery'
                         ? 'bg-amber-600 text-white shadow-xs'
@@ -1707,14 +1968,30 @@ export default function InvoicingView({
                 <div className="flex items-center gap-2">
                   <label className="font-bold text-amber-950">Table:</label>
                   <select
+                    id="pos-table-select"
                     value={selectedTableId}
                     onChange={(e) => {
                       const val = e.target.value;
-                      setSelectedTableId(val);
+                      if (!val) {
+                        setSelectedTableId("");
+                        if (onClearTableForPOS) onClearTableForPOS();
+                        return;
+                      }
                       const found = tables.find(t => t.id === val);
                       if (found) {
-                        setPartySearchText(`Table ${found.tableNumber} (Dine-In)`);
-                        setSelectedPartyId("walkin_customer");
+                        const hasRunningOrder =
+                          found.status === "occupied" ||
+                          (Array.isArray(found.runningItems) && found.runningItems.length > 0) ||
+                          Boolean(found.runningItemsSummary);
+                        const isSwitchingTables = Boolean(selectedTableId && selectedTableId !== found.id);
+                        if (hasRunningOrder || isSwitchingTables) {
+                          loadTableOrderIntoPOS(found);
+                        } else {
+                          setSelectedTableId(val);
+                          setOrderType('dine_in');
+                          setPartySearchText(`Table ${found.tableNumber} (Dine-In)`);
+                          setSelectedPartyId("walkin_customer");
+                        }
                       }
                     }}
                     className="bg-white border border-amber-300 rounded-xl px-3 py-1.5 font-bold text-xs text-slate-800 outline-none focus:ring-2 focus:ring-amber-500/20"
@@ -1775,7 +2052,6 @@ export default function InvoicingView({
                     id="pos-party-search-input"
                     ref={partyInputRef}
                     type="text"
-                    required
                     placeholder={txSubtype.includes("sale") ? "Search customer (F4)..." : "Search or Select Supplier (F4)..."}
                     value={partySearchText}
                     onChange={(e) => {
@@ -1966,7 +2242,7 @@ export default function InvoicingView({
                       handleAddFromTerminal(terminalMatches[quickHighlightedIndex], parsedQuickTerminal.qty);
                     } else if (quickQuery.trim()) {
                       const trimmed = quickQuery.trim();
-                      const match = matchItemByBarcode(trimmed, items);
+                      const match = matchItemByBarcode(trimmed, posAvailableItems);
                       if (match) {
                         e.preventDefault();
                         handleAddFromTerminal(match, parsedQuickTerminal.qty || 1);
@@ -2003,7 +2279,7 @@ export default function InvoicingView({
                         }`}
                       >
                         <div className="font-sans flex items-center gap-2">
-                          {isRestaurantMode && <DietaryMark type={item.dietaryType} />}
+                          {isRestaurantMode && <DietaryMark type={item.dietaryType || inferDietaryType(item.name)} />}
                           <div>
                             <p className="font-semibold text-slate-900">
                               {item.name}
@@ -2093,6 +2369,7 @@ export default function InvoicingView({
                 {isRestaurantMode && type === "sale" ? (
                   <div className="px-3.5 py-2 border-b border-slate-100 flex flex-wrap items-center gap-1.5 text-xs">
                     <button
+                      id="pos-cat-all-btn"
                       type="button"
                       onClick={() => setCatalogCategory("all")}
                       className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
@@ -2102,6 +2379,7 @@ export default function InvoicingView({
                       All Menu
                     </button>
                     <button
+                      id="pos-cat-veg-btn"
                       type="button"
                       onClick={() => setCatalogCategory("veg_only")}
                       className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 ${
@@ -2111,13 +2389,34 @@ export default function InvoicingView({
                       Veg Only
                     </button>
                     <button
+                      id="pos-cat-nonveg-btn"
                       type="button"
                       onClick={() => setCatalogCategory("non_veg")}
                       className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                         catalogCategory === "non_veg" ? "bg-rose-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                       }`}
                     >
-                      Non-Veg / Egg
+                      Non-Veg
+                    </button>
+                    <button
+                      id="pos-cat-egg-btn"
+                      type="button"
+                      onClick={() => setCatalogCategory("egg")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        catalogCategory === "egg" ? "bg-amber-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      Egg
+                    </button>
+                    <button
+                      id="pos-cat-beverage-btn"
+                      type="button"
+                      onClick={() => setCatalogCategory("beverage")}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        catalogCategory === "beverage" ? "bg-sky-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      Drinks
                     </button>
                     {restaurantMenuCategories.map(cat => (
                       <button
@@ -2205,7 +2504,7 @@ export default function InvoicingView({
                           <div className="flex items-start gap-1.5">
                             {isRestaurantMode && (
                               <div className="mt-0.5">
-                                <DietaryMark type={item.dietaryType} />
+                                <DietaryMark type={item.dietaryType || inferDietaryType(item.name)} />
                               </div>
                             )}
                             <p className="font-semibold text-xs text-slate-900 leading-tight line-clamp-2">
@@ -2386,7 +2685,7 @@ export default function InvoicingView({
                                 className="w-full px-2 py-1.5 border border-slate-200 focus:border-emerald-500 rounded-lg text-xs outline-none bg-white font-medium"
                               >
                                 <option value="">-- Choose Item --</option>
-                                {items.map(item => (
+                                {posAvailableItems.map(item => (
                                   <option key={item.id} value={item.id}>
                                     {item.name} ({formatINR(type === "purchase" ? item.purchasePrice : item.salePrice)})
                                   </option>
@@ -2644,13 +2943,13 @@ export default function InvoicingView({
                   <span className="font-bold text-slate-800">{formatINR(computedInvoiceDetails.extraChargesSum)}</span>
                 </div>
 
-                {showExtraChargesSection && (
+                {(showExtraChargesSection || extraCharges.length > 0) && (
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-2 mt-1">
                     {extraCharges.map((charge, cIdx) => (
                       <div key={cIdx} className="flex items-center space-x-1.5">
                         <input
+                          id={`extra-charge-title-${cIdx}`}
                           type="text"
-                          required
                           placeholder="e.g. Delivery"
                           value={charge.title}
                           onChange={(e) => {
@@ -2661,12 +2960,12 @@ export default function InvoicingView({
                           className="w-1/2 px-2 py-1 border border-slate-200 rounded text-xs bg-white"
                         />
                         <input
+                          id={`extra-charge-amount-${cIdx}`}
                           type="number"
                           min="0"
                           step="0.01"
-                          required
                           placeholder="₹"
-                          value={charge.amount || ""}
+                          value={charge.amount ?? 0}
                           onChange={(e) => {
                             const copy = [...extraCharges];
                             copy[cIdx].amount = parseFloat(e.target.value) || 0;
@@ -2887,22 +3186,31 @@ export default function InvoicingView({
               )}
             </div>
 
-            {/* PRIMARY CHECKOUT ACTION BUTTON (F2) */}
+            {/* PRIMARY CHECKOUT ACTION BUTTON (F2) - Hidden for restricted Waiter role */}
             <div className="pt-2 space-y-2">
-              <button
-                id="pos-checkout-btn"
-                type="submit"
-                className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm tracking-wide shadow-md hover:shadow-lg transition flex items-center justify-center space-x-2 cursor-pointer select-none"
-              >
-                <Printer className="w-4 h-4" />
-                <span>
-                  {invoiceToEdit
-                    ? "UPDATE SALE & PRINT [F2]"
-                    : txSubtype.includes("return")
-                    ? "SAVE & PRINT RETURN NOTE [F2]"
-                    : "CHARGE & PRINT BILL [F2]"}
-                </span>
-              </button>
+              {isWaiterMode ? (
+                <div
+                  id="waiter-pos-restriction-banner"
+                  className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 font-semibold"
+                >
+                  Waiter Mode: Save dishes to the Table and send Kitchen KOTs below. Final payment settlement is handled at the Billing Counter.
+                </div>
+              ) : (
+                <button
+                  id="pos-checkout-btn"
+                  type="submit"
+                  className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm tracking-wide shadow-md hover:shadow-lg transition flex items-center justify-center space-x-2 cursor-pointer select-none"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>
+                    {invoiceToEdit
+                      ? "UPDATE SALE & PRINT [F2]"
+                      : txSubtype.includes("return")
+                      ? "SAVE & PRINT RETURN NOTE [F2]"
+                      : "CHARGE & PRINT BILL [F2]"}
+                  </span>
+                </button>
+              )}
 
               {/* Quick Secondary Action Buttons */}
               <div className="grid grid-cols-2 gap-2 text-xs">
@@ -2929,6 +3237,7 @@ export default function InvoicingView({
               {(business?.businessType === 'restaurant' || selectedTableId) && (
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <button
+                    id="pos-print-kot-btn"
                     type="button"
                     onClick={handleOpenKOTModal}
                     className="py-2.5 px-3 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl transition flex items-center justify-center space-x-1.5 cursor-pointer shadow-xs text-xs"
@@ -2939,6 +3248,7 @@ export default function InvoicingView({
                   </button>
 
                   <button
+                    id="pos-save-table-btn"
                     type="button"
                     onClick={handleSaveRunningTableKOT}
                     className="py-2.5 px-3 bg-amber-800 hover:bg-amber-900 text-white font-bold rounded-xl transition flex items-center justify-center space-x-1.5 cursor-pointer shadow-xs text-xs"
@@ -3080,6 +3390,8 @@ export default function InvoicingView({
         onQuotaExceeded={() => setIsScanAvailable(false)}
         existingParties={parties}
         existingItems={items}
+        businessType={business?.businessType}
+        txType={type}
       />
 
       {/* Official Government NIC E-Way Bill & E-Invoice Generator Modal */}
@@ -3139,13 +3451,28 @@ export default function InvoicingView({
             const it = items.find(i => i.id === l.itemId);
             const baseName = it?.name || l.itemName || "Item";
             return {
+              itemId: l.itemId || baseName,
               name: l.portionLabel === 'Half' && !baseName.toLowerCase().includes("(half)") ? `${baseName} (Half)` : baseName,
               quantity: l.quantity,
               unit: it?.unit || l.unit || "PCS",
-              kitchenStation: it?.kitchenStation
+              kitchenStation: it?.kitchenStation || "Main Kitchen",
+              portionLabel: l.portionLabel
             };
           })}
           notes={notes}
+          waiterName={(tables.find(t => t.id === selectedTableId)?.runningWaiterName) || sessionName}
+          sentKotItems={tables.find(t => t.id === selectedTableId)?.sentKotItems || []}
+          onKotDispatched={async (fullSnapshot, logEntries) => {
+            if (!selectedTableId || !onSaveTable) return;
+            const tbl = tables.find(t => t.id === selectedTableId);
+            if (!tbl) return;
+            const payload = buildRunningTablePayload(tbl);
+            await onSaveTable({
+              ...payload,
+              sentKotItems: fullSnapshot,
+              kotHistory: [...(tbl.kotHistory || []), ...logEntries]
+            });
+          }}
         />
       )}
 

@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from "react";
-import { UtensilsCrossed, Plus, Users, Receipt, Edit, Trash2, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
+import { UtensilsCrossed, Plus, Users, Receipt, Edit, Trash2, Sparkles, CheckCircle2, AlertCircle, QrCode } from "lucide-react";
 import { RestaurantTable } from "../types.js";
 import { useDialog } from "../context/DialogContext.js";
 
@@ -14,6 +14,9 @@ interface TablesViewProps {
   onDeleteTable: (tableId: string) => Promise<void>;
   onSeedTables?: () => Promise<void>;
   onOpenTablePOS: (table: RestaurantTable) => void;
+  permissions?: any;
+  sessionRole?: string;
+  business?: any;
 }
 
 export default function TablesView({
@@ -21,9 +24,15 @@ export default function TablesView({
   onSaveTable,
   onDeleteTable,
   onSeedTables,
-  onOpenTablePOS
+  onOpenTablePOS,
+  permissions,
+  sessionRole,
+  business
 }: TablesViewProps) {
   const { showAlert } = useDialog();
+  const canManageTables = permissions ? permissions.create !== false : sessionRole !== "waiter";
+  const canDeleteTables = permissions ? permissions.delete !== false : sessionRole !== "waiter";
+  const [activeQrTable, setActiveQrTable] = useState<RestaurantTable | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingTable, setEditingTable] = useState<RestaurantTable | null>(null);
   const [selectedSection, setSelectedSection] = useState<string>("all");
@@ -80,7 +89,18 @@ export default function TablesView({
         status: "available",
         currentOrderId: undefined,
         currentOrderTotal: 0,
-        runningItemsSummary: ""
+        runningItemsSummary: "",
+        runningItems: [],
+        runningExtraCharges: [],
+        runningNotes: "",
+        runningBillingMode: undefined,
+        runningPartyId: undefined,
+        runningPartyName: undefined,
+        runningOrderUpdatedAt: undefined,
+        runningWaiterName: undefined,
+        runningWaiterUsername: undefined,
+        sentKotItems: [],
+        kotHistory: []
       });
     } catch (err: any) {
       await showAlert({
@@ -113,15 +133,27 @@ export default function TablesView({
     setFormError(null);
     setIsSubmitting(true);
 
+    const isClearedStatus = status === "available" || status === "cleaning";
     const newTable: RestaurantTable = {
       id: editingTable?.id || `tbl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       tableNumber: tableNumber.trim(),
       section: section.trim() || "Main Dining",
       capacity: Math.max(1, Number(capacity) || 4),
       status,
-      currentOrderId: status === "available" || status === "cleaning" ? undefined : editingTable?.currentOrderId,
-      currentOrderTotal: status === "available" || status === "cleaning" ? 0 : (editingTable?.currentOrderTotal || 0),
-      runningItemsSummary: status === "available" || status === "cleaning" ? "" : (editingTable?.runningItemsSummary || "")
+      currentOrderId: isClearedStatus ? undefined : editingTable?.currentOrderId,
+      currentOrderTotal: isClearedStatus ? 0 : (editingTable?.currentOrderTotal || 0),
+      runningItemsSummary: isClearedStatus ? "" : (editingTable?.runningItemsSummary || ""),
+      runningItems: isClearedStatus ? [] : (editingTable?.runningItems || []),
+      runningExtraCharges: isClearedStatus ? [] : (editingTable?.runningExtraCharges || []),
+      runningNotes: isClearedStatus ? "" : (editingTable?.runningNotes || ""),
+      runningBillingMode: isClearedStatus ? undefined : editingTable?.runningBillingMode,
+      runningPartyId: isClearedStatus ? undefined : editingTable?.runningPartyId,
+      runningPartyName: isClearedStatus ? undefined : editingTable?.runningPartyName,
+      runningOrderUpdatedAt: isClearedStatus ? undefined : editingTable?.runningOrderUpdatedAt,
+      runningWaiterName: isClearedStatus ? undefined : editingTable?.runningWaiterName,
+      runningWaiterUsername: isClearedStatus ? undefined : editingTable?.runningWaiterUsername,
+      sentKotItems: isClearedStatus ? [] : (editingTable?.sentKotItems || []),
+      kotHistory: isClearedStatus ? [] : (editingTable?.kotHistory || [])
     };
 
     try {
@@ -161,27 +193,29 @@ export default function TablesView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {tables.length === 0 && onSeedTables && (
+        {canManageTables && (
+          <div className="flex items-center gap-2">
+            {tables.length === 0 && onSeedTables && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleSeedDefaultTables}
+                className="bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white font-semibold py-2.5 px-4 rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>Load Sample Tables</span>
+              </button>
+            )}
             <button
               type="button"
-              disabled={isSubmitting}
-              onClick={handleSeedDefaultTables}
-              className="bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white font-semibold py-2.5 px-4 rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+              onClick={handleOpenAdd}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 px-5 rounded-xl text-xs flex items-center gap-2 shadow-md transition cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>Load Sample Tables</span>
+              <Plus className="w-4 h-4" />
+              <span>Add Table</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 px-5 rounded-xl text-xs flex items-center gap-2 shadow-md transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Table</span>
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Section Filter Tabs */}
@@ -290,11 +324,21 @@ export default function TablesView({
                       <span className="font-semibold text-slate-800">{t.capacity || 4} Persons</span>
                     </div>
                     {isOccupied && (
-                      <div className="pt-2 border-t border-dashed border-slate-200">
-                        <span className="text-[10px] text-slate-400 uppercase block font-semibold">Running Order / Bill:</span>
-                        <span className="font-bold font-mono text-emerald-700 text-sm">₹{(t.currentOrderTotal || 0).toFixed(2)}</span>
+                      <div className="pt-2 border-t border-dashed border-slate-200 space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-slate-400 uppercase font-semibold">Running Order / Bill:</span>
+                          {t.kotHistory && t.kotHistory.length > 0 && (
+                            <span className="text-[10px] font-mono font-bold bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">
+                              {t.kotHistory.length} KOT
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-bold font-mono text-emerald-700 text-sm block">₹{(t.currentOrderTotal || 0).toFixed(2)}</span>
                         {t.runningItemsSummary && (
                           <p className="text-[11px] text-slate-600 truncate mt-0.5">{t.runningItemsSummary}</p>
+                        )}
+                        {t.runningWaiterName && (
+                          <p className="text-[10px] text-slate-500 font-semibold">Waiter: {t.runningWaiterName}</p>
                         )}
                       </div>
                     )}
@@ -334,41 +378,113 @@ export default function TablesView({
 
                   <button
                     type="button"
-                    onClick={() => handleOpenEdit(t)}
-                    className="p-2 border border-slate-200 hover:bg-slate-100 text-slate-600 rounded-xl transition cursor-pointer"
-                    title="Edit Table"
+                    onClick={() => setActiveQrTable(t)}
+                    className="p-2 border border-indigo-200 hover:bg-indigo-50 text-indigo-600 rounded-xl transition cursor-pointer"
+                    title="Table QR Code"
                   >
-                    <Edit className="w-3.5 h-3.5" />
+                    <QrCode className="w-3.5 h-3.5" />
                   </button>
+                  {canManageTables && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(t)}
+                      className="p-2 border border-slate-200 hover:bg-slate-100 text-slate-600 rounded-xl transition cursor-pointer"
+                      title="Edit Table"
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setActionBusyId(t.id);
-                      try {
-                        await onDeleteTable(t.id);
-                      } catch (err: any) {
-                        await showAlert({
-                          title: "Error Deleting Table",
-                          message: err?.message || "Failed to delete table.",
-                          variant: "danger"
-                        });
-                      } finally {
-                        setActionBusyId(null);
-                      }
-                    }}
-                    disabled={actionBusyId === t.id}
-                    className="p-2 border border-rose-200 hover:bg-rose-50 disabled:opacity-60 text-rose-600 rounded-xl transition cursor-pointer"
-                    title="Delete Table"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {canDeleteTables && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setActionBusyId(t.id);
+                        try {
+                          await onDeleteTable(t.id);
+                        } catch (err: any) {
+                          await showAlert({
+                            title: "Error Deleting Table",
+                            message: err?.message || "Failed to delete table.",
+                            variant: "danger"
+                          });
+                        } finally {
+                          setActionBusyId(null);
+                        }
+                      }}
+                      disabled={actionBusyId === t.id}
+                      className="p-2 border border-rose-200 hover:bg-rose-50 disabled:opacity-60 text-rose-600 rounded-xl transition cursor-pointer"
+                      title="Delete Table"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );
           })
         )}
       </div>
+
+
+      {/* Table QR Code Modal */}
+      {activeQrTable && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center space-y-4 animate-in fade-in zoom-in duration-200">
+            <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl mx-auto flex items-center justify-center">
+              <QrCode className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Table {activeQrTable.tableNumber} QR Code</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Section: {activeQrTable.section || "Main Dining"}</p>
+            </div>
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-col items-center justify-center">
+              {(() => {
+                const hotelSlug = (business?.name || "hotel").toLowerCase().replace(/[^a-z0-9]/g, "_");
+                const clientParam = business?.clientId || hotelSlug;
+                const qrTargetUrl = `${window.location.origin}/?table=${encodeURIComponent(activeQrTable.id)}&client=${encodeURIComponent(clientParam)}`;
+                return (
+                  <>
+                    <img
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrTargetUrl)}`}
+                      alt="Table QR Code"
+                      className="w-44 h-44 object-contain bg-white p-2 rounded-lg border border-slate-200 shadow-xs"
+                    />
+                    <p className="text-[10px] font-mono text-slate-500 mt-2 break-all select-all">
+                      {qrTargetUrl}
+                    </p>
+                  </>
+                );
+              })()}
+            </div>
+            <div className="flex items-center gap-2 pt-2">
+              {(() => {
+                const hotelSlug = (business?.name || "hotel").toLowerCase().replace(/[^a-z0-9]/g, "_");
+                const clientParam = business?.clientId || hotelSlug;
+                const qrTargetUrl = `${window.location.origin}/?table=${encodeURIComponent(activeQrTable.id)}&client=${encodeURIComponent(clientParam)}`;
+                return (
+                  <a
+                    href={`https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(qrTargetUrl)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    download={`Table-${activeQrTable.tableNumber}-QR.png`}
+                    className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md text-center transition"
+                  >
+                    Download Print QR
+                  </a>
+                );
+              })()}
+              <button
+                type="button"
+                onClick={() => setActiveQrTable(null)}
+                className="px-4 py-2.5 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Table Modal */}
       {isAddModalOpen && (

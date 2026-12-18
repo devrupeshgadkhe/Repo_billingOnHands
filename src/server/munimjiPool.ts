@@ -11,6 +11,7 @@ import path from "path";
 import os from "os";
 import { GoogleGenAI, Type, ThinkingLevel, Modality } from "@google/genai";
 import { DatabaseState, Item, Party, Invoice } from "../types.js";
+import { inferDietaryType } from "../utils/dietaryUtils.js";
 
 export interface KeyEntry {
   id: string;
@@ -87,9 +88,11 @@ class MunimjiPoolManager {
   private configPath: string;
 
   constructor() {
-    const dataDir = process.env.ELECTRON_USER_DATA 
-      ? path.join(process.env.ELECTRON_USER_DATA, "data") 
-      : path.join(process.cwd(), "data");
+    const dataDir = process.env.ELECTRON_USER_DATA
+      ? path.join(process.env.ELECTRON_USER_DATA, "data")
+      : process.env.VERCEL === "1" || process.env.BOH_SERVERLESS === "1"
+        ? path.join(os.tmpdir(), "billing-on-hand-data")
+        : path.join(process.cwd(), "data");
     this.configPath = path.join(dataDir, "gemini_keys_pool.json");
     this.loadKeys();
   }
@@ -621,6 +624,7 @@ export interface MunimjiCommandResponse {
     | "BUSINESS_AUDIT"
     | "SYSTEM_SELF_TEST"
     | "PRODUCT_LIST"
+    | "MENU_BIFURCATE"
     | "GENERAL_CHAT";
   userTranscript?: string;
   replyText: string;
@@ -969,9 +973,17 @@ export function enrichMunimjiResponseWithStoreData(
     (response.replyText || "")
   ).toLowerCase();
 
-  // Guard: NEVER treat as generic product list if the user or Munimji is performing an action (add item, update stock, bill, price change, etc.)
   const intentStr = String(response.intent || "");
+  const isBifurcateQuery =
+    intentStr === "MENU_BIFURCATE" ||
+    query.includes("bifurcate") ||
+    query.includes("बायफरकेट") ||
+    query.includes("वर्गीकरण") ||
+    query.includes("classify") ||
+    (query.includes("मेनू") && (query.includes("व्हेज") || query.includes("अंडे") || query.includes("veg") || query.includes("non veg")));
+
   const isActionCommand =
+    isBifurcateQuery ||
     intentStr === "ITEM_ADD" ||
     intentStr === "ADD_ITEM" ||
     intentStr === "ADD_PRODUCT" ||
@@ -987,6 +999,13 @@ export function enrichMunimjiResponseWithStoreData(
     Boolean(response.actionPayload?.itemName) ||
     Boolean(response.actionPayload?.product) ||
     /(?:नवीन|ॲड|जोडा|करा|वाढव|कमी|बदल|डिलीट|काढून|add|create|new\s*product|new\s*item|delete|update)/i.test(spokenQuery);
+
+  if (isBifurcateQuery) {
+    response.intent = "MENU_BIFURCATE";
+    if (!response.actionPayload) response.actionPayload = {};
+    response.actionPayload.action = "MENU_BIFURCATE";
+    response.actionPayload.targetTab = "items";
+  }
 
   const isProductListQuery =
     !isActionCommand &&
@@ -1127,13 +1146,16 @@ Your responsibilities across all store modules:
    Extract: actionPayload: { "action": "NAVIGATE", "targetTab": "dashboard"|"items"|"parties"|"quotations"|"sales"|"challans"|"purchases"|"transactions"|"reports"|"settings"|"access_control" }
    Set intent: "NAVIGATE". In replyText, enthusiastically and respectfully confirm the navigation in natural Marathi (e.g., "होय मालक, मी रिपोर्ट्स आणि GST विश्लेषक पेज उघडत आहे.").
 24. 'GENERAL_CHAT': Polite, helpful conversation as a loyal Munimji.
+25. 'MENU_BIFURCATE': When merchant asks to bifurcate, classify or separate restaurant/cafe menu dishes into veg, non-veg, eggs, and drinks (e.g. "मेनू आयटम्स व्हेज आणि नॉन व्हेज मध्ये बायफरकेट करा", "bifurcate menu into veg non-veg and egg", "मेनूचे वर्गीकरण करा").
+   Extract: actionPayload: { "action": "MENU_BIFURCATE", "targetTab": "items" }
+   Set intent: "MENU_BIFURCATE".
 
 DATABASE COMMIT ENFORCEMENT:
 When the merchant commands ANY create, update, or delete action (adding items, updating stock/price, adding parties, expenses, quotations, challans, offers, or sales), YOU MUST ALWAYS POPULATE the 'actionPayload' with machine-readable fields so our persistent database commits the real changes instantly.
 
 Always return a JSON object strictly conforming to this structure:
 {
-  "intent": "SALES_BILL" | "PURCHASE_BILL" | "PRICE_QUERY" | "SUPPLIER_COMPARISON" | "STOCK_UPDATE" | "ITEM_ADD" | "PRICE_UPDATE" | "ITEM_DELETE" | "PARTY_ADD" | "PARTY_LIST" | "PARTY_DELETE" | "EXPENSE_ADD" | "QUOTATION_CREATE" | "CHALLAN_CREATE" | "OFFER_LIST" | "OFFER_CREATE" | "OFFER_DELETE" | "NAVIGATE" | "BUSINESS_AUDIT" | "SYSTEM_SELF_TEST" | "PRODUCT_LIST" | "GENERAL_CHAT",
+  "intent": "SALES_BILL" | "PURCHASE_BILL" | "PRICE_QUERY" | "SUPPLIER_COMPARISON" | "STOCK_UPDATE" | "ITEM_ADD" | "PRICE_UPDATE" | "ITEM_DELETE" | "PARTY_ADD" | "PARTY_LIST" | "PARTY_DELETE" | "EXPENSE_ADD" | "QUOTATION_CREATE" | "CHALLAN_CREATE" | "OFFER_LIST" | "OFFER_CREATE" | "OFFER_DELETE" | "NAVIGATE" | "BUSINESS_AUDIT" | "SYSTEM_SELF_TEST" | "PRODUCT_LIST" | "MENU_BIFURCATE" | "GENERAL_CHAT",
   "userTranscript": "Exact Marathi, Hindi, or English text spoken by the user",
   "replyText": "A warm, natural Marathi, Hindi, or English reply to speak out loud to the merchant",
   "displayCards": [
@@ -2022,6 +2044,41 @@ function fallbackLocalMunimjiProcessor(req: MunimjiCommandRequest, db: DatabaseS
         type: "party_list",
         title: isSup ? "सप्लायर यादी" : "ग्राहक व उधारी यादी",
         data: { parties: parties.slice(0, 15).map(p => ({ name: p.name, phone: p.phone, balance: p.currentBalance })), totalDues }
+      }]
+    };
+  }
+
+  // =========================================================================
+  // 9b. MENU DIETARY BIFURCATION (मेनू वर्गीकरण / व्हेज नॉन-व्हेज / bifurcate menu)
+  // =========================================================================
+  if (
+    query.includes("bifurcate") || query.includes("बायफरकेट") ||
+    query.includes("वर्गीकरण") || query.includes("classify") ||
+    (query.includes("मेनू") && (query.includes("व्हेज") || query.includes("अंडे") || query.includes("veg") || query.includes("non veg"))) ||
+    ((query.includes("veg") || query.includes("व्हेज")) && (query.includes("non-veg") || query.includes("non veg") || query.includes("नॉन व्हेज") || query.includes("नॉनव्हेज")))
+  ) {
+    const vegCount = (db.items || []).filter(i => inferDietaryType(i.name) === 'veg').length;
+    const nonVegCount = (db.items || []).filter(i => inferDietaryType(i.name) === 'non_veg').length;
+    const eggCount = (db.items || []).filter(i => inferDietaryType(i.name) === 'egg').length;
+    const bevCount = (db.items || []).filter(i => inferDietaryType(i.name) === 'beverage').length;
+
+    return {
+      intent: "MENU_BIFURCATE",
+      replyText: `मालक, मी रेस्टॉरंट मेनूचे वर्गीकरण तपासले आहे: शाकाहारी (Veg): ${vegCount}, मांसाहारी (Non-Veg): ${nonVegCount}, अंडे (Egg): ${eggCount}, पेये व इतर (Beverages): ${bevCount}. मी हे वर्गीकरण सिस्टीममध्ये लागू करत आहे!`,
+      actionPayload: {
+        action: "MENU_BIFURCATE",
+        targetTab: "items"
+      },
+      displayCards: [{
+        type: "product_list",
+        title: "मेनू वर्गीकरण (Dietary Classification)",
+        data: {
+          vegCount,
+          nonVegCount,
+          eggCount,
+          bevCount,
+          totalCount: (db.items || []).length
+        }
       }]
     };
   }

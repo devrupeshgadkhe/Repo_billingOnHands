@@ -169,7 +169,7 @@ export interface BusinessProfile {
   city?: string;
   pincode?: string;
   signatureText: string;
-  businessType?: 'kirana' | 'krishi_seva' | 'garment' | 'medical' | 'wine_shop' | 'restaurant' | 'electronics' | 'mall' | 'general';
+  businessType?: 'kirana' | 'krishi_seva' | 'garment' | 'medical' | 'wine_shop' | 'liquor_shop' | 'restaurant' | 'electronics' | 'mall' | 'service_center' | 'general';
   operationMode?: 'retail' | 'wholesale' | 'both';
   drugLicenseNo?: string;
   fertilizerLicenseNo?: string;
@@ -192,7 +192,22 @@ export interface BusinessProfile {
   scheduledEmailConfig?: ScheduledEmailConfig;
   defaultBillingMode?: 'gst' | 'non_gst';
   defaultGstSlab?: number; // 0 for Non-GST / Exempt, or standard GST percentage (5, 12, 18, 28)
+  kitchenStationsConfig?: KitchenStationConfig[];
+  allowLanWaiterAccess?: boolean;
+  restaurantServiceChargePercent?: number;
+  restaurantPackagingCharge?: number;
+  restaurantDeliveryCharge?: number;
 }
+
+export interface KitchenStationConfig {
+  id: string;
+  name: string;
+  printerName?: string;
+  paperWidth?: '58mm' | '80mm';
+  enabled?: boolean;
+}
+
+export type ItemRole = 'menu_dish' | 'purchase_item' | 'direct_sell';
 
 export interface ItemBatch {
   id: string;
@@ -236,6 +251,7 @@ export interface Item {
   shortCode?: string;
   isAvailable?: boolean;
   trackStock?: boolean;
+  itemRole?: ItemRole;
 }
 
 export interface LoyaltyLedgerEntry {
@@ -310,6 +326,8 @@ export interface InvoiceItem {
   igst: number;
   totalAmount: number;
   portionLabel?: 'Full' | 'Half';
+  trackStock?: boolean;
+  itemRole?: ItemRole;
 }
 
 export interface Invoice {
@@ -349,6 +367,8 @@ export interface Invoice {
   tableId?: string;
   tableNumber?: string;
   orderType?: 'dine_in' | 'takeaway' | 'delivery';
+  waiterName?: string;
+  waiterUsername?: string;
 }
 
 export type QuotationStatus = 'draft' | 'sent' | 'accepted' | 'converted' | 'rejected' | 'expired';
@@ -511,7 +531,9 @@ export interface UserPermissions {
   dashboard: ModulePermissions;
   parties: ModulePermissions;
   items: ModulePermissions;
+  tables?: ModulePermissions;
   godowns?: ModulePermissions;
+  offers?: ModulePermissions;
   quotations?: ModulePermissions;
   sales: ModulePermissions;
   purchases: ModulePermissions;
@@ -520,6 +542,8 @@ export interface UserPermissions {
   reports: ModulePermissions;
   access_control: ModulePermissions;
   settings: ModulePermissions;
+  liquor_rate_cards?: ModulePermissions;
+  liquor_daily_closing?: ModulePermissions;
 }
 
 export interface UserAccount {
@@ -540,6 +564,38 @@ export interface MiscTransaction {
   notes: string;
 }
 
+export interface TableRunningOrderItem {
+  itemId: string;
+  itemName?: string;
+  hsn?: string;
+  unit?: string;
+  quantity: number;
+  customPrice: number;
+  discount: number;
+  discountType?: 'percent' | 'amount';
+  gstRate: number;
+  portionLabel?: 'Full' | 'Half';
+}
+
+export interface SentKotItemSnapshot {
+  key: string;
+  itemId: string;
+  itemName: string;
+  portionLabel?: 'Full' | 'Half';
+  quantity: number;
+  kitchenStation?: string;
+}
+
+export interface TableKotLogEntry {
+  kotNumber: string;
+  printedAt: string;
+  kitchenStation?: string;
+  printerName?: string;
+  waiterName?: string;
+  itemCount: number;
+  summary: string;
+}
+
 export interface RestaurantTable {
   id: string;
   tableNumber: string;
@@ -549,6 +605,517 @@ export interface RestaurantTable {
   currentOrderId?: string;
   currentOrderTotal?: number;
   runningItemsSummary?: string;
+  runningItems?: TableRunningOrderItem[];
+  runningExtraCharges?: Array<{ title: string; amount: number }>;
+  runningNotes?: string;
+  runningBillingMode?: 'gst' | 'non_gst';
+  runningPartyId?: string;
+  runningPartyName?: string;
+  runningOrderUpdatedAt?: string;
+  runningWaiterName?: string;
+  runningWaiterUsername?: string;
+  sentKotItems?: SentKotItemSnapshot[];
+  kotHistory?: TableKotLogEntry[];
+}
+
+export interface KitchenStockIssue {
+  id: string;
+  date: string; // YYYY-MM-DD
+  itemId: string;
+  itemName: string;
+  unit: string;
+  quantity: number;
+  kitchenStation: string;
+  issuedBy?: string;
+  notes?: string;
+  createdAt?: string;
+}
+
+export interface ServiceJobLine {
+  lineType: 'service' | 'part' | 'labour' | 'other';
+  itemId?: string | null;
+  description: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export interface ServiceJobCard {
+  id: string;
+  jobNumber: string;
+  customerPartyId?: string | null;
+  customerName: string;
+  customerPhone: string;
+  serviceCategory: string;
+  assetType: string;
+  assetBrand?: string;
+  assetModel?: string;
+  assetIdentifier?: string; // Serial / IMEI / Reg No
+  complaint: string;
+  diagnosis?: string;
+  workPerformed?: string;
+  technicianName?: string;
+  status: 'received' | 'inspection' | 'awaiting_approval' | 'approved' | 'in_progress' | 'on_hold' | 'ready' | 'delivered' | 'cancelled';
+  estimateAmount: number;
+  finalAmount: number;
+  advanceAmount: number;
+  warrantyDays: number;
+  warrantyTerms?: string;
+  expectedAt?: string | null;
+  invoiceId?: string | null;
+  invoiceNumberSnapshot?: string;
+  internalNotes?: string;
+  lines: ServiceJobLine[];
+  createdAt: string;
+}
+
+export interface LiquorSettings {
+  exciseLicenseNo: string;
+  defaultClosingTime: string; // HH:mm, defaults to "22:00"
+  expenseAllocationBasis: 'quantity' | 'value' | 'equal';
+  tcsIncludedInLandedCost: boolean;
+  allowNegativeCounterStock: boolean;
+  allowNegativeWholesaleStock: boolean;
+  defaultPurchaseUnit: 'case' | 'bottle';
+  defaultSalesUnit: 'case' | 'bottle';
+  requireReasonForRateOverride: boolean;
+  requireReasonForClosingReopen: boolean;
+}
+
+export interface LiquorProduct {
+  id: string;
+  brandName: string;
+  productName: string;
+  category: string; // Whisky, Beer, Wine, Vodka, Rum, Gin, Brandy, Country Liquor, Mixers
+  productType: string; // IMFL, FL, Beer, Wine, Country Liquor, RTD, Non-Alcoholic
+  sizeMl: number; // e.g. 90, 180, 375, 750, 1000
+  sizeLabel: string; // e.g. "90 ml", "180 ml", "375 ml", "750 ml"
+  bottlesPerCase: number; // >= 1
+  purchaseUnit: 'case' | 'bottle';
+  salesUnit: 'case' | 'bottle';
+  bottleBarcode?: string;
+  caseBarcode?: string;
+  openingStockBottles: number;
+  stockBottles: number; // Single internal base unit = bottle
+  minStockAlertBottles: number;
+  purchasePricePerBottle: number;
+  landedCostPerBottle: number;
+  mrp: number;
+  wholesaleRatePerBottle: number;
+  wholesaleRatePerCase: number;
+  counterRatePerBottle: number;
+  hsnCode?: string;
+  gstRate?: number;
+  isActive: boolean;
+  hasTransactions?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LiquorSupplier {
+  id: string;
+  supplierCode: string;
+  name: string;
+  contactPerson: string;
+  mobile: string;
+  address: string;
+  state: string;
+  gstin: string;
+  openingBalance: number;
+  currentBalance: number; // positive = payable to supplier
+  paymentTerms: string;
+  notes: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LiquorPurchaseItem {
+  productId: string;
+  brandName: string;
+  productName: string;
+  sizeMl: number;
+  sizeLabel: string;
+  bottlesPerCase: number;
+  cases: number;
+  looseBottles: number;
+  totalBottles: number;
+  rateUnit: 'case' | 'bottle';
+  purchaseRate: number;
+  effectiveBottleRate: number;
+  discountAmount: number;
+  taxPercent: number;
+  taxAmount: number;
+  taxCreditable: boolean;
+  basicAmount: number;
+  allocatedExpense: number;
+  allocatedTcs: number;
+  landedCostTotal: number;
+  landedCostPerBottle: number;
+  lineTotal: number;
+}
+
+export interface LiquorPurchase {
+  id: string;
+  purchaseNumber: string;
+  supplierId: string;
+  supplierName: string;
+  supplierInvoiceNo: string;
+  supplierInvoiceDate: string; // YYYY-MM-DD
+  purchaseDate: string; // YYYY-MM-DD
+  items: LiquorPurchaseItem[];
+  totalBottles: number;
+  totalCasesEquivalent: number;
+  basicAmount: number;
+  discountTotal: number;
+  taxTotal: number;
+  tcsAmount: number;
+  freightAmount: number;
+  hamaliAmount: number;
+  otherExpenses: number;
+  additionalCharges: number;
+  allocationBasis: 'quantity' | 'value' | 'equal';
+  tcsIncludedInLandedCost: boolean;
+  totalPurchaseAmount: number;
+  paymentStatus: 'paid' | 'partial' | 'unpaid';
+  paymentMode: 'cash' | 'upi' | 'bank' | 'card' | 'credit';
+  paidAmount: number;
+  outstandingAmount: number;
+  notes: string;
+  attachmentName?: string;
+  attachmentDataUrl?: string;
+  status: 'posted' | 'cancelled';
+  createdBy: string;
+  createdAt: string;
+  updatedBy?: string;
+  updatedAt?: string;
+  cancelledBy?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
+}
+
+export interface LiquorWholesaleParty {
+  id: string;
+  partyCode: string;
+  name: string;
+  contactPerson: string;
+  mobile: string;
+  address: string;
+  state: string;
+  gstin: string;
+  licenseNo?: string;
+  openingBalance: number;
+  currentBalance: number; // positive = receivable from party
+  creditLimit: number;
+  creditDays: number;
+  notes: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LiquorRateCard {
+  id: string;
+  wholesalePartyId: string;
+  wholesalePartyName: string;
+  productId: string;
+  brandName: string;
+  productName: string;
+  sizeMl: number;
+  bottlesPerCase: number;
+  bottleRate: number;
+  caseRate: number;
+  minQtyBottles: number;
+  effectiveFrom: string;
+  notes: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface LiquorRateOverrideLog {
+  id: string;
+  saleId: string;
+  billNumber: string;
+  saleDate: string;
+  wholesalePartyId: string;
+  wholesalePartyName: string;
+  productId: string;
+  productLabel: string;
+  expectedRatePerBottle: number;
+  appliedRatePerBottle: number;
+  overrideSource: 'party_rate_card' | 'master_wholesale_rate';
+  reason: string;
+  authorizedBy: string;
+  createdAt: string;
+}
+
+export interface LiquorWholesaleSaleItem {
+  productId: string;
+  brandName: string;
+  productName: string;
+  sizeMl: number;
+  sizeLabel: string;
+  bottlesPerCase: number;
+  cases: number;
+  looseBottles: number;
+  totalBottles: number;
+  rateUnit: 'case' | 'bottle';
+  standardRatePerBottle: number;
+  appliedRatePerBottle: number;
+  rateOverridden: boolean;
+  overrideReason?: string;
+  discountAmount: number;
+  taxPercent: number;
+  taxAmount: number;
+  costPerBottleSnapshot: number;
+  lineTotal: number;
+}
+
+export interface LiquorWholesaleSale {
+  id: string;
+  billNumber: string;
+  saleDate: string; // YYYY-MM-DD
+  wholesalePartyId: string;
+  wholesalePartyName: string;
+  partyGstin?: string;
+  items: LiquorWholesaleSaleItem[];
+  totalBottles: number;
+  subtotal: number;
+  discountTotal: number;
+  taxTotal: number;
+  otherCharges: number;
+  totalAmount: number;
+  paymentStatus: 'paid' | 'partial' | 'unpaid';
+  paymentMode: 'cash' | 'upi' | 'bank' | 'card' | 'credit';
+  paidAmount: number;
+  outstandingAmount: number;
+  notes: string;
+  status: 'posted' | 'cancelled';
+  createdBy: string;
+  createdAt: string;
+  cancelledBy?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
+}
+
+export interface LiquorCounterSaleItem {
+  productId: string;
+  brandName: string;
+  productName: string;
+  sizeMl: number;
+  sizeLabel: string;
+  bottlesPerCase: number;
+  quantityBottles: number;
+  ratePerBottle: number;
+  discountAmount: number;
+  costPerBottleSnapshot: number;
+  lineTotal: number;
+}
+
+export interface LiquorCounterSale {
+  id: string;
+  receiptNumber: string;
+  saleDate: string; // YYYY-MM-DD
+  shiftLabel: string;
+  entryType: 'daily_aggregate' | 'formal_bill';
+  customerName?: string;
+  customerMobile?: string;
+  items: LiquorCounterSaleItem[];
+  totalBottles: number;
+  subtotal: number;
+  discountTotal: number;
+  totalAmount: number;
+  cashAmount: number;
+  upiAmount: number;
+  bankAmount: number;
+  cardAmount: number;
+  notes: string;
+  status: 'posted' | 'cancelled';
+  createdBy: string;
+  createdAt: string;
+  cancelledBy?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
+}
+
+export type LiquorStockMovementType =
+  | 'opening'
+  | 'purchase'
+  | 'purchase_edit'
+  | 'purchase_cancel'
+  | 'wholesale_sale'
+  | 'wholesale_cancel'
+  | 'counter_sale'
+  | 'counter_cancel'
+  | 'sale_return'
+  | 'purchase_return'
+  | 'adjustment'
+  | 'breakage';
+
+export interface LiquorStockMovement {
+  id: string;
+  movementDate: string; // YYYY-MM-DD
+  productId: string;
+  brandName: string;
+  productName: string;
+  sizeMl: number;
+  bottlesPerCase: number;
+  movementType: LiquorStockMovementType;
+  quantityDeltaBottles: number;
+  balanceAfterBottles: number;
+  unitCostPerBottle: number;
+  referenceType: string;
+  referenceId: string;
+  referenceNumber: string;
+  partyName?: string;
+  reason?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface LiquorReturnItem {
+  productId: string;
+  brandName: string;
+  productName: string;
+  sizeMl: number;
+  bottlesPerCase: number;
+  quantityBottles: number;
+  ratePerBottle: number;
+  lineTotal: number;
+}
+
+export interface LiquorReturn {
+  id: string;
+  returnNumber: string;
+  returnType: 'sale_return' | 'purchase_return';
+  returnDate: string; // YYYY-MM-DD
+  originalReferenceId: string;
+  originalReferenceNumber: string;
+  partyId?: string;
+  partyName: string;
+  items: LiquorReturnItem[];
+  totalBottles: number;
+  totalAmount: number;
+  settlementMode: 'adjust_ledger' | 'cash' | 'upi' | 'bank';
+  reason: string;
+  status: 'posted';
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface LiquorPayment {
+  id: string;
+  paymentNumber: string;
+  direction: 'receive_wholesale' | 'pay_supplier';
+  paymentDate: string; // YYYY-MM-DD
+  partyId: string;
+  partyName: string;
+  billId?: string;
+  billNumber?: string;
+  amount: number;
+  paymentMode: 'cash' | 'upi' | 'bank' | 'card';
+  referenceNo?: string;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface LiquorClosingProductSnapshot {
+  productId: string;
+  brandName: string;
+  productName: string;
+  sizeMl: number;
+  sizeLabel: string;
+  bottlesPerCase: number;
+  openingBottles: number;
+  purchaseBottles: number;
+  saleReturnBottles: number;
+  wholesaleBottles: number;
+  counterBottles: number;
+  purchaseReturnBottles: number;
+  adjustmentBottles: number;
+  calculatedClosingBottles: number;
+  physicalClosingBottles: number;
+  varianceBottles: number;
+  landedCostPerBottle: number;
+  stockValue: number;
+  varianceValue: number;
+}
+
+export interface LiquorDailyClosing {
+  id: string;
+  closingNumber: string;
+  closingDate: string; // YYYY-MM-DD
+  cutoffTime: string; // HH:mm
+  status: 'finalized' | 'reversed';
+  productSnapshots: LiquorClosingProductSnapshot[];
+  openingStockBottles: number;
+  purchaseBottles: number;
+  wholesaleBottles: number;
+  counterBottles: number;
+  returnsNetBottles: number;
+  adjustmentsBottles: number;
+  calculatedClosingBottles: number;
+  physicalClosingBottles: number;
+  varianceBottles: number;
+  varianceValue: number;
+  stockValuationClosing: number;
+  wholesaleSalesTotal: number;
+  counterSalesTotal: number;
+  totalSales: number;
+  cashTotal: number;
+  upiTotal: number;
+  bankTotal: number;
+  cardTotal: number;
+  creditSalesTotal: number;
+  purchaseTotal: number;
+  tcsTotal: number;
+  purchaseExpensesTotal: number;
+  operatingExpensesTotal: number;
+  receivablesTotal: number;
+  payablesTotal: number;
+  cogsTotal: number;
+  grossProfit: number;
+  netProfit: number;
+  notes: string;
+  closedBy: string;
+  closedAt: string;
+  reopenedBy?: string;
+  reopenedAt?: string;
+  reopenReason?: string;
+}
+
+export interface LiquorAuditLog {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  referenceNumber?: string;
+  summary: string;
+  reason?: string;
+  details?: Record<string, any>;
+  actorUsername: string;
+  actorName: string;
+  actorRole: string;
+  createdAt: string;
+}
+
+export interface LiquorShopState {
+  settings: LiquorSettings;
+  products: LiquorProduct[];
+  suppliers: LiquorSupplier[];
+  purchases: LiquorPurchase[];
+  wholesaleParties: LiquorWholesaleParty[];
+  rateCards: LiquorRateCard[];
+  rateOverrides: LiquorRateOverrideLog[];
+  wholesaleSales: LiquorWholesaleSale[];
+  counterSales: LiquorCounterSale[];
+  stockMovements: LiquorStockMovement[];
+  returns: LiquorReturn[];
+  payments: LiquorPayment[];
+  dailyClosings: LiquorDailyClosing[];
+  auditLogs: LiquorAuditLog[];
 }
 
 export interface InstallStatus {
@@ -572,6 +1139,9 @@ export interface DatabaseState {
   users?: UserAccount[];
   transactions: MiscTransaction[];
   tables?: RestaurantTable[];
+  kitchenConsumptions?: KitchenStockIssue[];
+  serviceJobs?: ServiceJobCard[];
+  liquorShop?: LiquorShopState;
   installStatus?: InstallStatus;
 }
 
@@ -583,7 +1153,7 @@ export interface BarcodeEntry {
 }
 
 export interface BusinessTypeOption {
-  id: 'kirana' | 'krishi_seva' | 'garment' | 'medical' | 'wine_shop' | 'restaurant' | 'electronics' | 'mall' | 'general';
+  id: 'kirana' | 'krishi_seva' | 'garment' | 'medical' | 'wine_shop' | 'liquor_shop' | 'restaurant' | 'electronics' | 'mall' | 'service_center' | 'general';
   label: string;
   desc: string;
 }
@@ -592,11 +1162,13 @@ export const BUSINESS_TYPES: BusinessTypeOption[] = [
   { id: "kirana", label: "Kirana & Grocery Provisions", desc: "Pantry items, loose & packed grocery foods, weighing scale integration, and multi-tier pricing." },
   { id: "krishi_seva", label: "Krishi Seva Kendra (Agri Inputs & Fertilizer)", desc: "Fertilizer, seed & pesticide licenses, farmer details, batch/lot tracking, brand schemes." },
   { id: "medical", label: "Medical Store & Pharmacy", desc: "Drug License (D.L.), batch number, expiry alerts, strip-to-tablet dispensing, Schedule H1 registers." },
-  { id: "wine_shop", label: "Wine Shop & Liquor Store", desc: "Bottle sizing (180ml, 375ml, 750ml), case-to-bottle conversion, excise daily register." },
+  { id: "liquor_shop", label: "Liquor Shop / Wine Shop (Complete Operations)", desc: "Brand/size SKUs, case+bottle stock & landed cost, TCS & purchase expenses, wholesale rate cards, counter sales, daily 10 PM closing & 19 reports." },
+  { id: "wine_shop", label: "Wine Shop & Liquor Store (Classic POS)", desc: "Bottle sizing (180ml, 375ml, 750ml), case-to-bottle conversion, classic POS layout." },
   { id: "restaurant", label: "Restaurant, Cafe & Food Services", desc: "Table layouts, dine-in vs takeaway, Kitchen Order Tickets (KOT), veg/non-veg food modifiers." },
   { id: "garment", label: "Garments, Textiles & Footwear", desc: "Size, color, brand, article design codes, fashion matrix barcodes." },
   { id: "electronics", label: "Electronics & Hardware", desc: "Serial & IMEI numbers, warranty tracking, tech components, high-value invoicing." },
   { id: "mall", label: "Supermarket & Departmental Store", desc: "High-speed multi-counter barcode scanning, section billing, loose & packed catalogs." },
+  { id: "service_center", label: "Service Centre & Repair Shop", desc: "Job cards, repair tracking, spare parts & labour billing, warranty tracking, and technician assignment." },
   { id: "general", label: "General Retail & Wholesale Trade", desc: "Flexible point-of-sale, wholesale & retail dual pricing, custom stock units." }
 ];
 

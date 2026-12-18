@@ -32,15 +32,20 @@ interface AccessControlViewProps {
 const MODULE_KEYS = [
   { id: "dashboard", label: "Dashboard Overview", desc: "Interactive charts, low stock visual metrics, and daily turnover totals." },
   { id: "parties", label: "Parties (Ledger Accounts)", desc: "Register clients/suppliers, outstanding books, state logs and supplier routes." },
-  { id: "items", label: "Items (Stock Catalog)", desc: "Maintain inventory records, update barcodes, buy/sell rates, units and taxation." },
+  { id: "items", label: "Items / Menu Catalog", desc: "Maintain inventory/menu dishes, rates, units, kitchen stations, and taxation." },
+  { id: "tables", label: "Restaurant Tables & Floor", desc: "View dining floor, take table orders, print KOTs, and mark tables cleaned." },
   { id: "quotations", label: "Quotations & Estimates", desc: "Create, view, edit client price quotations, manage validity and convert to sales." },
-  { id: "sales", label: "Sales & GST Invoices", desc: "Create sales, returns, and print GST invoices in A4, A5, and Thermal layouts." },
+  { id: "sales", label: "Sales & GST Invoices", desc: "Create sales, returns, settle bills, and print invoices/KOTs." },
   { id: "challans", label: "Delivery Challans", desc: "Dispatch inventory goods, generate transport passes, and track physical shipments." },
+  { id: "service_centre", label: "Service Centre & Job Cards", desc: "Manage repair intake job cards, diagnostics, spare parts & labour billing." },
   { id: "purchases", label: "Purchases (Bills)", desc: "Draft procurement listings, purchase logs, and incoming inventory audits." },
+  { id: "offers", label: "Offers & Schemes", desc: "Configure loyalty points, discounts, cashback and store schemes." },
   { id: "transactions", label: "Incomes & Expenses Logs", desc: "File daily business operations, workspace expenditures, wages and utility charges." },
   { id: "reports", label: "Tax & Financial Reports", desc: "Breakdown of ledger audits, tax sheets, state supply breakdowns, and HSN-wise sums." },
+  { id: "liquor_rate_cards", label: "Liquor Wholesale Rate Cards & Overrides", desc: "Manage party-wise liquor rate cards and authorize wholesale rate overrides." },
+  { id: "liquor_daily_closing", label: "Liquor Daily Closing & Day Reopen", desc: "Finalize end-of-day stock closing, record physical counts, and authorize closed-day reopens." },
   { id: "access_control", label: "User Access Control", desc: "Set administrative logins, manage operator identities, and edit modular checkboxes." },
-  { id: "settings", label: "Business Settings & DB", desc: "Modify local business profile, company signatures, and trigger database backups." }
+  { id: "settings", label: "Business Settings & DB", desc: "Modify local business profile, printers, LAN access, and database backups." }
 ];
 
 export default function AccessControlView({ activeSession, onUpdateSession }: AccessControlViewProps) {
@@ -63,17 +68,43 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
 
   const defaultPerms = (role: string) => {
+    if (role === "waiter") {
+      const none = { view: false, create: false, update: false, delete: false };
+      return {
+        dashboard: { ...none },
+        parties: { ...none },
+        items: { view: true, create: false, update: false, delete: false },
+        tables: { view: true, create: false, update: true, delete: false },
+        quotations: { ...none },
+        sales: { view: true, create: false, update: true, delete: false },
+        challans: { ...none },
+        service_centre: { ...none },
+        purchases: { ...none },
+        offers: { ...none },
+        transactions: { ...none },
+        reports: { ...none },
+        liquor_rate_cards: { ...none },
+        liquor_daily_closing: { ...none },
+        access_control: { ...none },
+        settings: { ...none }
+      };
+    }
     const isElevated = role === "owner" || role === "admin" || role === "manager";
     return {
       dashboard: { view: true, create: isElevated, update: isElevated, delete: isElevated },
       parties: { view: true, create: true, update: true, delete: isElevated },
       items: { view: true, create: true, update: true, delete: isElevated },
+      tables: { view: true, create: true, update: true, delete: isElevated },
       quotations: { view: true, create: true, update: true, delete: isElevated },
       sales: { view: true, create: true, update: true, delete: isElevated },
       challans: { view: true, create: true, update: true, delete: isElevated },
+      service_centre: { view: true, create: true, update: true, delete: isElevated },
       purchases: { view: true, create: true, update: true, delete: isElevated },
+      offers: { view: true, create: isElevated, update: isElevated, delete: isElevated },
       transactions: { view: true, create: true, update: true, delete: isElevated },
       reports: { view: isElevated, create: isElevated, update: isElevated, delete: isElevated },
+      liquor_rate_cards: { view: true, create: isElevated, update: isElevated, delete: isElevated },
+      liquor_daily_closing: { view: true, create: true, update: isElevated, delete: isElevated },
       access_control: { view: isElevated, create: isElevated, update: isElevated, delete: isElevated },
       settings: { view: isElevated, create: isElevated, update: isElevated, delete: isElevated }
     };
@@ -178,7 +209,7 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
       return;
     }
 
-    const nextRole = currentRole === "owner" ? "staff" : "owner";
+    const nextRole = currentRole === "staff" ? "waiter" : currentRole === "waiter" ? "owner" : "staff";
     const nextPerms = defaultPerms(nextRole);
 
     try {
@@ -466,8 +497,9 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
                 onChange={(e) => setNewRole(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-200 focus:border-indigo-500 rounded-lg text-xs outline-none bg-slate-50 font-semibold"
               >
-                <option value="staff">Staff Access (Defaults to read/create/edit)</option>
-                <option value="owner">Owner Admin (Full Ledger & access management)</option>
+                <option value="staff">Staff Access (Counter Billing & Inventory)</option>
+                <option value="waiter">Waiter (Restaurant Tables, KOT & Menu Only)</option>
+                <option value="owner">Owner Admin (Full Ledger & Access Management)</option>
               </select>
             </div>
 
@@ -546,10 +578,12 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
                       <td className="py-3.5 px-4">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase font-mono ${
                           u.role === "owner" 
-                            ? "bg-amber-50 text-amber-700 border border-amber-250/20" 
+                            ? "bg-amber-50 text-amber-700 border border-amber-200" 
                             : u.role === "admin"
-                              ? "bg-indigo-50 text-indigo-700 border border-indigo-250/20"
-                              : "bg-teal-50 text-teal-700 border border-teal-250/20"
+                              ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                              : u.role === "waiter"
+                                ? "bg-sky-50 text-sky-700 border border-sky-200"
+                                : "bg-teal-50 text-teal-700 border border-teal-200"
                         }`}>
                           {u.role}
                         </span>

@@ -19,9 +19,14 @@ import DeliveryChallansView from "./components/DeliveryChallansView";
 import QuotationsView from "./components/QuotationsView";
 import GodownsView from "./components/GodownsView";
 import TablesView from "./components/TablesView";
+import CustomerTableOrderView from "./components/CustomerTableOrderView";
 import OffersView from "./components/OffersView";
 import InstallSetupView from "./components/InstallSetupView";
-import { DatabaseState, Invoice, Item, Party, BusinessProfile, MiscTransaction, DeliveryChallan, Quotation, QuotationStatus, Godown, StockTransferVoucher, RestaurantTable, OfferScheme } from "./types";
+import ServiceCentreView from "./components/ServiceCentreView";
+import SaasDemoVideoModal from "./components/SaasDemoVideoModal";
+import LiquorWorkspace from "./components/liquor/LiquorWorkspace";
+import { LiquorWorkspaceTab } from "./components/liquor/liquorApi";
+import { DatabaseState, Invoice, Item, Party, BusinessProfile, MiscTransaction, DeliveryChallan, Quotation, QuotationStatus, Godown, StockTransferVoucher, RestaurantTable, OfferScheme, ServiceJobCard } from "./types";
 import { RefreshCw, LogOut, Menu } from "lucide-react";
 import { APP_VERSION } from "./version";
 import MunimjiDrawer from "./components/MunimjiDrawer";
@@ -32,7 +37,15 @@ import {
 } from "./services/googleDriveBackup";
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<string>("dashboard");
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    try {
+      const savedSess = localStorage.getItem("billingonhand_session") || localStorage.getItem("vyapaar_session");
+      if (savedSess) {
+        return sessionStorage.getItem("billingonhand_active_tab") || "dashboard";
+      }
+    } catch {}
+    return "dashboard";
+  });
   const [dbState, setDbState] = useState<DatabaseState | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
@@ -41,6 +54,7 @@ export default function App() {
   const [session, setSession] = useState<{ username: string; name: string; role: string; token: string; permissions?: any } | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
   const isInitialDbLoad = React.useRef(true);
+  const hasLoadedDbRef = React.useRef(false);
   const autoBackupTimerRef = React.useRef<any>(null);
   const [updateBanner, setUpdateBanner] = useState<{
     state: "available" | "downloading" | "downloaded" | "reloading" | "installing";
@@ -50,6 +64,7 @@ export default function App() {
   } | null>(null);
   const [isMunimjiOpen, setIsMunimjiOpen] = useState<boolean>(false);
   const [activeTableForPOS, setActiveTableForPOS] = useState<RestaurantTable | null>(null);
+  const [isDemoVideoOpen, setIsDemoVideoOpen] = useState<boolean>(false);
 
   // Autonomous Continuous Auto-Updater Engine (Desktop Electron & Web)
   useEffect(() => {
@@ -196,17 +211,26 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryAttempt, setRetryAttempt] = useState<number>(0);
 
+  useEffect(() => {
+    if (session) {
+      try {
+        sessionStorage.setItem("billingonhand_active_tab", activeTab);
+      } catch {}
+    }
+  }, [activeTab, session]);
+
   // Fetch full data state from Express JSON API with resilient retry
   const fetchState = async (isRetry = false) => {
-    if (!isRetry) setIsLoading(true);
+    if (!isRetry && !hasLoadedDbRef.current) setIsLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch("/api/db");
+      const res = await fetch("/api/db", { cache: "no-store" });
       if (!res.ok) throw new Error(`Server status ${res.status}: Failed to read database`);
       const data: DatabaseState = await res.json();
       if (!data || typeof data !== "object") {
         throw new Error("Invalid database format received");
       }
+      hasLoadedDbRef.current = true;
       setDbState(data);
       setLoadError(null);
       setRetryAttempt(0);
@@ -232,7 +256,11 @@ export default function App() {
     const saved = localStorage.getItem("billingonhand_session") || localStorage.getItem("vyapaar_session");
     if (saved) {
       try {
-        setSession(JSON.parse(saved));
+        const parsedSess = JSON.parse(saved);
+        setSession(parsedSess);
+        if (parsedSess?.role === "waiter" || (parsedSess?.permissions?.dashboard?.view === false && parsedSess?.permissions?.tables?.view !== false)) {
+          setActiveTab(prev => (prev === "dashboard" ? "tables" : prev));
+        }
       } catch (err) {
         localStorage.removeItem("billingonhand_session");
         localStorage.removeItem("vyapaar_session");
@@ -240,6 +268,39 @@ export default function App() {
     }
     fetchState();
   }, []);
+
+  // Ensure every business mode stays strictly inside its permitted navigation tabs
+  useEffect(() => {
+    const bType = dbState?.business?.businessType;
+    if (!bType) return;
+    if (bType === "liquor_shop") {
+      if (!activeTab.startsWith("liquor_") && activeTab !== "access_control" && activeTab !== "settings") {
+        setActiveTab("liquor_dashboard");
+      }
+      return;
+    }
+    if (activeTab.startsWith("liquor_")) {
+      setActiveTab("dashboard");
+      return;
+    }
+    if (bType !== "restaurant" && activeTab === "tables") {
+      setActiveTab("dashboard");
+      return;
+    }
+    if (bType !== "service_center" && activeTab === "service_centre") {
+      setActiveTab("dashboard");
+    }
+  }, [dbState?.business?.businessType, activeTab]);
+
+  // Multi-device live sync polling in Restaurant mode (tables, POS & KOT state across Waiters & Cashiers)
+  useEffect(() => {
+    if (!session || dbState?.business?.businessType !== "restaurant") return;
+    if (activeTab === "settings" || activeTab === "access_control") return;
+    const pollTimer = setInterval(() => {
+      fetchState(true);
+    }, 5000);
+    return () => clearInterval(pollTimer);
+  }, [session, dbState?.business?.businessType, activeTab]);
 
   // Google Drive Cloud Backup Service Initialization
   useEffect(() => {
@@ -398,6 +459,40 @@ export default function App() {
     await fetchState(true);
   };
 
+  const handleSaveServiceJob = async (job: ServiceJobCard) => {
+    const res = await fetch("/api/service/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(job)
+    });
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      throw new Error("Service endpoint did not return JSON. Please refresh or restart the server.");
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.job) {
+      throw new Error(data.error || "Failed to save service job card.");
+    }
+    if (Array.isArray(data.serviceJobs)) {
+      setDbState(prev => (prev ? { ...prev, serviceJobs: data.serviceJobs } : prev));
+    }
+    await fetchState(true);
+  };
+
+  const handleDeleteServiceJob = async (jobId: string) => {
+    const res = await fetch(`/api/service/jobs/${encodeURIComponent(jobId)}`, {
+      method: "DELETE"
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Failed to delete service job card.");
+    }
+    if (Array.isArray(data.serviceJobs)) {
+      setDbState(prev => (prev ? { ...prev, serviceJobs: data.serviceJobs } : prev));
+    }
+    await fetchState(true);
+  };
+
   // Promotional Offers & Schemes Handlers
   const handleSaveOffer = async (offer: OfferScheme) => {
     const res = await fetch("/api/offers", {
@@ -444,7 +539,7 @@ export default function App() {
       });
       if (res.ok) {
         const result = await res.json();
-        await fetchState();
+        await fetchState(true);
         // Automatically trigger print popup mockup on newly booked invoice!
         setSelectedInvoice(result.invoice);
       } else {
@@ -910,6 +1005,11 @@ export default function App() {
   // Derive warning tallies for sidebar notifications
   const lowStockCount = useMemo(() => {
     if (!dbState) return 0;
+    if (dbState.business?.businessType === "liquor_shop") {
+      return (dbState.liquorShop?.products || []).filter(
+        p => p.isActive && p.stockBottles <= p.minStockAlertBottles
+      ).length;
+    }
     const isRestaurant = dbState.business?.businessType === "restaurant";
     return dbState.items.filter(item => {
       if (isRestaurant) {
@@ -922,6 +1022,9 @@ export default function App() {
 
   const unpaidCount = useMemo(() => {
     if (!dbState) return 0;
+    if (dbState.business?.businessType === "liquor_shop") {
+      return (dbState.liquorShop?.wholesaleParties || []).filter(w => w.currentBalance > 0).length;
+    }
     return dbState.parties.filter(p => p.currentBalance > 0).length;
   }, [dbState]);
 
@@ -980,6 +1083,17 @@ export default function App() {
     );
   }
 
+  // Dedicated Isolated Guest Table Menu & Ordering Gate
+  // If the user arrived via a table QR code link (?table=... or ?tableId=... or /customer.html)
+  // NEVER render the main ERP software, even if this device is authenticated!
+  const urlParams = new URLSearchParams(window.location.search);
+  const tableQuery = urlParams.get("table") || urlParams.get("tableId");
+  const isTableOrderRoute = !!tableQuery || window.location.pathname.includes("customer") || window.location.pathname.includes("table-order");
+
+  if (isTableOrderRoute) {
+    return <CustomerTableOrderView tableId={tableQuery || undefined} />;
+  }
+
   // First-time installation business mode selection & permanent lock
   if (dbState.installStatus && dbState.installStatus.businessModeLocked === false) {
     return (
@@ -995,7 +1109,16 @@ export default function App() {
 
   // Authentication gate
   if (!session) {
-    return <LoginView onLoginSuccess={(sess) => setSession(sess)} />;
+    return (
+      <LoginView
+        onLoginSuccess={(sess) => {
+          setSession(sess);
+          if (sess?.role === "waiter" || (sess?.permissions?.dashboard?.view === false && sess?.permissions?.tables?.view !== false)) {
+            setActiveTab("tables");
+          }
+        }}
+      />
+    );
   }
 
   // Find related contact for printable receipt
@@ -1024,6 +1147,7 @@ export default function App() {
         onClose={() => setMobileSidebarOpen(false)}
         sessionRole={session?.role}
         sessionPermissions={session?.permissions}
+        onOpenDemoVideo={() => setIsDemoVideoOpen(true)}
       />
 
       {/* Main Dynamic View Panels - Shifted right by 272px (w-68) on large screens */}
@@ -1058,6 +1182,8 @@ export default function App() {
                 onClick={() => {
                   localStorage.removeItem("billingonhand_session");
                   localStorage.removeItem("vyapaar_session");
+                  try { sessionStorage.removeItem("billingonhand_active_tab"); } catch {}
+                  setActiveTab("dashboard");
                   setSession(null);
                 }}
                 className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
@@ -1110,7 +1236,21 @@ export default function App() {
         )}
 
         {/* Core Screen Router */}
-        <div id="v-active-canvas" className={`p-3 sm:p-5 lg:p-6 w-full mx-auto flex-1 print:p-0 ${activeTab === "sales" || activeTab === "purchases" ? "max-w-full 2xl:max-w-[1800px]" : "max-w-7xl"}`}>
+        <div id="v-active-canvas" className={`p-3 sm:p-5 lg:p-6 w-full mx-auto flex-1 print:p-0 ${activeTab === "sales" || activeTab === "purchases" || activeTab.startsWith("liquor_") ? "max-w-full 2xl:max-w-[1800px]" : "max-w-7xl"}`}>
+          {dbState.business?.businessType === "liquor_shop" && activeTab.startsWith("liquor_") && (
+            <LiquorWorkspace
+              activeTab={activeTab as LiquorWorkspaceTab}
+              onNavigateTab={(tab) => {
+                setActiveTab(tab);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              token={session.token}
+              userRole={session.role}
+              permissions={session.permissions}
+              onRefreshParentDb={() => fetchState(true)}
+            />
+          )}
+
           {activeTab === "dashboard" && (
             <DashboardView
               items={dbState.items}
@@ -1130,9 +1270,11 @@ export default function App() {
               items={dbState.items}
               onSaveItem={handleSaveItem}
               onDeleteItem={handleDeleteItem}
-              onRefreshDb={fetchState}
+              onRefreshDb={() => fetchState(true)}
               permissions={session?.permissions?.items}
               business={dbState.business}
+              kitchenConsumptions={dbState.kitchenConsumptions || []}
+              sessionName={session?.name}
             />
           )}
 
@@ -1207,6 +1349,9 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}
               permissions={session?.permissions?.sales}
+              sessionRole={session?.role}
+              sessionName={session?.name}
+              sessionUsername={session?.username}
             />
           )}
 
@@ -1258,8 +1403,10 @@ export default function App() {
               onSaveTable={handleSaveTable}
               onDeleteTable={handleDeleteTable}
               onSeedTables={handleSeedTables}
+              permissions={session?.permissions?.tables}
+              sessionRole={session?.role}
               onOpenTablePOS={(t) => {
-                setActiveTableForPOS(t);
+                setActiveTableForPOS({ ...t });
                 setActiveTab("sales");
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}
@@ -1322,6 +1469,22 @@ export default function App() {
             />
           )}
 
+          {activeTab === "service_centre" && (
+            <ServiceCentreView
+              serviceJobs={dbState.serviceJobs || []}
+              items={dbState.items}
+              parties={dbState.parties}
+              godowns={dbState.godowns || []}
+              business={dbState.business}
+              onSaveJob={handleSaveServiceJob}
+              onDeleteJob={handleDeleteServiceJob}
+              onSaveInvoice={async (inv) => {
+                await handleSaveInvoice(inv);
+              }}
+              onRefreshDb={() => fetchState(true)}
+            />
+          )}
+
           {activeTab === "access_control" && (
             <AccessControlView 
               activeSession={session} 
@@ -1366,6 +1529,7 @@ export default function App() {
           else if (["reports", "report", "analytics", "daybook", "gstr"].includes(t)) setActiveTab("reports");
           else if (["offers", "offer", "schemes", "scheme", "discounts", "cashback"].includes(t)) setActiveTab("offers");
           else if (["tables", "table", "dining"].includes(t)) setActiveTab("tables");
+          else if (["service_centre", "service", "jobs", "repair", "repairs"].includes(t)) setActiveTab("service_centre");
           else if (["settings", "setting", "profile", "backup"].includes(t)) setActiveTab("settings");
           else if (["access_control", "users", "user", "permissions"].includes(t)) setActiveTab("access_control");
           else setActiveTab("dashboard");

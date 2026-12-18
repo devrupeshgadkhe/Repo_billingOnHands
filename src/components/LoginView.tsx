@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 
 interface LoginViewProps {
-  onLoginSuccess: (session: { username: string; name: string; role: string; token: string }) => void;
+  onLoginSuccess: (session: { username: string; name: string; role: string; token: string; permissions?: any }) => void;
 }
 
 export default function LoginView({ onLoginSuccess }: LoginViewProps) {

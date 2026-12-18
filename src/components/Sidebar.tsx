@@ -22,7 +22,18 @@ import {
   Utensils,
   UtensilsCrossed,
   Tag,
-  X
+  Wrench,
+  X,
+  Film,
+  Wine,
+  ClipboardList,
+  Percent,
+  Package,
+  Sliders,
+  ShoppingBag,
+  ArrowLeftRight,
+  Clock,
+  BarChart3
 } from "lucide-react";
 import { BusinessProfile } from "../types.js";
 import { APP_VERSION } from "../version";
@@ -40,6 +51,7 @@ interface SidebarProps {
   onClose: () => void;
   sessionRole?: string;
   sessionPermissions?: any;
+  onOpenDemoVideo?: () => void;
 }
 
 export default function Sidebar({
@@ -54,7 +66,8 @@ export default function Sidebar({
   isOpen,
   onClose,
   sessionRole,
-  sessionPermissions
+  sessionPermissions,
+  onOpenDemoVideo
 }: SidebarProps) {
   const [runtimeVersion, setRuntimeVersion] = React.useState<string>(APP_VERSION);
 
@@ -71,40 +84,64 @@ export default function Sidebar({
     }
   }, []);
 
-  const menuItems = [
-    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, badge: 0 },
-    { id: "parties", label: "Parties", icon: Users, badge: unpaidCount },
-    {
-      id: "items",
-      label: business?.businessType === "restaurant" ? "Menu Items" : "Items & Stock",
-      icon: business?.businessType === "restaurant" ? Utensils : PackageCheck,
-      badge: lowStockCount
-    },
-    ...((business?.businessType === 'restaurant' || activeTab === 'tables') ? [
-      { id: "tables", label: "Restaurant Tables", icon: UtensilsCrossed, badge: 0 }
-    ] : []),
-    { id: "sales", label: "Sales & POS", icon: ReceiptIndianRupee, badge: 0 },
-    { id: "godowns", label: "Godowns & Stock", icon: Building, badge: 0 },
-    { id: "quotations", label: "Quotations", icon: FileText, badge: pendingQuotationsCount || 0 },
-    { id: "challans", label: "Delivery Challans", icon: Truck, badge: pendingChallansCount || 0 },
-    { id: "purchases", label: "Purchase Bills", icon: Building2, badge: 0 },
-    { id: "offers", label: "Offers & Schemes", icon: Tag, badge: 0 },
-    { id: "transactions", label: "Income & Expenses", icon: Coins, badge: 0 },
-    { id: "reports", label: "Reports & GST", icon: FileSpreadsheet, badge: 0 },
-  ];
+  const isLiquorShop = business?.businessType === "liquor_shop";
 
-  // If user is owner or admin, append the User Access module
-  if (sessionRole === "owner" || sessionRole === "admin" || sessionRole === "manager") {
-    menuItems.push({ id: "access_control", label: "User Access", icon: ShieldCheck, badge: 0 });
-  }
-
-  // Always append Settings at the bottom
-  menuItems.push({ id: "settings", label: "Settings", icon: Settings, badge: 0 });
+  const menuItems: Array<{ id: string; permKey?: string; label: string; icon: any; badge: number }> = isLiquorShop
+    ? [
+        { id: "liquor_dashboard", permKey: "dashboard", label: "Dashboard", icon: LayoutDashboard, badge: 0 },
+        { id: "liquor_products", permKey: "items", label: "Products / Brand Master", icon: Wine, badge: lowStockCount },
+        { id: "liquor_suppliers", permKey: "parties", label: "Suppliers", icon: Truck, badge: 0 },
+        { id: "liquor_purchase_entry", permKey: "purchases", label: "Purchase", icon: Building2, badge: 0 },
+        { id: "liquor_purchase_bills", permKey: "purchases", label: "Purchase Bills", icon: ClipboardList, badge: 0 },
+        { id: "liquor_expenses_tcs", permKey: "purchases", label: "Purchase Expenses & TCS", icon: Percent, badge: 0 },
+        { id: "liquor_stock", permKey: "items", label: "Stock Management", icon: Package, badge: 0 },
+        { id: "liquor_wholesale_parties", permKey: "parties", label: "Wholesale Parties", icon: Users, badge: unpaidCount },
+        { id: "liquor_wholesale_rates", permKey: "liquor_rate_cards", label: "Wholesale Rates", icon: Sliders, badge: 0 },
+        { id: "liquor_wholesale_sales", permKey: "sales", label: "Wholesale Sales", icon: FileText, badge: 0 },
+        { id: "liquor_counter_sales", permKey: "sales", label: "Counter Sales", icon: ShoppingBag, badge: 0 },
+        { id: "liquor_sales_bills", permKey: "sales", label: "Sales Bills", icon: ReceiptIndianRupee, badge: 0 },
+        { id: "liquor_stock_ledger", permKey: "items", label: "Stock Ledger", icon: ArrowLeftRight, badge: 0 },
+        { id: "liquor_daily_closing", permKey: "liquor_daily_closing", label: "Daily Closing", icon: Clock, badge: 0 },
+        { id: "liquor_reports", permKey: "reports", label: "Reports", icon: BarChart3, badge: 0 },
+        ...(sessionRole === "owner" || sessionRole === "admin" || sessionRole === "manager"
+          ? [{ id: "access_control", permKey: "access_control", label: "User Access", icon: ShieldCheck, badge: 0 }]
+          : []),
+        { id: "liquor_settings", permKey: "settings", label: "Settings", icon: Settings, badge: 0 }
+      ]
+    : [
+        { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, badge: 0 },
+        { id: "parties", label: "Parties", icon: Users, badge: unpaidCount },
+        {
+          id: "items",
+          label: business?.businessType === "restaurant" ? (sessionRole === "waiter" ? "Menu Card" : "Menu Items") : "Items & Stock",
+          icon: business?.businessType === "restaurant" ? Utensils : PackageCheck,
+          badge: sessionRole === "waiter" ? 0 : lowStockCount
+        },
+        ...((business?.businessType === 'restaurant' || activeTab === 'tables') ? [
+          { id: "tables", label: "Restaurant Tables", icon: UtensilsCrossed, badge: 0 }
+        ] : []),
+        ...((business?.businessType === 'service_center' || activeTab === 'service_centre') ? [
+          { id: "service_centre", label: "Job Cards & Repairs", icon: Wrench, badge: 0 }
+        ] : []),
+        { id: "sales", label: "Sales & POS", icon: ReceiptIndianRupee, badge: 0 },
+        { id: "godowns", label: "Godowns & Stock", icon: Building, badge: 0 },
+        { id: "quotations", label: "Quotations", icon: FileText, badge: pendingQuotationsCount || 0 },
+        { id: "challans", label: "Delivery Challans", icon: Truck, badge: pendingChallansCount || 0 },
+        { id: "purchases", label: "Purchase Bills", icon: Building2, badge: 0 },
+        { id: "offers", label: "Offers & Schemes", icon: Tag, badge: 0 },
+        { id: "transactions", label: "Income & Expenses", icon: Coins, badge: 0 },
+        { id: "reports", label: "Reports & GST", icon: FileSpreadsheet, badge: 0 },
+        ...(sessionRole === "owner" || sessionRole === "admin" || sessionRole === "manager"
+          ? [{ id: "access_control", label: "User Access", icon: ShieldCheck, badge: 0 }]
+          : []),
+        { id: "settings", label: "Settings", icon: Settings, badge: 0 }
+      ];
 
   // Filter menu items dynamically according to fine-grained view permissions
   const filteredMenuItems = menuItems.filter(item => {
     if (!sessionPermissions) return true;
-    const block = sessionPermissions[item.id];
+    const permLookup = item.permKey || item.id;
+    const block = sessionPermissions[permLookup];
     if (block && typeof block === "object") {
       return block.view !== false;
     }
@@ -161,8 +198,10 @@ export default function Sidebar({
               </h2>
               <div className="flex items-center space-x-1.5 mt-0.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                <span className="text-[10px] font-mono tracking-widest text-emerald-400">
-                  {business.gstin ? "GSTIN ACTIVE" : "GST COMPLIANT"}
+                <span className="text-[10px] font-mono tracking-widest text-emerald-400 truncate">
+                  {isLiquorShop
+                    ? (business.exciseLicenseNo ? `EXCISE: ${business.exciseLicenseNo}` : "LIQUOR SHOP MODE")
+                    : (business.gstin ? "GSTIN ACTIVE" : "GST COMPLIANT")}
                 </span>
               </div>
             </div>
@@ -188,8 +227,13 @@ export default function Sidebar({
                 id={`sidebar-${item.id}-btn`}
                 key={item.id}
                 onClick={() => {
-                  setActiveTab(item.id);
-                  onClose();
+                  if (item.id === "demo_video") {
+                    onOpenDemoVideo?.();
+                    onClose();
+                  } else {
+                    setActiveTab(item.id);
+                    onClose();
+                  }
                 }}
                 className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl transition duration-155 ease-out select-none group font-medium ${
                   isActive

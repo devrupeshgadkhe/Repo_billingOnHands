@@ -23,7 +23,7 @@ import {
   Plus,
   Camera
 } from "lucide-react";
-import { Party, Item, TAX_RATES } from "../types.js";
+import { Party, Item, ItemRole, TAX_RATES } from "../types.js";
 import CameraScannerModal from "./CameraScannerModal.js";
 
 export interface ParsedItem {
@@ -36,6 +36,8 @@ export interface ParsedItem {
   gstRate: number;
   taxableAmount?: number;
   totalAmount: number;
+  trackStock?: boolean;
+  itemRole?: ItemRole;
 }
 
 export interface ParsedInvoiceData {
@@ -61,6 +63,8 @@ interface InvoiceUploadModalProps {
   onQuotaExceeded?: () => void;
   existingParties?: Party[];
   existingItems?: Item[];
+  businessType?: string;
+  txType?: 'sale' | 'purchase';
 }
 
 export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
@@ -69,8 +73,11 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
   onInvoiceParsed,
   onQuotaExceeded,
   existingParties = [],
-  existingItems = []
+  existingItems = [],
+  businessType,
+  txType = "purchase"
 }) => {
+  const isRestaurantMode = businessType === "restaurant";
   // 1. All useState hooks (must run unconditionally on every render)
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -215,6 +222,10 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
           const totalAmount = it.totalAmount !== undefined && Number(it.totalAmount) > 0
             ? Number(it.totalAmount)
             : Math.round((taxableAmount + tax) * 100) / 100;
+          const defaultTrackStock = it.trackStock !== undefined ? Boolean(it.trackStock) : true;
+          const defaultRole: ItemRole | undefined = isRestaurantMode && txType === "purchase"
+            ? (it.itemRole || (defaultTrackStock ? "purchase_item" : "menu_dish"))
+            : it.itemRole;
           return {
             ...it,
             quantity,
@@ -222,7 +233,9 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
             discount,
             gstRate,
             taxableAmount,
-            totalAmount
+            totalAmount,
+            trackStock: defaultTrackStock,
+            itemRole: defaultRole
           };
         }) : [];
 
@@ -307,6 +320,14 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
     if (!reviewedData || !reviewedData.items) return;
     const updated = [...reviewedData.items];
     updated[index] = { ...updated[index], [field]: val };
+    if (field === "trackStock" && isRestaurantMode && txType === "purchase") {
+      updated[index].itemRole = val
+        ? (updated[index].itemRole === "direct_sell" ? "direct_sell" : "purchase_item")
+        : "menu_dish";
+    }
+    if (field === "itemRole") {
+      updated[index].trackStock = val !== "menu_dish";
+    }
 
     const qty = Number(updated[index].quantity) || 1;
     const rate = Number(updated[index].rate) || 0;
@@ -434,6 +455,7 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
                   </div>
 
                   <input
+                    id="scan-bill-file-input"
                     ref={fileInputRef}
                     type="file"
                     accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -631,31 +653,64 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
 
                 {/* Items Review Table */}
                 <div className="border border-slate-200 rounded-xl overflow-hidden">
-                  <div className="bg-slate-100/90 px-4 py-2 border-b border-slate-200 flex items-center justify-between">
+                  <div className="bg-slate-100/90 px-4 py-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                       <Package className="w-4 h-4 text-emerald-600" />
                       <span>Item List ({reviewedData.items?.length || 0} Items):</span>
                     </span>
-                    <span className="text-[11px] text-slate-500 font-medium">
-                      You can adjust rate, quantity and tax before confirming
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        id="scan-all-stockable-btn"
+                        type="button"
+                        onClick={() => {
+                          if (!reviewedData) return;
+                          const allChecked = reviewedData.items.every(it => it.trackStock !== false);
+                          const nextVal = !allChecked;
+                          setReviewedData({
+                            ...reviewedData,
+                            items: reviewedData.items.map(it => ({
+                              ...it,
+                              trackStock: nextVal,
+                              itemRole: isRestaurantMode && txType === "purchase"
+                                ? (nextVal ? "purchase_item" : "menu_dish")
+                                : it.itemRole
+                            }))
+                          });
+                        }}
+                        className="px-2.5 py-1 bg-white hover:bg-emerald-50 border border-slate-300 rounded-lg text-[10px] font-bold text-slate-700 cursor-pointer"
+                      >
+                        Toggle All Stockable
+                      </button>
+                      <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
+                        Choose stock tracking & review details
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="overflow-x-auto max-h-56">
+                  <div className="overflow-x-auto max-h-60">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] uppercase font-bold sticky top-0">
                         <tr>
                           <th className="py-2 px-3">Item Name</th>
                           <th className="py-2 px-2">HSN</th>
-                          <th className="py-2 px-2 w-20">Quantity</th>
-                          <th className="py-2 px-2 w-24">Purchase Rate</th>
-                          <th className="py-2 px-2 w-20">GST %</th>
+                          <th className="py-2 px-2 w-18">Qty</th>
+                          <th className="py-2 px-2 w-22">Rate</th>
+                          <th className="py-2 px-2 w-18">GST %</th>
+                          <th className="py-2 px-2 text-center">Stockable</th>
+                          {isRestaurantMode && txType === "purchase" && (
+                            <th className="py-2 px-2">Item Role</th>
+                          )}
                           <th className="py-2 px-3 text-right">Total</th>
                           <th className="py-2 px-3 text-center">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {itemStatuses.map(({ item, exists }, idx) => (
+                        {itemStatuses.map(({ item, exists, matchedItem }, idx) => {
+                          const isStockable = item.trackStock !== undefined
+                            ? item.trackStock
+                            : (matchedItem ? matchedItem.trackStock !== false : true);
+                          const currentRole = item.itemRole || matchedItem?.itemRole || (isStockable ? "purchase_item" : "menu_dish");
+                          return (
                           <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
                             <td className="py-2 px-3">
                               <input
@@ -705,6 +760,31 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
                                 ))}
                               </select>
                             </td>
+                            <td className="py-2 px-2 text-center">
+                              <label className="inline-flex items-center justify-center cursor-pointer" title="Check if this item should track inventory stock">
+                                <input
+                                  id={`scan-item-${idx}-stockable`}
+                                  type="checkbox"
+                                  checked={Boolean(isStockable)}
+                                  onChange={(e) => handleUpdateItem(idx, "trackStock", e.target.checked)}
+                                  className="w-4 h-4 accent-emerald-600 rounded"
+                                />
+                              </label>
+                            </td>
+                            {isRestaurantMode && txType === "purchase" && (
+                              <td className="py-2 px-2">
+                                <select
+                                  id={`scan-item-${idx}-role`}
+                                  value={currentRole}
+                                  onChange={(e) => handleUpdateItem(idx, "itemRole", e.target.value as ItemRole)}
+                                  className="px-1.5 py-1 bg-white border border-slate-200 rounded text-[11px] font-bold text-slate-700"
+                                >
+                                  <option value="purchase_item">Purchase Stock (Hidden)</option>
+                                  <option value="direct_sell">Direct-Sell Drink</option>
+                                  <option value="menu_dish">Non-Stock Expense</option>
+                                </select>
+                              </td>
+                            )}
                             <td className="py-2 px-3 text-right font-bold text-slate-800">
                               ₹{formatNum(item.totalAmount)}
                             </td>
@@ -720,7 +800,8 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
                               )}
                             </td>
                           </tr>
-                        ))}
+                        );
+                        })}
                       </tbody>
                     </table>
                   </div>

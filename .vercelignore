@@ -1,0 +1,15 @@
+node_modules
+dist
+dist-desktop
+build
+data
+coverage
+playwright-report
+test-results
+.aistudio
+*.log
+.env
+.env.local
+.env.*.local
+gemini_key.txt
+gemini_keys*.txt

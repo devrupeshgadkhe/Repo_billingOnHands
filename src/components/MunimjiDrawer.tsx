@@ -602,6 +602,10 @@ export default function MunimjiDrawer({
   // Preload and cache natural Indian speech synthesis voices
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const transcriptRef = useRef<string>("");
+  const isRecordingRef = useRef<boolean>(false);
+  const accumulatedFinalTextRef = useRef<string>("");
+  const currentSessionFinalTextRef = useRef<string>("");
+  const speechRestartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const updateVoices = () => {
@@ -847,15 +851,23 @@ export default function MunimjiDrawer({
   };
 
   /**
-   * START ELECTRON-SAFE NATIVE AUDIO RECORDING (MediaRecorder)
+   * START ELECTRON-SAFE NATIVE AUDIO RECORDING (MediaRecorder + Continuous Accumulating SpeechRecognition)
    */
   const startRecording = async () => {
     try {
       console.info("🎙️ [VOICE]: Requesting microphone permission from navigator.mediaDevices...");
       setMicPermissionError(false);
+      isRecordingRef.current = true;
+      accumulatedFinalTextRef.current = "";
+      currentSessionFinalTextRef.current = "";
       transcriptRef.current = "";
       setLiveInterimText("");
       setIsRecording(true);
+
+      if (speechRestartTimerRef.current) {
+        clearTimeout(speechRestartTimerRef.current);
+        speechRestartTimerRef.current = null;
+      }
 
       let stream: MediaStream;
       try {
@@ -871,37 +883,104 @@ export default function MunimjiDrawer({
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       }
 
+      if (!isRecordingRef.current) {
+        stream.getTracks().forEach(tr => tr.stop());
+        return;
+      }
+
       console.info("✅ [VOICE]: Microphone stream acquired successfully!", stream.id);
 
-      // Web Speech API for Real-time live speech-to-text interim preview while speaking (Skip in Electron to prevent API key restrictions)
+      // Web Speech API for Real-time live speech-to-text across pauses until user clicks Stop
       const isElectronApp = Boolean((window as any).electronAPI?.isElectron);
       if (!isElectronApp) {
-        try {
-          const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-          if (SpeechRec) {
+        const startSpeechSegment = () => {
+          if (!isRecordingRef.current) return;
+          try {
+            const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+            if (!SpeechRec) return;
+
             const recognition = new SpeechRec();
             recognition.continuous = true;
             recognition.interimResults = true;
             recognition.lang = language === "hi" ? "hi-IN" : language === "en" ? "en-IN" : "mr-IN";
 
             recognition.onresult = (event: any) => {
-              let current = "";
-              for (let i = event.resultIndex; i < event.results.length; i++) {
-                current += event.results[i][0].transcript;
+              let sessionFinal = "";
+              let sessionInterim = "";
+              for (let i = 0; i < event.results.length; i++) {
+                const res = event.results[i];
+                const chunk = (res?.[0]?.transcript || "").trim();
+                if (!chunk) continue;
+                if (res.isFinal) {
+                  sessionFinal = sessionFinal ? `${sessionFinal} ${chunk}` : chunk;
+                } else {
+                  sessionInterim = sessionInterim ? `${sessionInterim} ${chunk}` : chunk;
+                }
               }
-              if (current.trim()) {
-                transcriptRef.current = current.trim();
-                setLiveInterimText(current.trim());
+
+              currentSessionFinalTextRef.current = sessionFinal.trim();
+              const combined = [
+                accumulatedFinalTextRef.current,
+                sessionFinal.trim(),
+                sessionInterim.trim()
+              ]
+                .filter(Boolean)
+                .join(" ")
+                .replace(/\s+/g, " ")
+                .trim();
+
+              if (combined) {
+                transcriptRef.current = combined;
+                setLiveInterimText(combined);
               }
             };
 
-            recognition.onerror = (e: any) => console.info("SpeechRecognition notice:", e);
+            recognition.onerror = (e: any) => {
+              console.info("SpeechRecognition notice:", e);
+            };
+
+            recognition.onend = () => {
+              // Commit segment transcript into accumulated buffer so pauses never drop prior words
+              if (currentSessionFinalTextRef.current) {
+                accumulatedFinalTextRef.current = [
+                  accumulatedFinalTextRef.current,
+                  currentSessionFinalTextRef.current
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+                  .replace(/\s+/g, " ")
+                  .trim();
+                currentSessionFinalTextRef.current = "";
+              } else if (
+                transcriptRef.current &&
+                transcriptRef.current.length > accumulatedFinalTextRef.current.length
+              ) {
+                accumulatedFinalTextRef.current = transcriptRef.current.trim();
+              }
+
+              if (accumulatedFinalTextRef.current) {
+                transcriptRef.current = accumulatedFinalTextRef.current;
+                setLiveInterimText(accumulatedFinalTextRef.current);
+              }
+
+              // Keep listening until the user explicitly clicks the Mic button again
+              if (isRecordingRef.current) {
+                speechRestartTimerRef.current = setTimeout(() => {
+                  if (isRecordingRef.current) {
+                    startSpeechSegment();
+                  }
+                }, 60);
+              }
+            };
+
             recognition.start();
             speechRecognitionRef.current = recognition;
+          } catch (speechErr) {
+            console.info("SpeechRecognition init notice:", speechErr);
           }
-        } catch (speechErr) {
-          console.info("SpeechRecognition init notice:", speechErr);
-        }
+        };
+
+        startSpeechSegment();
       }
 
       // Visualizer
@@ -961,18 +1040,25 @@ export default function MunimjiDrawer({
       console.info("🎙️ [VOICE]: MediaRecorder started with 100ms timeslice.");
     } catch (err: any) {
       console.error("❌ [VOICE ERROR]: Failed to access microphone:", err?.name || err, err?.message || err);
+      isRecordingRef.current = false;
       setIsRecording(false);
       setMicPermissionError(true);
     }
   };
 
   /**
-   * STOP RECORDING AND SEND AUDIO TO GEMINI API
+   * STOP RECORDING AND SEND COMPLETE ACCUMULATED REQUEST WHEN USER CLICKS MIC BUTTON AGAIN
    */
   const stopRecording = () => {
-    console.info("🎙️ [VOICE]: Stopping recording...");
+    console.info("🎙️ [VOICE]: Stopping recording by user click...");
+    isRecordingRef.current = false;
     setIsRecording(false);
     setAudioVolume(0);
+
+    if (speechRestartTimerRef.current) {
+      clearTimeout(speechRestartTimerRef.current);
+      speechRestartTimerRef.current = null;
+    }
 
     if (speechRecognitionRef.current) {
       try {
@@ -990,6 +1076,24 @@ export default function MunimjiDrawer({
       audioContextRef.current = null;
     }
 
+    const getFinalTranscript = () => {
+      const fromParts = [accumulatedFinalTextRef.current, currentSessionFinalTextRef.current]
+        .filter(Boolean)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const raw = transcriptRef.current ? transcriptRef.current.trim() : "";
+      const best = raw.length >= fromParts.length ? raw : fromParts;
+      return best || undefined;
+    };
+
+    const clearTranscriptRefs = () => {
+      accumulatedFinalTextRef.current = "";
+      currentSessionFinalTextRef.current = "";
+      transcriptRef.current = "";
+      setLiveInterimText("");
+    };
+
     const recorder = mediaRecorderRef.current;
     if (recorder && recorder.state !== "inactive") {
       try {
@@ -999,10 +1103,13 @@ export default function MunimjiDrawer({
       } catch {}
 
       recorder.onstop = async () => {
-        recorder.stream.getTracks().forEach(tr => tr.stop());
+        try {
+          recorder.stream?.getTracks?.().forEach(tr => tr.stop());
+        } catch {}
 
         const audioBlob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
         audioChunksRef.current = [];
+        const capturedText = getFinalTranscript();
 
         console.info("🎙️ [VOICE]: Final recorded audio blob created. Total size:", audioBlob.size, "bytes");
 
@@ -1011,27 +1118,45 @@ export default function MunimjiDrawer({
           reader.readAsDataURL(audioBlob);
           reader.onloadend = async () => {
             const base64Data = (reader.result as string)?.split(",")[1];
+            const finalCaptured = getFinalTranscript() || capturedText;
             if (base64Data) {
-              const capturedText = transcriptRef.current && transcriptRef.current.trim() ? transcriptRef.current.trim() : undefined;
-              const previewText = capturedText ? `🎙️ ${capturedText}` : (language === "en" ? "🎙️ Voice Audio Command" : "🎙️ ऑडिओ आवाज आदेश");
-              console.info("🎙️ [VOICE]: Audio base64 payload ready, sending command to backend with transcript:", capturedText || "None");
+              const previewText = finalCaptured ? `🎙️ ${finalCaptured}` : (language === "en" ? "🎙️ Voice Audio Command" : "🎙️ ऑडिओ आवाज आदेश");
+              console.info("🎙️ [VOICE]: Audio base64 payload ready, sending command to backend with transcript:", finalCaptured || "None");
               await handleProcessCommand({
-                text: capturedText,
+                text: finalCaptured,
                 audioBase64: base64Data,
                 mimeType: audioBlob.type || "audio/webm",
                 userSpokenPreview: previewText
               });
-            } else {
-              console.warn("⚠️ [VOICE WARNING]: Failed to extract base64 from audio blob.");
+            } else if (finalCaptured) {
+              await handleProcessCommand({
+                text: finalCaptured,
+                userSpokenPreview: `🎙️ ${finalCaptured}`
+              });
             }
-            transcriptRef.current = "";
-            setLiveInterimText("");
+            clearTranscriptRefs();
           };
+        } else if (capturedText) {
+          await handleProcessCommand({
+            text: capturedText,
+            userSpokenPreview: `🎙️ ${capturedText}`
+          });
+          clearTranscriptRefs();
         } else {
           console.warn("⚠️ [VOICE WARNING]: Captured audio blob was empty (0 bytes).");
+          clearTranscriptRefs();
         }
       };
       recorder.stop();
+    } else {
+      const capturedText = getFinalTranscript();
+      clearTranscriptRefs();
+      if (capturedText) {
+        handleProcessCommand({
+          text: capturedText,
+          userSpokenPreview: `🎙️ ${capturedText}`
+        });
+      }
     }
   };
 
@@ -1358,6 +1483,7 @@ export default function MunimjiDrawer({
         )}
 
         <button
+          id="munimji-floating-btn"
           onClick={() => {
             if (isOpen) {
               onClose();
@@ -1897,7 +2023,7 @@ export default function MunimjiDrawer({
                   <span>{t.listeningNotice}</span>
                   <span className="font-mono">{audioVolume}%</span>
                 </div>
-                <div className="text-xs text-slate-800 font-medium">
+                <div id="munimji-live-transcript" className="text-xs text-slate-800 font-medium">
                   {liveInterimText || t.speakingNotice}
                 </div>
               </div>
@@ -1953,6 +2079,7 @@ export default function MunimjiDrawer({
 
             {/* ELECTRON-PROOF VOICE RECORDING BUTTON */}
             <button
+              id="munimji-mic-btn"
               type="button"
               onClick={() => {
                 if (isRecording) {

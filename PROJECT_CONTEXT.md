@@ -176,6 +176,9 @@
 * `src/components/SettingsView.tsx` - Business profile, locked business mode summary, thermal bill designer, loyalty config, and automated EOD email reports.
 * `src/components/MunimjiDrawer.tsx` - Digital Munimji AI floating voice assistant drawer.
 * `src/services/munimjiClient.ts` - Frontend client service for voice recording, streaming, and command processing.
+* `src/server/localSyncReadiness.ts` - Local `clientId`/`deviceId` readiness, dormant remote-only outbox, pre-migration validator, and `/api/cloud-sync/*` endpoints.
+* `src/server/cloud/syncService.ts` & `syncRoutes.ts` - Shared PostgreSQL remote-plan sync engine (`/sync/bootstrap`, `/sync/push`, `/sync/pull`, entitlement gate).
+* `docs/sql/016_selective_cloud_sync_and_subscriptions.sql` - Provider-agnostic PostgreSQL migration adding `client_id`, `tenant_subscriptions`, forced RLS entitlement guards, and sync tables.
 * `docs/FEATURE_ROADMAP_AND_STATUS.md` - Detailed Marathi & English feature completion and status breakdown.
 
 ---

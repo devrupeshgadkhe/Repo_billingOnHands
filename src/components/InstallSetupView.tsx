@@ -28,11 +28,27 @@ const BUSINESS_ICONS: Record<string, string> = {
   krishi_seva: "🌱",
   medical: "💊",
   wine_shop: "🍷",
+  liquor_shop: "🍾",
   restaurant: "🍽️",
   garment: "👕",
   electronics: "⚡",
   mall: "🏪",
+  service_center: "🔧",
   general: "🏢"
+};
+
+const SAMPLE_DATA_SUMMARY: Record<NonNullable<BusinessProfile["businessType"]>, string> = {
+  restaurant: "Sample Veg, Non-Veg, Egg & Beverage menu dishes, kitchen stock items, dining tables (T-1 to T-6), and restaurant guests & suppliers.",
+  medical: "Sample medicines & OTC healthcare products with batch numbers, expiry dates, HSN 3004, MRP, plus patient customers & pharma suppliers.",
+  kirana: "Sample grocery staples, pulses, oils & dairy with HSN codes, plus household khata customers & FMCG suppliers.",
+  krishi_seva: "Sample fertilizers, seeds & pesticides with batch/expiry & agri license presets, plus farmer customers & agro distributors.",
+  wine_shop: "Sample wine, beer, whisky & mixers with excise license presets, plus counter customers & beverage distributors.",
+  liquor_shop: "Sample IMFL, Beer & Wine SKUs by bottle size (750ml, 375ml, 180ml, 650ml) with case conversions, wholesale permit buyers, rate cards & liquor suppliers.",
+  garment: "Sample apparel, sarees & suiting fabrics with textile HSN codes, plus showroom customers & textile suppliers.",
+  electronics: "Sample lighting, copper cables & switchgear items with HSN codes, plus electronics buyers & industrial suppliers.",
+  mall: "Sample packaged FMCG products with barcodes & MRP, plus supermarket shoppers & distributor accounts.",
+  service_center: "Sample repair labour, spare parts, 1 sample job card (SC-1001), plus customer & spare parts supplier.",
+  general: "Sample general retail & wholesale merchandise with wholesale tiers, plus buyers & general distributors."
 };
 
 export default function InstallSetupView({
@@ -41,16 +57,22 @@ export default function InstallSetupView({
   onSetupComplete
 }: InstallSetupViewProps) {
   const [selectedType, setSelectedType] = useState<NonNullable<BusinessProfile["businessType"]>>(
-    existingBusiness?.businessType || "kirana"
+    existingBusiness?.businessType && existingBusiness.businessType !== "electronics"
+      ? existingBusiness.businessType
+      : "kirana"
   );
   const [storeName, setStoreName] = useState(
-    existingBusiness?.name && existingBusiness.name !== "Apex Electro-Tech Systems"
+    existingBusiness?.name && existingBusiness.name !== "Apex Electro-Tech Systems" && existingBusiness.name !== "My Store"
       ? existingBusiness.name
       : ""
   );
   const [state, setState] = useState(existingBusiness?.state || "Maharashtra");
   const [phone, setPhone] = useState(existingBusiness?.phone || "");
   const [gstin, setGstin] = useState("");
+  const [ownerName, setOwnerName] = useState("");
+  const [ownerUsername, setOwnerUsername] = useState("");
+  const [ownerPassword, setOwnerPassword] = useState("");
+  const [activationToken, setActivationToken] = useState("");
   const [setupMode, setSetupMode] = useState<"clean" | "demo" | "keep_existing">(
     hasExistingData ? "keep_existing" : "clean"
   );
@@ -66,6 +88,13 @@ export default function InstallSetupView({
 
     if (!selectedType) {
       setErrorMsg("Please select a business mode to continue.");
+      return;
+    }
+
+    const cleanUser = ownerUsername.trim().toLowerCase();
+    const cleanPass = ownerPassword;
+    if ((cleanUser && !cleanPass) || (!cleanUser && cleanPass)) {
+      setErrorMsg("Enter both a custom owner username and password, or leave both blank to use the temporary admin login.");
       return;
     }
 
@@ -85,6 +114,10 @@ export default function InstallSetupView({
           state,
           phone: phone.trim() || undefined,
           gstin: gstin.trim().toUpperCase() || undefined,
+          ownerName: ownerName.trim() || undefined,
+          ownerUsername: cleanUser || undefined,
+          ownerPassword: cleanPass || undefined,
+          activationToken: activationToken.trim() || undefined,
           setupMode
         })
       });
@@ -249,6 +282,55 @@ export default function InstallSetupView({
                   className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-xs font-mono uppercase focus:outline-none focus:border-emerald-600"
                 />
               </div>
+
+              <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                <div className="text-[11px] font-bold text-slate-700">
+                  Owner Login Account (Optional — Create Unique Credentials)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input
+                    id="setup-owner-name"
+                    type="text"
+                    value={ownerName}
+                    onChange={(e) => setOwnerName(e.target.value)}
+                    placeholder="Owner Name"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none focus:border-emerald-600"
+                  />
+                  <input
+                    id="setup-owner-username"
+                    type="text"
+                    value={ownerUsername}
+                    onChange={(e) => setOwnerUsername(e.target.value)}
+                    placeholder="Custom Username"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono focus:outline-none focus:border-emerald-600"
+                  />
+                  <input
+                    id="setup-owner-password"
+                    type="password"
+                    value={ownerPassword}
+                    onChange={(e) => setOwnerPassword(e.target.value)}
+                    placeholder="Custom Password"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <p className="text-[10px] text-slate-500">
+                  Leave blank to start with temporary credentials (<code className="font-mono font-bold">admin</code> / <code className="font-mono font-bold">admin123</code>), which you can change later in <strong>User Access</strong>.
+                </p>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                <label className="block text-[11px] font-bold text-slate-700" htmlFor="setup-activation-token">
+                  Provider Activation Key (Optional — Defaults to Local Only)
+                </label>
+                <input
+                  id="setup-activation-token"
+                  type="text"
+                  value={activationToken}
+                  onChange={(e) => setActivationToken(e.target.value)}
+                  placeholder="Paste signed Developer Key (BOH1....) for Remote Cloud Plan"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono focus:outline-none focus:border-emerald-600"
+                />
+              </div>
             </div>
 
             <div className="space-y-3.5">
@@ -259,6 +341,7 @@ export default function InstallSetupView({
               <div className="space-y-2.5">
                 {hasExistingData && (
                   <label
+                    id="setup-mode-keep-label"
                     className={`flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition ${
                       setupMode === "keep_existing"
                         ? "border-emerald-600 bg-emerald-50/70"
@@ -266,6 +349,7 @@ export default function InstallSetupView({
                     }`}
                   >
                     <input
+                      id="setup-mode-keep"
                       type="radio"
                       name="setupMode"
                       checked={setupMode === "keep_existing"}
@@ -285,6 +369,7 @@ export default function InstallSetupView({
                 )}
 
                 <label
+                  id="setup-mode-clean-label"
                   className={`flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition ${
                     setupMode === "clean"
                       ? "border-emerald-600 bg-emerald-50/70"
@@ -292,6 +377,7 @@ export default function InstallSetupView({
                   }`}
                 >
                   <input
+                    id="setup-mode-clean"
                     type="radio"
                     name="setupMode"
                     checked={setupMode === "clean"}
@@ -309,6 +395,7 @@ export default function InstallSetupView({
                 </label>
 
                 <label
+                  id="setup-mode-demo-label"
                   className={`flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition ${
                     setupMode === "demo"
                       ? "border-emerald-600 bg-emerald-50/70"
@@ -316,6 +403,7 @@ export default function InstallSetupView({
                   }`}
                 >
                   <input
+                    id="setup-mode-demo"
                     type="radio"
                     name="setupMode"
                     checked={setupMode === "demo"}
@@ -325,10 +413,10 @@ export default function InstallSetupView({
                   <div>
                     <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                      Load Sample Industry Items & Parties
+                      Load Sample Data ({selectedOption?.label.split("&")[0].trim() || "Selected Business"})
                     </span>
                     <p className="text-[11px] text-slate-600 mt-0.5">
-                      Pre-populates sample catalog items, HSN codes, and tables tailored to {selectedOption?.label}.
+                      {SAMPLE_DATA_SUMMARY[selectedType]}
                     </p>
                   </div>
                 </label>
@@ -354,7 +442,12 @@ export default function InstallSetupView({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-amber-200/70">
               <div className="flex items-center gap-2 text-[11px] text-slate-600">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Default login after setup: username <code className="font-mono font-bold text-slate-800">admin</code></span>
+                <span>
+                  Owner login after setup:{" "}
+                  <code className="font-mono font-bold text-slate-800">
+                    {ownerUsername.trim().toLowerCase() || "admin"}
+                  </code>
+                </span>
               </div>
 
               <button

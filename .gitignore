@@ -20,3 +20,5 @@ data/backups/
 *.pem
 data/install-lock.json
 data/drive_config.json
+api/bundle.mjs
+api/bundle.mjs.map

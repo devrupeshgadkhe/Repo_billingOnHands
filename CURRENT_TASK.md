@@ -1,27 +1,25 @@
-# CURRENT_TASK.md — Live Development State
+# CURRENT_TASK.md
 
-## Current Task Information
-- **Task ID**: TASK-003
-- **Objective**: Implement Option A for **Restaurant & Cafe Mode** Menu Items — reuse the existing `items` database collection with optional hotel/restaurant fields (`dietaryType`, `halfPrice`, `kitchenStation`, `shortCode`, `isAvailable`, `trackStock`) and deliver a clean, dedicated Hotel Menu UI across `ItemsView.tsx`, `Sidebar.tsx`, `InvoicingView.tsx`, `KOTPrintModal.tsx`, `App.tsx`, and `server.ts`.
-- **Status**: COMPLETED & VERIFIED (All changes compiled, linted, API-tested, ready for push & CI release)
-- **Current Branch**: `main`
-- **Synchronization Status**: Pushing to `origin/main` (`https://github.com/devrupeshgadkhe/Repo_billingOnHands.git`).
+## Current Status: COMPLETED & VERIFIED (Sandbox)
+- **Feature**: Provider-Controlled Mode Enforcement, Dedicated Developer Super-Admin Portal (`/dev` / `/enroll`), and HMAC-Signed Licensing (`BOH1.*`)
+- **Summary of Implementation**:
+  1. **Signed License Token & Entitlement Engine (`src/server/licenseService.ts`)**: Generates and verifies `BOH1.<payload>.<hmac>` tokens via `BOH_LICENSE_SIGNING_SECRET` with expiration checks, claim validation, and disk entitlement HMAC integrity checks.
+  2. **Dedicated Developer / Super-Admin Portal (`src/server/cloudEnrollmentRouter.ts`, `src/cloud/CloudEnrollment.tsx`)**: Strictly separated from customer store logins (`owner`/`admin` tokens/passwords are rejected with `401`). Accessible from any device at `/dev` or `/enroll` (`/cloud.html?view=dev`) with `Customers & Licenses` management (`local`, `remote`, `remote_enterprise`, suspend/activate, copy signed `BOH1` key) and `This Instance Control` (mode override and vertical lock release).
+  3. **Provider-Locked Customer Settings & Setup (`src/server/localSyncReadiness.ts`, `SettingsView.tsx`, `InstallSetupView.tsx`, `CloudApp.tsx`)**: Self-switching `POST /api/cloud-sync/subscription` fails closed with `403 PROVIDER_CONTROLLED_MODE`; customer Settings renders a read-only mode card + **Apply License Key (`BOH1...`)** + **Refresh Cloud Entitlement**; public Cloud Login no longer links to Enrollment; first-run setup supports optional Provider Activation Key (defaulting to `local` when omitted).
+  4. **PostgreSQL Migration & Supabase Runner (`docs/sql/017_developer_portal_and_signed_licenses.sql`, `scripts/migrate-supabase.ts`)**: Adds `public.platform_admins`, `public.developer_enrollments_registry`, `public.developer_issued_licenses`, and `app_private.get_shop_entitlement_snapshot` with Forced RLS, plus an idempotent `npm run db:migrate` script.
+  5. **Vercel Serverless Production Hosting (`vercel.json`, `api/index.ts`, `src/server/vercelHandler.ts`, `.vercelignore`)**: Routes static multi-page frontend (`/` / `cloud.html` / `customer.html` / `/dev` / `/enroll`), Cloud API (`/api/auth/*`, `/api/context/*`, `/api/v2/*`, `/health/ready`) with auto-derived Vercel HTTPS origins + same-origin browser CSRF support, stateless HMAC Developer tokens (`dev_1.*`), and `/tmp` serverless storage isolation.
+- **Verification (2026-12-18)**:
+  1. `SUPABASE_TEST_URL=... npx tsx scripts/verify-production-readiness-e2e.ts`: **PASSED** (All 11 business verticals clean-start isolation audit, Playwright browser F5 refresh persistence & UI isolation, and live Vercel `api/bundle.mjs` + Supabase PostgreSQL multi-container cold-start survival with `/health/ready` 200).
+  2. `npx tsx scripts/verify-vercel-deployment-e2e.ts`: **PASSED** (`vercel.json`, `api/bundle.mjs`, health probes, traversal guard, stateless `dev_1.*` auth, non-wildcard developer CORS, auto-derived Vercel origin & same-origin CSRF).
+  3. `npx tsx scripts/verify-sample-data-isolation-e2e.ts`: **PASSED** (Restaurant & Medical Playwright sample flows + Settings wipe/reload + 10-vertical sample isolation audit).
+  4. `npx tsx scripts/verify-liquor-shop-e2e.ts`: **PASSED** (Full Liquor Shop workflows + 19 reports + sample isolation).
+  5. `npx tsx scripts/verify-restaurant-architecture-e2e.ts`: **PASSED** (Restaurant multi-kitchen, delta KOT, waiter RBAC & Retail regression).
+  6. `npx tsx scripts/verify-cloud-readiness-e2e.ts`: **PASSED**.
+  7. `npm run test:cloud`: **PASSED** (66 passed, 1 skipped, 0 failed).
+  8. `npm run vercel-build`, `compile_applet` (`npm run build`), and `lint_applet` (`tsc --noEmit`): **PASSED**.
+- **Fixes Applied for Production Deployment**:
+  - Durable PostgreSQL mirror (`src/server/serverlessWorkspaceStore.ts`) syncing `install-lock.json`, `db.json`, `sessions.json`, and `cloud-sync-config.json` to `public._boh_serverless_state` on Vercel serverless containers so refreshes and cold starts never reset Business Mode or lose data.
+  - Managed Supabase TLS compatibility for `db.*.supabase.co` on Vercel (`src/server/cloud/cloudServer.ts`, `src/server/cloud/dbPool.ts`, `src/server/vercelHandler.ts`).
+  - Removed cross-mode `Apex Electro-Tech Systems` fallback in `normalizeDatabaseState()` (`server.ts`), cleaned `/data/db.json` to a blank initial store, added `Cache-Control: no-store` on `/api/install-status` and `/api/db`, clamped mode-specific tabs in `App.tsx`, excluded non-stock dishes from low-stock alerts in `DashboardView.tsx`, and strictly isolated the restaurant dining bar in `InvoicingView.tsx`.
+  - Ready and merged `phase-one-migration` -> `main`.
 
-## Requirements & Acceptance Criteria
-1. Extend `Item` in `src/types.ts` (Option A — shared `items` table) with `dietaryType`, `halfPrice`, `kitchenStation`, `shortCode`, `isAvailable`, and `trackStock`, plus `RESTAURANT_UNITS`, `RESTAURANT_CATEGORIES`, and `KITCHEN_STATIONS`.
-2. Preserve all retail and restaurant fields cleanly in `server.ts` (`normalizeDatabaseState`, `/api/items` `sanitizeItem`, `generateTemplateData("restaurant")`), and skip stock deduction on cooked dishes where `trackStock === false`.
-3. Update `Sidebar.tsx` (`"Menu Items"` in restaurant mode) and `App.tsx` (`lowStockCount` excludes non-tracked restaurant dishes).
-4. Render a dedicated Hotel Menu UI in `ItemsView.tsx` (Veg/Non-Veg/Egg/Available/Sold-Out KPIs & filters, 7-column menu table with FSSAI dietary mark, Half/Full pricing, 1-click kitchen availability toggle, and streamlined Add/Edit Menu Dish drawer with collapsible optional stock/barcode section for packaged drinks) while keeping all non-restaurant modes unchanged.
-5. Adapt `InvoicingView.tsx` Quick-Pick Menu Board & Search Terminal (Veg/Non-Veg & Course chips, short code search, Half/Full portion quick-add, Sold-Out guard) and `KOTPrintModal.tsx` (kitchen station & portion label).
-
-## Completed Work
-- Updated `src/types.ts`, `src/utils/businessPersonaUtils.ts`, and `server.ts`.
-- Updated `src/App.tsx`, `src/components/Sidebar.tsx`, `src/components/ItemsView.tsx`, `src/components/InvoicingView.tsx`, and `src/components/KOTPrintModal.tsx`.
-
-## Tests Executed & Results
-- `compile_applet` (`npm run build`): **PASSED**
-- `lint_applet` (`tsc --noEmit`): **PASSED**
-- Dev server on port 3000 (`restart_dev_server`) + live `/api/items` & `/api/invoices` verification: **PASSED** (verified `shortCode`, `dietaryType`, `halfPrice`, `kitchenStation`, `isAvailable` toggle, and `trackStock: false` skipping stock deduction on sale).
-
-## Pending / Blocked Work
-- Push to `origin/main` and monitor GitHub Actions `.exe` release build.

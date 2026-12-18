@@ -1,0 +1,254 @@
+import { createHash, randomUUID } from "node:crypto";
+import { Router } from "express";
+import { createCloudSessionMiddleware } from "./cloudSession.ts";
+import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
+import type { CloudPgClient, CloudPgPool } from "./tenantTransaction.ts";
+import { hasShopCapability } from "./shopAuthorization.ts";
+
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IDEMPOTENCY=/^[A-Za-z0-9._:-]{16,128}$/;
+const MONEY=/^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/;
+const QTY=/^(?:0|[1-9]\d{0,12})(?:\.\d{1,3})?$/;
+type Line={itemId:string;quantity:string;unitPrice:string;discountAmount:string;gstRate:string};
+type Payment={amount:string;paymentMode:"cash"|"bank"|"upi"|"card"|"cheque"|"other";referenceNumber:string;notes:string};
+async function reserve(client:CloudPgClient,tenantId:string,shopId:string,key:string,hash:string){
+ await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
+ const inserted=await client.query<{id:string}>("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours') ON CONFLICT(tenant_id,shop_id,idempotency_key) DO NOTHING RETURNING id",[tenantId,shopId,key,hash]);
+ if(inserted.rows[0])return{created:true as const};
+ const prior=await client.query<{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}>("SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);
+ const row=prior.rows[0];if(row?.request_hash===hash&&row.response_status&&row.response_body)return{replay:{status:row.response_status,body:row.response_body}};
+ return{conflict:true as const};
+}
+function save(client:CloudPgClient,t:string,s:string,k:string,status:number,body:Record<string,unknown>){return client.query("UPDATE public.idempotency_keys SET response_status=$4,response_body=$5::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[t,s,k,status,JSON.stringify(body)]);}
+function round2(n:number){return Math.round((n+Number.EPSILON)*100)/100;}
+export function createInvoiceRouter(pool:CloudPgPool){
+ const router=Router();router.use(createCloudSessionMiddleware(pool));
+ router.get("/tenants/:tenantId/shops/:shopId/invoices",async(req,res,next)=>{
+  try{
+   const{tenantId,shopId}=req.params,documentType=typeof req.query.documentType==="string"?req.query.documentType:"";
+   if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+   if(documentType&&!["sale","purchase"].includes(documentType)){res.status(400).json({error:"Document type is invalid."});return;}
+   const listCapability=documentType==="purchase"?"purchase.create":documentType==="sale"?"sales.create":"reports.operational.read";
+   const rows=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},listCapability,client=>
+    client.query("SELECT i.id,i.invoice_number,i.document_type,i.document_date,i.party_name_snapshot,i.subtotal::text,i.discount_total::text,i.tax_total::text,i.total_amount::text,i.paid_amount::text,i.remaining_amount::text,i.status,i.payment_type,i.notes FROM public.invoices i WHERE i.tenant_id=$1 AND i.shop_id=$2 AND i.document_type IN ('sale','purchase') AND i.status IN ('posted','part_paid','paid') AND ($3='' OR i.document_type=$3) ORDER BY i.document_date DESC,i.created_at DESC LIMIT 200",[tenantId,shopId,documentType]));
+   res.setHeader("Cache-Control","no-store");res.json({items:rows.rows});
+  }catch(error){next(error);}
+ });
+ router.post("/tenants/:tenantId/shops/:shopId/invoices",async(req,res,next)=>{
+  try{
+   const{tenantId,shopId}=req.params,key=req.get("idempotency-key"),body=req.body as Record<string,unknown>|null;
+   if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+   if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+   if(!body||typeof body!=="object"||Array.isArray(body)){res.status(400).json({error:"An invoice document is required."});return;}
+   const allowed=new Set(["documentType","invoiceNumber","invoiceDate","partyId","godownId","billingMode","notes","lines","payments"]);
+   if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Invoice contains unsupported properties."});return;}
+   const documentType=String(body.documentType??"");
+   if(documentType!=="sale"&&documentType!=="purchase"){res.status(400).json({error:"Document type must be sale or purchase."});return;}
+   const invoiceNumber=typeof body.invoiceNumber==="string"?body.invoiceNumber.trim():"";
+   const invoiceDate=typeof body.invoiceDate==="string"?body.invoiceDate:"";
+   const partyId=String(body.partyId??""),godownId=String(body.godownId??"");
+   const billingMode=body.billingMode===undefined?"gst":String(body.billingMode);
+   const notes=typeof body.notes==="string"?body.notes.trim():"";
+   if(!invoiceNumber||invoiceNumber.length>80||!/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)||Number.isNaN(Date.parse(invoiceDate+"T00:00:00Z"))||!UUID.test(partyId)||!UUID.test(godownId)||!["gst","non_gst"].includes(billingMode)||notes.length>2000){res.status(400).json({error:"Invoice number, date, party, stock location and billing mode are required."});return;}
+   if(!Array.isArray(body.lines)||body.lines.length<1||body.lines.length>200){res.status(400).json({error:"At least one and at most 200 invoice lines are required."});return;}
+   if(body.payments!==undefined&&(!Array.isArray(body.payments)||body.payments.length>20)){res.status(400).json({error:"At most 20 payment entries are allowed."});return;}
+   let lines:Line[],payments:Payment[];
+   try{
+    lines=body.lines.map((v,index)=>{
+     if(!v||typeof v!=="object"||Array.isArray(v))throw new TypeError("Invoice line "+(index+1)+" is invalid.");
+     const r=v as Record<string,unknown>,itemId=String(r.itemId??"");
+     const quantity=String(r.quantity??""),unitPrice=String(r.unitPrice??""),discountAmount=String(r.discountAmount??"0"),gstRate=String(r.gstRate??"0");
+     if(!UUID.test(itemId)||!QTY.test(quantity)||Number(quantity)<=0||!MONEY.test(unitPrice)||!MONEY.test(discountAmount)||! /^(?:0|[1-9]\d{0,2})(?:\.\d{1,3})?$/.test(gstRate)||Number(gstRate)>100)throw new TypeError("Invoice line "+(index+1)+" has invalid item, quantity, price, discount or GST rate.");
+     if(billingMode==="non_gst"&&Number(gstRate)!==0)throw new TypeError("Non-GST invoices must use a zero GST rate.");
+     if(Number(discountAmount)>Number(quantity)*Number(unitPrice))throw new TypeError("Line discount cannot exceed the line value.");
+     return{itemId,quantity,unitPrice,discountAmount,gstRate};
+    });
+    payments=(body.payments as unknown[]|undefined??[]).map((v,index)=>{
+     if(!v||typeof v!=="object"||Array.isArray(v))throw new TypeError("Payment "+(index+1)+" is invalid.");
+     const r=v as Record<string,unknown>,amount=String(r.amount??""),paymentMode=String(r.paymentMode??"");
+     const referenceNumber=typeof r.referenceNumber==="string"?r.referenceNumber.trim():"",paymentNotes=typeof r.notes==="string"?r.notes.trim():"";
+     if(!MONEY.test(amount)||Number(amount)<=0||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||paymentNotes.length>500)throw new TypeError("Payment "+(index+1)+" has invalid amount, mode or reference.");
+     return{amount,paymentMode:paymentMode as Payment["paymentMode"],referenceNumber,notes:paymentNotes};
+    });
+   }catch(error){res.status(400).json({error:error instanceof Error?error.message:"Invoice details are invalid."});return;}
+   const canonical={documentType,invoiceNumber,invoiceDate,partyId,godownId,billingMode,notes,lines,payments};
+   const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
+   const capability=documentType==="sale"?"sales.create":"purchase.create";
+   const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},capability,async client=>{
+    const shop=await client.query<{business_type:string;timezone:string}>("SELECT business_type,timezone FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
+    if(!shop.rows[0])return{status:404,body:{error:"Shop was not found."}};
+    if(shop.rows[0].business_type==="wine_shop")return{status:404,body:{error:"Use the dedicated Wine Shop transaction workflows for this business mode."}};
+    const idem=await reserve(client,tenantId,shopId,key,hash);
+    if("conflict" in idem)return{status:409,body:{error:"Idempotency key conflict."}};
+    if("replay" in idem)return idem.replay;
+    if(payments.length){
+     const membership=await client.query<{role:string;permissions:unknown}>("SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",[tenantId,shopId,userId]);
+     const paymentCapability=documentType==="sale"?"payment.receive":"payment.make";
+     if(!membership.rows[0]||!hasShopCapability(membership.rows[0].role,membership.rows[0].permissions,paymentCapability)){const out={error:"Payment permission is required for this invoice."};await save(client,tenantId,shopId,key,403,out);return{status:403,body:out};}
+    }
+
+    const party=await client.query<{id:string;name:string;gstin:string;state:string;party_type:string}>("SELECT id,name,gstin,state,party_type FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",[tenantId,shopId,partyId]);
+    const p=party.rows[0];
+    if(!p||!(documentType==="sale"?["customer","both"]:["supplier","both"]).includes(p.party_type)){const out={error:"Selected party is not an active party of the required type."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
+    const godown=await client.query("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,godownId]);
+    if(!godown.rows[0]){const out={error:"Stock location was not found for this shop."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
+    const profile=await client.query<{state:string}>("SELECT state FROM public.business_profiles WHERE tenant_id=$1 AND shop_id=$2",[tenantId,shopId]);
+    const sameState=(profile.rows[0]?.state??"").trim().toLowerCase()===(p.state??"").trim().toLowerCase();
+    const itemRows=await client.query<{id:string;name:string;hsn:string;base_unit:string;purchase_price:string;sale_price:string;gst_rate:string;track_stock:boolean}>(
+     "SELECT id,name,hsn,base_unit,purchase_price::text,sale_price::text,gst_rate::text,track_stock FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=ANY($3::uuid[]) AND is_active=true",
+     [tenantId,shopId,lines.map(x=>x.itemId)]);
+    const itemMap=new Map(itemRows.rows.map(x=>[x.id,x]));
+    if(itemMap.size!==new Set(lines.map(x=>x.itemId)).size){const out={error:"Every invoice line must reference an active product in this shop."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
+    const prepared=lines.map(line=>{
+     const item=itemMap.get(line.itemId)!;
+     const gross=Number(line.quantity)*Number(line.unitPrice),discount=Number(line.discountAmount),taxable=round2(gross-discount);
+     const tax=billingMode==="gst"?round2(taxable*Number(line.gstRate)/100):0;
+     const cgst=billingMode==="gst"&&sameState?round2(tax/2):0,sgst=billingMode==="gst"&&sameState?round2(tax-cgst):0,igst=billingMode==="gst"&&!sameState?tax:0;
+     return{...line,item,taxable,tax,cgst,sgst,igst,total:round2(taxable+tax)};
+    });
+    const required=new Map<string,number>();
+    if(documentType==="sale")for(const line of prepared)if(line.item.track_stock)required.set(line.itemId,(required.get(line.itemId)??0)+Number(line.quantity));
+    const balances=new Map<string,number>();
+    for(const [itemId,qty] of required){
+     const row=await client.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",[tenantId,shopId,itemId,godownId]);
+     const available=Number(row.rows[0]?.quantity??0);balances.set(itemId,available);
+     if(available<qty){const out={error:"Insufficient stock for this sale.",itemId,available:available.toFixed(3),required:qty.toFixed(3)};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
+    }
+    const subtotal=round2(prepared.reduce((a,x)=>a+Number(x.quantity)*Number(x.unitPrice),0)),discountTotal=round2(prepared.reduce((a,x)=>a+Number(x.discountAmount),0)),taxableSubtotal=round2(subtotal-discountTotal),taxTotal=round2(prepared.reduce((a,x)=>a+x.tax,0)),cgstTotal=round2(prepared.reduce((a,x)=>a+x.cgst,0)),sgstTotal=round2(prepared.reduce((a,x)=>a+x.sgst,0)),igstTotal=round2(prepared.reduce((a,x)=>a+x.igst,0)),total=round2(taxableSubtotal+taxTotal);
+    const paid=round2(payments.reduce((a,x)=>a+Number(x.amount),0));
+    if(paid>total){const out={error:"Payments cannot exceed the invoice total."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
+    const modes=new Set(payments.map(x=>x.paymentMode));
+    const paymentType=payments.length===0?"unpaid":modes.size>1?"mixed":modes.has("cash")?"cash":"bank";
+    const status=paid===0?"posted":paid>=total?"paid":"part_paid";
+    const invoice=await client.query<{id:string}>(
+     "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,discount_total,tax_total,cgst_total,sgst_total,igst_total,total_amount,paid_amount,remaining_amount,status,payment_type,billing_mode,notes,created_by,posted_at) "+
+     "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,now()) RETURNING id",
+     [tenantId,shopId,invoiceNumber,documentType,invoiceDate,partyId,p.name,p.gstin,subtotal.toFixed(2),discountTotal.toFixed(2),taxTotal.toFixed(2),cgstTotal.toFixed(2),sgstTotal.toFixed(2),igstTotal.toFixed(2),total.toFixed(2),paid.toFixed(2),(total-paid).toFixed(2),status,paymentType,billingMode,notes,userId]);
+    const invoiceId=invoice.rows[0]?.id;if(!invoiceId)throw new Error("Invoice could not be posted.");
+    const savedLines=[];
+    for(let index=0;index<prepared.length;index++){
+     const line=prepared[index]!,inserted=await client.query<{id:string}>(
+      "INSERT INTO public.invoice_lines(tenant_id,shop_id,invoice_id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity,unit,unit_price,discount_amount,gst_rate,amount_before_tax,tax_amount,cgst_amount,sgst_amount,igst_amount,total_amount,extra_snapshot) "+
+      "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb) RETURNING id",
+      [tenantId,shopId,invoiceId,index+1,line.itemId,line.item.name,line.item.hsn,line.quantity,line.item.base_unit,line.unitPrice,line.discountAmount,line.gstRate,line.taxable.toFixed(2),line.tax.toFixed(2),line.cgst.toFixed(2),line.sgst.toFixed(2),line.igst.toFixed(2),line.total.toFixed(2),JSON.stringify({documentType})]);
+     const lineId=inserted.rows[0]?.id;if(!lineId)throw new Error("Invoice line could not be created.");
+     if(line.item.track_stock){
+      const delta=documentType==="sale"?-Number(line.quantity):Number(line.quantity);
+      await client.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,NULL,0) ON CONFLICT(tenant_id,shop_id,item_id,godown_id,batch_id) DO NOTHING",[tenantId,shopId,line.itemId,godownId]);
+      await client.query("UPDATE public.stock_balances SET quantity=quantity+$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,line.itemId,godownId,delta.toFixed(3)]);
+      const cost=documentType==="purchase"?line.unitPrice:line.item.purchase_price;
+      await client.query("INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,occurred_at,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,$5,$6,$7,'invoice',$8,$9,$10,($11::date::timestamp AT TIME ZONE $12),$13,$14)",
+       [tenantId,shopId,line.itemId,godownId,documentType,delta.toFixed(3),line.item.base_unit,invoiceId,lineId,cost,invoiceDate,shop.rows[0].timezone,userId,documentType==="sale"?"Cloud sales invoice":"Cloud purchase invoice"]);
+     }
+     savedLines.push({id:lineId,itemId:line.itemId,itemName:line.item.name,quantity:line.quantity,unit:line.item.base_unit,unitPrice:line.unitPrice,discountAmount:line.discountAmount,gstRate:line.gstRate,totalAmount:line.total.toFixed(2)});
+    }
+    await client.query("INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'invoice',$9,$10,$11)",
+     [tenantId,shopId,partyId,invoiceDate,documentType==="sale"?"sale_invoice":"purchase_invoice",documentType==="sale"?total.toFixed(2):"0",documentType==="purchase"?total.toFixed(2):"0",(documentType==="sale"?total:-total).toFixed(2),invoiceId,documentType==="sale"?"Sales invoice "+invoiceNumber:"Purchase invoice "+invoiceNumber,userId]);
+    const savedPayments=[];
+    for(const payment of payments){
+     const pmt=await client.query<{id:string}>("INSERT INTO public.payments(tenant_id,shop_id,party_id,payment_date,direction,amount,payment_mode,reference_number,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
+      [tenantId,shopId,partyId,invoiceDate,documentType==="sale"?"received":"paid",payment.amount,payment.paymentMode,payment.referenceNumber||null,payment.notes||null,userId]);
+     const paymentId=pmt.rows[0]?.id;if(!paymentId)throw new Error("Payment record could not be created.");
+     await client.query("INSERT INTO public.payment_allocations(tenant_id,shop_id,payment_id,invoice_id,allocated_amount) VALUES($1,$2,$3,$4,$5)",[tenantId,shopId,paymentId,invoiceId,payment.amount]);
+     await client.query("INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'invoice_payment',$9,$10,$11)",
+      [tenantId,shopId,partyId,invoiceDate,documentType==="sale"?"payment_received":"payment_made",documentType==="sale"?"0":payment.amount,documentType==="sale"?payment.amount:"0",(documentType==="sale"?-Number(payment.amount):Number(payment.amount)).toFixed(2),paymentId,"Payment against invoice "+invoiceNumber,userId]);
+     savedPayments.push({id:paymentId,amount:payment.amount,paymentMode:payment.paymentMode,referenceNumber:payment.referenceNumber||null});
+    }
+    const responseBody={invoice:{id:invoiceId,invoiceNumber,documentType,invoiceDate,partyId,partyName:p.name,billingMode,subtotal:subtotal.toFixed(2),discountTotal:discountTotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:total.toFixed(2),paidAmount:paid.toFixed(2),remainingAmount:(total-paid).toFixed(2),status,paymentType,lines:savedLines,payments:savedPayments}};
+    await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,$4,'invoice',$5,$6::jsonb,$7)",
+     [tenantId,shopId,userId,documentType==="sale"?"invoice.sale.posted":"invoice.purchase.posted",invoiceId,JSON.stringify(responseBody),randomUUID()]);
+    await save(client,tenantId,shopId,key,201,responseBody);return{status:201,body:responseBody};
+   });
+   res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+  }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Invoice number or idempotency key already exists."});return;}if((error as {code?:string}).code==="23514"||(error as {code?:string}).code==="23503"){res.status(400).json({error:"Invoice data violates a database constraint."});return;}next(error);}
+ });
+
+ router.post("/tenants/:tenantId/shops/:shopId/invoices/:invoiceId/payments",async(req,res,next)=>{
+  try{
+   const{tenantId,shopId,invoiceId}=req.params,key=req.get("idempotency-key"),body=req.body as Record<string,unknown>|null;
+   if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(invoiceId)){res.status(400).json({error:"Valid tenant, shop and invoice IDs are required."});return;}
+   if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+   if(!body||typeof body!=="object"||Array.isArray(body)){res.status(400).json({error:"A payment object is required."});return;}
+   const allowed=new Set(["paymentDate","amount","paymentMode","referenceNumber","notes"]);
+   if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Payment contains unsupported properties."});return;}
+   const paymentDate=typeof body.paymentDate==="string"?body.paymentDate:"";
+   const amount=String(body.amount??""),paymentMode=String(body.paymentMode??"");
+   const referenceNumber=typeof body.referenceNumber==="string"?body.referenceNumber.trim():"",notes=typeof body.notes==="string"?body.notes.trim():"";
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)||Number.isNaN(Date.parse(paymentDate+"T00:00:00Z"))||!MONEY.test(amount)||Number(amount)<=0||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||notes.length>500){res.status(400).json({error:"Payment date, positive amount, supported mode and valid reference are required."});return;}
+   const canonical={paymentDate,amount,paymentMode,referenceNumber,notes},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
+   const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId}, "shop.profile.read",async client=>{
+    const shop=await client.query<{business_type:string}>("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
+    if(!shop.rows[0])return{status:404,body:{error:"Shop was not found."}};
+    if(shop.rows[0].business_type==="wine_shop")return{status:404,body:{error:"Use the dedicated Wine Shop settlement workflow for this business mode."}};
+    const invoice=await client.query<{id:string;document_type:string;invoice_number:string;party_id:string;paid_amount:string;remaining_amount:string;status:string;payment_type:string}>(
+     "SELECT id,document_type,invoice_number,party_id,paid_amount::text,remaining_amount::text,status,payment_type FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND document_type IN ('sale','purchase') FOR UPDATE",
+     [tenantId,shopId,invoiceId]);
+    const original=invoice.rows[0];
+    if(!original)return{status:404,body:{error:"Invoice was not found."}};
+    const capability=original.document_type==="sale"?"payment.receive":"payment.make";
+    const membership=await client.query<{role:string;permissions:unknown}>("SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",[tenantId,shopId,userId]);
+    if(!membership.rows[0]||!hasShopCapability(membership.rows[0].role,membership.rows[0].permissions,capability)){
+      return{status:403,body:{error:"Payment permission is required for this invoice."}};
+    }
+    const idem=await reserve(client,tenantId,shopId,key,hash);
+    if("conflict" in idem)return{status:409,body:{error:"Idempotency key conflict."}};
+    if("replay" in idem)return idem.replay;
+    if(!["posted","part_paid"].includes(original.status)||Number(original.remaining_amount)<=0){const out={error:"This invoice has no outstanding balance."};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
+    if(Number(amount)>Number(original.remaining_amount)+0.000001){const out={error:"Payment cannot exceed the outstanding invoice balance.",remainingAmount:original.remaining_amount};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
+    const payment=await client.query<{id:string}>(
+     "INSERT INTO public.payments(tenant_id,shop_id,party_id,payment_date,direction,amount,payment_mode,reference_number,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
+     [tenantId,shopId,original.party_id,paymentDate,original.document_type==="sale"?"received":"paid",amount,paymentMode,referenceNumber||null,notes||null,userId]);
+    const paymentId=payment.rows[0]?.id;if(!paymentId)throw new Error("Payment record could not be created.");
+    await client.query("INSERT INTO public.payment_allocations(tenant_id,shop_id,payment_id,invoice_id,allocated_amount) VALUES($1,$2,$3,$4,$5)",[tenantId,shopId,paymentId,invoiceId,amount]);
+    const paid=round2(Number(original.paid_amount)+Number(amount)),remaining=round2(Number(original.remaining_amount)-Number(amount)),status=remaining===0?"paid":"part_paid";
+    const modeClass=paymentMode==="cash"?"cash":"bank",paymentType=original.payment_type==="unpaid"?modeClass:original.payment_type==="mixed"||original.payment_type!==modeClass?"mixed":original.payment_type;
+    await client.query("UPDATE public.invoices SET paid_amount=$4,remaining_amount=$5,status=$6,payment_type=$7,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,invoiceId,paid.toFixed(2),remaining.toFixed(2),status,paymentType]);
+    await client.query("INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'invoice_payment',$9,$10,$11)",
+     [tenantId,shopId,original.party_id,paymentDate,original.document_type==="sale"?"payment_received":"payment_made",original.document_type==="purchase"?amount:"0",original.document_type==="sale"?amount:"0",(original.document_type==="sale"?-Number(amount):Number(amount)).toFixed(2),paymentId,"Payment against invoice "+original.invoice_number,userId]);
+    const responseBody={payment:{id:paymentId,invoiceId,invoiceNumber:original.invoice_number,paymentDate,amount,paymentMode,paidAmount:paid.toFixed(2),remainingAmount:remaining.toFixed(2),status}};
+    await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'invoice.payment.posted','payment',$4,$5::jsonb,$6)",[tenantId,shopId,userId,paymentId,JSON.stringify(responseBody),randomUUID()]);
+    await save(client,tenantId,shopId,key,201,responseBody);return{status:201,body:responseBody};
+   });
+   res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+  }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Payment or idempotency key already exists."});return;}next(error);}
+ });
+
+ router.get("/tenants/:tenantId/shops/:shopId/reports/summary",async(req,res,next)=>{
+  try{
+   const{tenantId,shopId}=req.params,from=typeof req.query.from==="string"?req.query.from:"",to=typeof req.query.to==="string"?req.query.to:"";
+   if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||Number.isNaN(Date.parse(from+"T00:00:00Z"))||Number.isNaN(Date.parse(to+"T00:00:00Z"))||from>to){res.status(400).json({error:"A valid date range is required."});return;}
+   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"reports.operational.read",async client=>{
+    const shop=await client.query<{business_type:string;timezone:string}>("SELECT business_type,timezone FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
+    if(!shop.rows[0])return{status:404,body:{error:"Shop was not found."}};
+    if(shop.rows[0].business_type==="wine_shop")return{status:404,body:{error:"Use the Wine Shop reports workspace for this business mode."}};
+    const invoiceTotals=await client.query(
+     "SELECT document_type,count(*)::int AS document_count,COALESCE(sum(subtotal),0)::numeric(18,2)::text AS subtotal,COALESCE(sum(discount_total),0)::numeric(18,2)::text AS discount_total,COALESCE(sum(tax_total),0)::numeric(18,2)::text AS tax_total,COALESCE(sum(total_amount),0)::numeric(18,2)::text AS total_amount,COALESCE(sum(paid_amount),0)::numeric(18,2)::text AS paid_amount,COALESCE(sum(remaining_amount),0)::numeric(18,2)::text AS remaining_amount FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND document_type IN ('sale','purchase') AND status IN ('posted','part_paid','paid') AND document_date BETWEEN $3::date AND $4::date GROUP BY document_type",
+     [tenantId,shopId,from,to]);
+    const taxSummary=await client.query(
+     "SELECT i.document_type,COALESCE(sum(il.cgst_amount),0)::numeric(18,2)::text AS cgst,COALESCE(sum(il.sgst_amount),0)::numeric(18,2)::text AS sgst,COALESCE(sum(il.igst_amount),0)::numeric(18,2)::text AS igst,COALESCE(sum(il.tax_amount),0)::numeric(18,2)::text AS total_tax FROM public.invoice_lines il JOIN public.invoices i ON i.tenant_id=il.tenant_id AND i.shop_id=il.shop_id AND i.id=il.invoice_id WHERE i.tenant_id=$1 AND i.shop_id=$2 AND i.document_type IN ('sale','purchase') AND i.status IN ('posted','part_paid','paid') AND i.document_date BETWEEN $3::date AND $4::date GROUP BY i.document_type",
+     [tenantId,shopId,from,to]);
+    const paymentSummary=await client.query(
+     "SELECT direction,payment_mode,COALESCE(sum(amount),0)::numeric(18,2)::text AS amount,count(*)::int AS payment_count FROM public.payments WHERE tenant_id=$1 AND shop_id=$2 AND payment_date BETWEEN $3::date AND $4::date GROUP BY direction,payment_mode ORDER BY direction,payment_mode",
+     [tenantId,shopId,from,to]);
+    const outstanding=await client.query(
+     "SELECT p.id AS party_id,p.name,COALESCE(sum(le.signed_amount),0)::numeric(18,2)::text AS balance FROM public.parties p LEFT JOIN public.party_ledger_entries le ON le.tenant_id=p.tenant_id AND le.shop_id=p.shop_id AND le.party_id=p.id AND le.entry_date<=$3::date WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.is_active=true GROUP BY p.id,p.name HAVING COALESCE(sum(le.signed_amount),0)<>0 ORDER BY abs(COALESCE(sum(le.signed_amount),0)) DESC LIMIT 200",
+     [tenantId,shopId,to]);
+    const stockValuation=await client.query(
+     "SELECT i.id AS item_id,i.name,i.base_unit,COALESCE(sum(sb.quantity),0)::numeric(18,3)::text AS quantity,i.purchase_price::numeric(18,2)::text AS unit_cost,COALESCE(sum(sb.quantity*i.purchase_price),0)::numeric(18,2)::text AS stock_value FROM public.items i LEFT JOIN public.stock_balances sb ON sb.tenant_id=i.tenant_id AND sb.shop_id=i.shop_id AND sb.item_id=i.id WHERE i.tenant_id=$1 AND i.shop_id=$2 AND i.is_active=true AND i.track_stock=true GROUP BY i.id,i.name,i.base_unit,i.purchase_price ORDER BY lower(i.name) LIMIT 500",
+     [tenantId,shopId]);
+    const sales=await client.query<{revenue:string}>("SELECT COALESCE(sum(total_amount),0)::numeric(18,2)::text AS revenue FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND document_type='sale' AND status IN ('posted','part_paid','paid') AND document_date BETWEEN $3::date AND $4::date",[tenantId,shopId,from,to]);
+    const purchases=await client.query<{amount:string}>("SELECT COALESCE(sum(total_amount),0)::numeric(18,2)::text AS amount FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND document_type='purchase' AND status IN ('posted','part_paid','paid') AND document_date BETWEEN $3::date AND $4::date",[tenantId,shopId,from,to]);
+    const cogs=await client.query<{amount:string}>(
+     "SELECT COALESCE(sum(abs(sm.quantity_delta)*sm.unit_cost),0)::numeric(18,2)::text AS amount FROM public.stock_movements sm WHERE sm.tenant_id=$1 AND sm.shop_id=$2 AND sm.source_type='invoice' AND sm.movement_type='sale' AND sm.occurred_at >= ($3::date::timestamp AT TIME ZONE $5) AND sm.occurred_at < (($4::date + interval '1 day')::timestamp AT TIME ZONE $5)",
+     [tenantId,shopId,from,to,shop.rows[0].timezone]);
+    const miscTransactions=await client.query("SELECT transaction_type,category,count(*)::int AS transaction_count,COALESCE(sum(amount),0)::numeric(18,2)::text AS amount FROM public.misc_transactions WHERE tenant_id=$1 AND shop_id=$2 AND transaction_date BETWEEN $3::date AND $4::date GROUP BY transaction_type,category ORDER BY transaction_type,category",[tenantId,shopId,from,to]);
+    const miscTotals=await client.query<{income:string;expenses:string}>("SELECT COALESCE(sum(amount) FILTER(WHERE transaction_type='income'),0)::numeric(18,2)::text AS income,COALESCE(sum(amount) FILTER(WHERE transaction_type='expense'),0)::numeric(18,2)::text AS expenses FROM public.misc_transactions WHERE tenant_id=$1 AND shop_id=$2 AND transaction_date BETWEEN $3::date AND $4::date",[tenantId,shopId,from,to]);
+    const salesRevenue=Number(sales.rows[0]?.revenue??0),costOfGoodsSold=Number(cogs.rows[0]?.amount??0),otherIncome=Number(miscTotals.rows[0]?.income??0),expenses=Number(miscTotals.rows[0]?.expenses??0),grossProfit=round2(salesRevenue-costOfGoodsSold);
+    return{status:200,body:{from,to,invoiceTotals:invoiceTotals.rows,taxSummary:taxSummary.rows,paymentSummary:paymentSummary.rows,outstanding:outstanding.rows,stockValuation:stockValuation.rows,miscTransactions:miscTransactions.rows,profitAndLoss:{salesRevenue:salesRevenue.toFixed(2),purchaseAmount:purchases.rows[0]?.amount??"0.00",costOfGoodsSold:costOfGoodsSold.toFixed(2),grossProfit:grossProfit.toFixed(2),otherIncome:otherIncome.toFixed(2),expenses:expenses.toFixed(2),netProfit:round2(grossProfit+otherIncome-expenses).toFixed(2)}}};
+   });
+   res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+  }catch(error){next(error);}
+ });
+ return router;
+}

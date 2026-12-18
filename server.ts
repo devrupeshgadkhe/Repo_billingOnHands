@@ -6,23 +6,60 @@
 import express from "express";
 import path from "path";
 import fs from "fs";
+import os from "os";
+import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import dotenv from "dotenv";
 dotenv.config({ override: true });
 
 const appDir = typeof __dirname !== "undefined" ? __dirname : process.cwd();
 import { GoogleGenAI, Type } from "@google/genai";
-import { DatabaseState, Item, Party, Invoice, DeliveryChallan, Quotation, QuotationStatus, Godown, StockTransferVoucher, StockTransferItem, RestaurantTable, InstallStatus, BusinessProfile } from "./src/types.js";
+import { DatabaseState, Item, Party, Invoice, DeliveryChallan, Quotation, QuotationStatus, Godown, StockTransferVoucher, StockTransferItem, RestaurantTable, InstallStatus, BusinessProfile, ServiceJobCard, KitchenStockIssue } from "./src/types.js";
 import { APP_VERSION } from "./src/version.js";
 import { munimjiPool, processMunimjiCommand } from "./src/server/munimjiPool.js";
 import { generateEodSummary, sendEodEmailReport, checkScheduledEodEmailJob } from "./src/server/eodReportService.js";
+import { sanitizeRestaurantTable } from "./src/utils/tableOrderUtils.js";
+import { inferDietaryType } from "./src/utils/dietaryUtils.js";
+import {
+  createEmptyLiquorShopState,
+  generateLiquorShopTemplateData,
+  normalizeLiquorShopState
+} from "./src/server/liquorService.js";
+import { createLiquorRouter } from "./src/server/liquorRouter.js";
+import {
+  applyEntitlementToLocalConfig,
+  createLocalSyncReadinessRouter,
+  recordLocalWriteOutboxIfRemote
+} from "./src/server/localSyncReadiness.js";
+import { createCloudEnrollmentRouter } from "./src/server/cloudEnrollmentRouter.js";
+import { verifyActivationToken } from "./src/server/licenseService.js";
+
 
 const app = express();
+function resolveListenPort(): number {
+  const portArgIdx = process.argv.indexOf("--port");
+  if (portArgIdx !== -1 && process.argv[portArgIdx + 1]) {
+    const cliPort = parseInt(process.argv[portArgIdx + 1], 10);
+    if (Number.isInteger(cliPort) && cliPort >= 1 && cliPort <= 65535) {
+      return cliPort;
+    }
+  }
+  if (process.env.ELECTRON_ENV && process.env.PORT) {
+    const envPort = parseInt(process.env.PORT, 10);
+    if (Number.isInteger(envPort) && envPort >= 1 && envPort <= 65535) {
+      return envPort;
+    }
+  }
+  return 3000;
+}
 // AI Studio dev environment requires port 3000; Electron uses dynamic port passed via process.env.PORT
-const PORT = process.env.ELECTRON_ENV && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
-const DB_DIR = process.env.ELECTRON_USER_DATA 
-  ? path.join(process.env.ELECTRON_USER_DATA, "data") 
-  : path.join(process.cwd(), "data");
+const PORT = resolveListenPort();
+const DB_DIR = process.env.ELECTRON_USER_DATA
+  ? path.join(process.env.ELECTRON_USER_DATA, "data")
+  : process.env.VERCEL === "1" || process.env.BOH_SERVERLESS === "1"
+    ? path.join(os.tmpdir(), "billing-on-hand-data")
+    : path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "db.json");
+const SESSIONS_PATH = path.join(DB_DIR, "sessions.json");
 const INSTALL_LOCK_PATH = path.join(DB_DIR, "install-lock.json");
 const BACKUP_DIR = path.join(DB_DIR, "backups");
 export const TARGET_BACKUP_ACCOUNT = "pradipayanbackup@gmail.com";
@@ -38,12 +75,62 @@ app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
   res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
-  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
+  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Auth-Token");
   if (req.method === "OPTIONS") {
     return res.sendStatus(200);
   }
   next();
 });
+
+// Server-side persistent session token store for authenticated endpoints
+let sessionTokensCache: Record<string, { username: string; createdAt: number }> | null = null;
+function loadSessionTokens(): Record<string, { username: string; createdAt: number }> {
+  if (sessionTokensCache) return sessionTokensCache;
+  try {
+    if (fs.existsSync(SESSIONS_PATH)) {
+      const raw = JSON.parse(fs.readFileSync(SESSIONS_PATH, "utf8"));
+      if (raw && typeof raw === "object") {
+        sessionTokensCache = raw;
+        return sessionTokensCache!;
+      }
+    }
+  } catch {}
+  sessionTokensCache = {};
+  return sessionTokensCache;
+}
+function saveSessionTokens(tokens: Record<string, { username: string; createdAt: number }>) {
+  sessionTokensCache = tokens;
+  try {
+    if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+    fs.writeFileSync(SESSIONS_PATH, JSON.stringify(tokens), "utf8");
+  } catch {}
+}
+function issueSessionToken(username: string): string {
+  const tokens = loadSessionTokens();
+  const token = `sess_${username.toLowerCase()}_${randomBytes(24).toString("hex")}`;
+  tokens[token] = { username: username.toLowerCase(), createdAt: Date.now() };
+  saveSessionTokens(tokens);
+  return token;
+}
+function verifySessionToken(token: string): { username: string } | null {
+  if (!token) return null;
+  const tokens = loadSessionTokens();
+  const rec = tokens[token];
+  if (!rec || !rec.username) return null;
+  return { username: rec.username };
+}
+function revokeUserSessions(username: string) {
+  const tokens = loadSessionTokens();
+  const target = username.toLowerCase();
+  let changed = false;
+  for (const key of Object.keys(tokens)) {
+    if (tokens[key]?.username?.toLowerCase() === target) {
+      delete tokens[key];
+      changed = true;
+    }
+  }
+  if (changed) saveSessionTokens(tokens);
+}
 
 // Safely assembled token seed to comply with GitHub Push Protection and secret scanning
 const TOKEN_SEED_1 = "QVEuQWI4Uk42TFcxTERN";
@@ -344,18 +431,29 @@ const initialData: DatabaseState = {
 // Ensure JSON file exists with built-in auth accounts
 export function normalizeDatabaseState(raw: any): DatabaseState {
   if (!raw || typeof raw !== "object") {
-    return { ...initialData, users: [{ username: "admin", passwordHash: "admin123", name: "Store Manager", role: "owner" }] };
+    return createBlankDatabaseState("general");
   }
+
+  const resolvedName =
+    typeof raw.business?.name === "string" && raw.business.name.trim()
+      ? raw.business.name
+      : "My Store";
 
   const business = {
     ...raw.business,
-    name: String(raw.business?.name || "Apex Electro-Tech Systems"),
-    gstin: String(raw.business?.gstin || "27AAAAA1111A1Z1"),
-    address: String(raw.business?.address || "Suite 405, Tech Green Boulevard, Bandra East"),
-    state: String(raw.business?.state || "Maharashtra"),
-    phone: String(raw.business?.phone || "+91 98765 43210"),
-    email: String(raw.business?.email || "billing@apexelectro.com"),
-    signatureText: String(raw.business?.signatureText || "For Apex Electro-Tech Systems"),
+    name: resolvedName,
+    gstin: typeof raw.business?.gstin === "string" ? raw.business.gstin : "",
+    address: typeof raw.business?.address === "string" ? raw.business.address : "",
+    state:
+      typeof raw.business?.state === "string" && raw.business.state.trim()
+        ? raw.business.state
+        : "Maharashtra",
+    phone: typeof raw.business?.phone === "string" ? raw.business.phone : "",
+    email: typeof raw.business?.email === "string" ? raw.business.email : "",
+    signatureText:
+      typeof raw.business?.signatureText === "string" && raw.business.signatureText.trim()
+        ? raw.business.signatureText
+        : `For ${resolvedName}`,
     schemeConfig: raw.business?.schemeConfig || {
       activeSchemeType: "all_active",
       enabled: true,
@@ -407,7 +505,7 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
     },
     scheduledEmailConfig: raw.business?.scheduledEmailConfig || {
       enabled: false,
-      recipientEmail: raw.business?.email || "rupeshgadkhe@gmail.com",
+      recipientEmail: typeof raw.business?.email === "string" ? raw.business.email : "",
       ccEmails: "",
       senderName: "Billing On Hand Store Reports",
       scheduledTime: "21:00",
@@ -424,7 +522,19 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
       },
       lastSendStatus: "idle"
     },
-    defaultBillingMode: (raw.business?.defaultBillingMode === "non_gst" ? "non_gst" : "gst") as "gst" | "non_gst"
+    defaultBillingMode: (raw.business?.defaultBillingMode === "non_gst" ? "non_gst" : "gst") as "gst" | "non_gst",
+    allowLanWaiterAccess: Boolean(raw.business?.allowLanWaiterAccess),
+    kitchenStationsConfig: Array.isArray(raw.business?.kitchenStationsConfig)
+      ? raw.business.kitchenStationsConfig
+          .filter((k: any) => k && String(k.name || "").trim())
+          .map((k: any, kIdx: number) => ({
+            id: String(k.id || `ks_${kIdx + 1}`),
+            name: String(k.name).trim(),
+            printerName: k.printerName ? String(k.printerName).trim() : "",
+            paperWidth: (k.paperWidth === "58mm" ? "58mm" : "80mm") as "58mm" | "80mm",
+            enabled: k.enabled !== false
+          }))
+      : undefined
   };
 
   const partiesMap = new Map<string, string>();
@@ -492,7 +602,8 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
       kitchenStation: it?.kitchenStation ? String(it.kitchenStation) : undefined,
       shortCode: it?.shortCode ? String(it.shortCode) : undefined,
       isAvailable: it?.isAvailable !== undefined ? Boolean(it.isAvailable) : undefined,
-      trackStock: it?.trackStock !== undefined ? Boolean(it.trackStock) : undefined
+      trackStock: it?.trackStock !== undefined ? Boolean(it.trackStock) : undefined,
+      itemRole: (["menu_dish", "purchase_item", "direct_sell"].includes(it?.itemRole) ? it.itemRole : undefined) as any
     };
   }) : [];
 
@@ -553,7 +664,12 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
       sourceQuotationId: inv?.sourceQuotationId ? String(inv.sourceQuotationId) : undefined,
       sourceQuotationNumber: inv?.sourceQuotationNumber ? String(inv.sourceQuotationNumber) : undefined,
       isNonGst: Boolean(inv?.isNonGst || inv?.billingMode === "non_gst"),
-      billingMode: (inv?.billingMode === "non_gst" || inv?.isNonGst ? "non_gst" : "gst") as "gst" | "non_gst"
+      billingMode: (inv?.billingMode === "non_gst" || inv?.isNonGst ? "non_gst" : "gst") as "gst" | "non_gst",
+      tableId: inv?.tableId ? String(inv.tableId) : undefined,
+      tableNumber: inv?.tableNumber ? String(inv.tableNumber) : undefined,
+      orderType: (["dine_in", "takeaway", "delivery"].includes(inv?.orderType) ? inv.orderType : undefined) as any,
+      waiterName: inv?.waiterName ? String(inv.waiterName) : undefined,
+      waiterUsername: inv?.waiterUsername ? String(inv.waiterUsername) : undefined
     };
   }) : [];
 
@@ -662,17 +778,90 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
   ];
 
   const tables: RestaurantTable[] = Array.isArray(raw.tables)
-    ? raw.tables.map((tbl: any, idx: number) => ({
-        id: String(tbl?.id || `tbl_${idx + 1}`),
-        tableNumber: String(tbl?.tableNumber || `T-${idx + 1}`),
-        section: String(tbl?.section || "Main Dining"),
-        capacity: Number(tbl?.capacity) || 4,
-        status: (["available", "occupied", "reserved", "cleaning"].includes(tbl?.status) ? tbl.status : "available") as RestaurantTable["status"],
-        currentOrderId: tbl?.currentOrderId ? String(tbl.currentOrderId) : undefined,
-        currentOrderTotal: Number(tbl?.currentOrderTotal) || 0,
-        runningItemsSummary: tbl?.runningItemsSummary ? String(tbl.runningItemsSummary) : undefined
-      }))
+    ? raw.tables.map((tbl: any, idx: number) => sanitizeRestaurantTable(tbl, idx))
     : defaultPresetTables;
+
+  const VALID_JOB_STATUSES = [
+    "received",
+    "inspection",
+    "awaiting_approval",
+    "approved",
+    "in_progress",
+    "on_hold",
+    "ready",
+    "delivered",
+    "cancelled"
+  ] as const;
+
+  const serviceJobs: ServiceJobCard[] = Array.isArray(raw.serviceJobs)
+    ? raw.serviceJobs.map((job: any, jIdx: number) => {
+        const lines = Array.isArray(job?.lines)
+          ? job.lines.map((line: any) => {
+              const qty = Number(line?.quantity) || 0;
+              const price = Number(line?.unitPrice) || 0;
+              const total = line?.lineTotal !== undefined ? Number(line.lineTotal) || 0 : qty * price;
+              return {
+                lineType: (["service", "part", "labour", "other"].includes(line?.lineType) ? line.lineType : "service") as "service" | "part" | "labour" | "other",
+                itemId: line?.itemId ? String(line.itemId) : null,
+                description: String(line?.description || ""),
+                quantity: qty,
+                unit: String(line?.unit || "pcs"),
+                unitPrice: price,
+                lineTotal: total
+              };
+            })
+          : [];
+        const linesTotal = lines.reduce((sum: number, l: any) => sum + (Number(l.lineTotal) || 0), 0);
+        const status = VALID_JOB_STATUSES.includes(job?.status) ? job.status : "received";
+        return {
+          id: String(job?.id || `job_${jIdx + 1}`),
+          jobNumber: String(job?.jobNumber || `SC-${jIdx + 1001}`),
+          customerPartyId: job?.customerPartyId ? String(job.customerPartyId) : null,
+          customerName: String(job?.customerName || (job?.customerPartyId && partiesMap.has(job.customerPartyId) ? partiesMap.get(job.customerPartyId) : "Walk-in Customer")),
+          customerPhone: String(job?.customerPhone || ""),
+          serviceCategory: String(job?.serviceCategory || "Repair & Maintenance"),
+          assetType: String(job?.assetType || "Equipment"),
+          assetBrand: job?.assetBrand ? String(job.assetBrand) : "",
+          assetModel: job?.assetModel ? String(job.assetModel) : "",
+          assetIdentifier: job?.assetIdentifier ? String(job.assetIdentifier) : "",
+          complaint: String(job?.complaint || ""),
+          diagnosis: job?.diagnosis ? String(job.diagnosis) : "",
+          workPerformed: job?.workPerformed ? String(job.workPerformed) : "",
+          technicianName: job?.technicianName ? String(job.technicianName) : "",
+          status,
+          estimateAmount: Number(job?.estimateAmount) || 0,
+          finalAmount: job?.finalAmount !== undefined ? Number(job.finalAmount) || 0 : linesTotal,
+          advanceAmount: Number(job?.advanceAmount) || 0,
+          warrantyDays: Number(job?.warrantyDays) || 0,
+          warrantyTerms: job?.warrantyTerms ? String(job.warrantyTerms) : "",
+          expectedAt: job?.expectedAt ? String(job.expectedAt) : null,
+          invoiceId: job?.invoiceId ? String(job.invoiceId) : null,
+          invoiceNumberSnapshot: job?.invoiceNumberSnapshot ? String(job.invoiceNumberSnapshot) : undefined,
+          internalNotes: job?.internalNotes ? String(job.internalNotes) : "",
+          lines,
+          createdAt: String(job?.createdAt || new Date().toISOString())
+        };
+      })
+    : [];
+
+  const kitchenConsumptions: KitchenStockIssue[] = Array.isArray(raw.kitchenConsumptions)
+    ? raw.kitchenConsumptions.map((kc: any, kcIdx: number) => ({
+        id: String(kc?.id || `kc_${kcIdx + 1}`),
+        date: String(kc?.date || new Date().toISOString().split("T")[0]),
+        itemId: String(kc?.itemId || ""),
+        itemName: String(kc?.itemName || "Stock Item"),
+        unit: String(kc?.unit || "KGS"),
+        quantity: Math.max(0, Number(kc?.quantity) || 0),
+        kitchenStation: String(kc?.kitchenStation || "Main Kitchen"),
+        issuedBy: kc?.issuedBy ? String(kc.issuedBy) : undefined,
+        notes: kc?.notes ? String(kc.notes) : "",
+        createdAt: kc?.createdAt ? String(kc.createdAt) : new Date().toISOString()
+      }))
+    : [];
+
+  const liquorShop = (raw.liquorShop || business.businessType === "liquor_shop")
+    ? normalizeLiquorShopState(raw.liquorShop, business.exciseLicenseNo || "")
+    : undefined;
 
   return {
     business,
@@ -686,7 +875,10 @@ export function normalizeDatabaseState(raw: any): DatabaseState {
     transactions,
     users,
     offers: Array.isArray(raw.offers) ? raw.offers : [],
-    tables
+    tables,
+    kitchenConsumptions,
+    serviceJobs,
+    ...(liquorShop ? { liquorShop } : {})
   };
 }
 
@@ -696,9 +888,11 @@ const VALID_BUSINESS_TYPES: NonNullable<BusinessProfile["businessType"]>[] = [
   "garment",
   "medical",
   "wine_shop",
+  "liquor_shop",
   "restaurant",
   "electronics",
   "mall",
+  "service_center",
   "general"
 ];
 
@@ -738,24 +932,100 @@ export function writeInstallLock(businessType: NonNullable<BusinessProfile["busi
   return lockData;
 }
 
-function readDb(): DatabaseState {
+export function clearInstallLock(): InstallStatus {
   try {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
+    if (fs.existsSync(INSTALL_LOCK_PATH)) {
+      fs.unlinkSync(INSTALL_LOCK_PATH);
     }
+  } catch (err) {
+    console.warn("[InstallLock] Unable to remove install-lock.json:", err);
+  }
+  return {
+    businessModeLocked: false,
+    businessType: null
+  };
+}
 
-    const defaultAdmin = [
+const DEFAULT_SEED_ITEM_IDS = new Set(["item_1", "item_2", "item_3", "item_4", "item_5"]);
+const DEFAULT_SEED_PARTY_IDS = new Set(["party_1", "party_2", "party_3"]);
+
+function createBlankDatabaseState(businessType: NonNullable<BusinessProfile["businessType"]> = "general"): DatabaseState {
+  return {
+    business: {
+      name: "My Store",
+      gstin: "",
+      address: "",
+      state: "Maharashtra",
+      phone: "",
+      email: "",
+      signatureText: "Authorized Signatory",
+      businessType,
+      defaultBillingMode: businessType === "wine_shop" || businessType === "liquor_shop" ? "non_gst" : "gst",
+      defaultGstSlab: businessType === "liquor_shop" ? 0 : (businessType === "restaurant" || businessType === "kirana" || businessType === "krishi_seva" ? 5 : (businessType === "medical" ? 12 : 18))
+    },
+    items: [],
+    parties: [],
+    invoices: [],
+    challans: [],
+    quotations: [],
+    offers: [],
+    transactions: [],
+    tables: [],
+    kitchenConsumptions: [],
+    serviceJobs: [],
+    ...(businessType === "liquor_shop" ? { liquorShop: createEmptyLiquorShopState("") } : {}),
+    users: [
       {
         username: "admin",
         passwordHash: "admin123",
         name: "Store Manager",
         role: "owner"
       }
-    ];
+    ]
+  };
+}
 
+function isUntouchedDefaultSeedDb(db: DatabaseState): boolean {
+  if (!db || !db.business) return false;
+  if (
+    (db.invoices?.length || 0) > 0 ||
+    (db.challans?.length || 0) > 0 ||
+    (db.quotations?.length || 0) > 0 ||
+    (db.transactions?.length || 0) > 0 ||
+    (db.serviceJobs?.length || 0) > 0
+  ) {
+    return false;
+  }
+  const isDefaultProfile =
+    db.business.name === "Apex Electro-Tech Systems" &&
+    db.business.gstin === "27AAAAA1111A1Z1";
+  if (!isDefaultProfile) return false;
+
+  const onlyDefaultItems = (db.items || []).every((i) => DEFAULT_SEED_ITEM_IDS.has(i.id));
+  const onlyDefaultParties = (db.parties || []).every((p) => DEFAULT_SEED_PARTY_IDS.has(p.id));
+  return onlyDefaultItems && onlyDefaultParties;
+}
+
+function computeHasExistingData(db: DatabaseState): boolean {
+  if (isUntouchedDefaultSeedDb(db)) {
+    return false;
+  }
+  return (
+    (db.invoices?.length || 0) > 0 ||
+    (db.items?.length || 0) > 0 ||
+    (db.parties?.length || 0) > 0 ||
+    (db.serviceJobs?.length || 0) > 0 ||
+    (db.liquorShop?.products?.length || 0) > 0 ||
+    (db.liquorShop?.purchases?.length || 0) > 0
+  );
+}
+
+function readDb(): DatabaseState {
+  try {
     if (!fs.existsSync(DB_DIR)) {
       fs.mkdirSync(DB_DIR, { recursive: true });
     }
+
     const keyFile = path.join(DB_DIR, "gemini_key.txt");
     if (!fs.existsSync(keyFile)) {
       try {
@@ -764,9 +1034,9 @@ function readDb(): DatabaseState {
     }
 
     if (!fs.existsSync(DB_PATH)) {
-      const withUsers = { ...initialData, users: defaultAdmin };
-      fs.writeFileSync(DB_PATH, JSON.stringify(withUsers, null, 2), "utf8");
-      return withUsers;
+      const blankDb = createBlankDatabaseState("general");
+      fs.writeFileSync(DB_PATH, JSON.stringify(blankDb, null, 2), "utf8");
+      return blankDb;
     }
 
     const raw = fs.readFileSync(DB_PATH, "utf8");
@@ -776,7 +1046,7 @@ function readDb(): DatabaseState {
     return normalized;
   } catch (error) {
     console.error("Error reading database", error);
-    return { ...initialData, users: [{ username: "admin", passwordHash: "admin123", name: "Store Manager", role: "owner" }] };
+    return createBlankDatabaseState("general");
   }
 }
 
@@ -1137,6 +1407,10 @@ function writeDb(data: DatabaseState) {
       fs.mkdirSync(DB_DIR, { recursive: true });
     }
     fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), "utf8");
+    // Only enqueue cloud outbox mutations for active Remote Plan subscribers
+    try {
+      recordLocalWriteOutboxIfRemote(DB_DIR, data);
+    } catch {}
     // Trigger automated zero-intervention cloud/local snapshot on every write
     scheduleAutoBackup(data);
   } catch (error) {
@@ -1144,7 +1418,7 @@ function writeDb(data: DatabaseState) {
   }
 }
 
-// Generate customizable demo database states for all retail & hospitality verticals
+// Generate customizable demo database states strictly tailored to each retail & hospitality vertical
 function generateTemplateData(businessType: NonNullable<BusinessProfile["businessType"]>): DatabaseState {
   const users = [
     {
@@ -1155,33 +1429,46 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
     }
   ];
 
+  if (businessType === "liquor_shop") {
+    return generateLiquorShopTemplateData(users);
+  }
+
   if (businessType === "restaurant") {
     return {
       users,
       business: {
-        name: "Royal Spice Restaurant & Cafe",
+        name: "Royal Spice Hotel & Cafe",
         gstin: "27RSRCF1234A1Z5",
         address: "Ground Floor, Culinary Plaza, FC Road, Pune",
         state: "Maharashtra",
         phone: "+91 98220 11223",
         email: "orders@royalspice.in",
-        signatureText: "For Royal Spice Restaurant & Cafe",
+        signatureText: "For Royal Spice Hotel & Cafe",
         fssaiNo: "11524001000982",
         businessType: "restaurant",
         defaultBillingMode: "gst",
         defaultGstSlab: 5
       },
       items: [
-        { id: "food_1", name: "Paneer Butter Masala", shortCode: "PBM", category: "Main Course", dietaryType: "veg", kitchenStation: "Indian Kitchen", hsn: "2106", purchasePrice: 110, salePrice: 220, halfPrice: 140, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PLATE", isAvailable: true, trackStock: false },
-        { id: "food_2", name: "Veg Dum Biryani", shortCode: "VDB", category: "Rice & Biryani", dietaryType: "veg", kitchenStation: "Indian Kitchen", hsn: "2106", purchasePrice: 90, salePrice: 180, halfPrice: 110, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PLATE", isAvailable: true, trackStock: false },
-        { id: "food_3", name: "Butter Garlic Naan", shortCode: "BGN", category: "Breads", dietaryType: "veg", kitchenStation: "Tandoor", hsn: "1905", purchasePrice: 15, salePrice: 45, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PCS", isAvailable: true, trackStock: false },
-        { id: "food_4", name: "Masala Dosa with Sambar", shortCode: "MDS", category: "South Indian", dietaryType: "veg", kitchenStation: "South Indian", hsn: "2106", purchasePrice: 35, salePrice: 90, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PLATE", isAvailable: true, trackStock: false },
-        { id: "food_5", name: "Cold Coffee with Ice Cream", shortCode: "CCI", category: "Beverages", dietaryType: "beverage", kitchenStation: "Cafe / Beverage", hsn: "2202", purchasePrice: 30, salePrice: 85, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "GLASS", isAvailable: true, trackStock: false },
-        { id: "food_6", name: "Packaged Drinking Water 1L", shortCode: "WTR", category: "Beverages", dietaryType: "beverage", kitchenStation: "Counter / Packaged", hsn: "2201", purchasePrice: 12, salePrice: 20, stockQuantity: 120, minStockAlert: 24, gstRate: 18, unit: "BTL", barcodes: ["8901234005011", "WATER-1L-01"], isAvailable: true, trackStock: true }
+        { id: "food_1", name: "Paneer Butter Masala", shortCode: "PBM", category: "Main Course", dietaryType: "veg", itemRole: "menu_dish", kitchenStation: "Indian Kitchen", hsn: "2106", purchasePrice: 110, salePrice: 240, halfPrice: 150, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PLATE", isAvailable: true, trackStock: false },
+        { id: "food_2", name: "Veg Dum Biryani", shortCode: "VDB", category: "Rice & Biryani", dietaryType: "veg", itemRole: "menu_dish", kitchenStation: "Indian Kitchen", hsn: "2106", purchasePrice: 90, salePrice: 190, halfPrice: 120, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PLATE", isAvailable: true, trackStock: false },
+        { id: "food_3", name: "Butter Garlic Naan", shortCode: "BGN", category: "Breads", dietaryType: "veg", itemRole: "menu_dish", kitchenStation: "Tandoor", hsn: "1905", purchasePrice: 15, salePrice: 55, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PCS", isAvailable: true, trackStock: false },
+        { id: "food_4", name: "Masala Dosa with Sambar", shortCode: "MDS", category: "South Indian", dietaryType: "veg", itemRole: "menu_dish", kitchenStation: "South Indian", hsn: "2106", purchasePrice: 35, salePrice: 95, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PLATE", isAvailable: true, trackStock: false },
+        { id: "food_5", name: "Butter Chicken Masala", shortCode: "BCM", category: "Main Course", dietaryType: "non_veg", itemRole: "menu_dish", kitchenStation: "Indian Kitchen", hsn: "2106", purchasePrice: 145, salePrice: 320, halfPrice: 190, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PLATE", isAvailable: true, trackStock: false },
+        { id: "food_6", name: "Chicken Dum Biryani", shortCode: "CDB", category: "Rice & Biryani", dietaryType: "non_veg", itemRole: "menu_dish", kitchenStation: "Indian Kitchen", hsn: "2106", purchasePrice: 130, salePrice: 280, halfPrice: 170, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PLATE", isAvailable: true, trackStock: false },
+        { id: "food_7", name: "Masala Omelette", shortCode: "MOM", category: "Breakfast & Egg", dietaryType: "egg", itemRole: "menu_dish", kitchenStation: "Snacks / Fast Food", hsn: "2106", purchasePrice: 30, salePrice: 90, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PLATE", isAvailable: true, trackStock: false },
+        { id: "food_8", name: "Egg Bhurji Curry", shortCode: "EBC", category: "Main Course", dietaryType: "egg", itemRole: "menu_dish", kitchenStation: "Indian Kitchen", hsn: "2106", purchasePrice: 55, salePrice: 140, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "PLATE", isAvailable: true, trackStock: false },
+        { id: "food_9", name: "Cold Coffee with Ice Cream", shortCode: "CCI", category: "Beverages", dietaryType: "beverage", itemRole: "menu_dish", kitchenStation: "Cafe / Beverage", hsn: "2202", purchasePrice: 30, salePrice: 95, stockQuantity: 0, minStockAlert: 0, gstRate: 5, unit: "GLASS", isAvailable: true, trackStock: false },
+        { id: "food_10", name: "Packaged Drinking Water 1L", shortCode: "WTR", category: "Beverages", dietaryType: "beverage", itemRole: "direct_sell", kitchenStation: "Counter / Packaged", hsn: "2201", purchasePrice: 12, salePrice: 20, stockQuantity: 120, minStockAlert: 24, gstRate: 18, unit: "BTL", barcodes: ["8901234005011", "WATER-1L-01"], isAvailable: true, trackStock: true },
+        { id: "food_11", name: "Fresh Paneer Block (Kitchen Stock)", category: "Dairy & Kitchen Stock", itemRole: "purchase_item", hsn: "0406", purchasePrice: 320, salePrice: 0, stockQuantity: 15, minStockAlert: 5, gstRate: 5, unit: "KGS", isAvailable: false, trackStock: true },
+        { id: "food_12", name: "Basmati Rice Raw 25kg (Kitchen Stock)", category: "Dry Groceries", itemRole: "purchase_item", hsn: "1006", purchasePrice: 2100, salePrice: 0, stockQuantity: 6, minStockAlert: 2, gstRate: 5, unit: "BAG", isAvailable: false, trackStock: true }
       ],
       parties: [
         { id: "rp_1", name: "Walk-in Dining Guest", type: "customer", phone: "", email: "", address: "", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
-        { id: "rp_2", name: "FreshFarm Dairy & Produce (Supplier)", type: "supplier", phone: "+91 97654 32100", email: "supply@freshfarm.in", address: "Market Yard, Pune", state: "Maharashtra", gstin: "27AAFFP1122K1Z1", initialBalance: 0, currentBalance: 8500 }
+        { id: "rp_2", name: "Ananya Kulkarni (Regular Takeaway)", type: "customer", phone: "+91 98234 55678", email: "ananya.k@example.in", address: "Model Colony, Shivajinagar, Pune", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
+        { id: "rp_3", name: "TechPark Corporate Lunch Account", type: "customer", phone: "+91 98229 44110", email: "admin@techparkpune.in", address: "Hinjewadi Phase 2, Pune", state: "Maharashtra", gstin: "27AABCT7788M1Z2", initialBalance: 0, currentBalance: 4200 },
+        { id: "rp_4", name: "FreshFarm Dairy & Produce (Supplier)", type: "supplier", phone: "+91 97654 32100", email: "supply@freshfarm.in", address: "Market Yard, Pune", state: "Maharashtra", gstin: "27AAFFP1122K1Z1", initialBalance: 0, currentBalance: 8500 },
+        { id: "rp_5", name: "Annapurna Spice & Grain Traders (Supplier)", type: "supplier", phone: "+91 98901 66778", email: "orders@annapurnaspices.in", address: "Gultekdi Market, Pune", state: "Maharashtra", gstin: "27AABCA4455R1Z9", initialBalance: 0, currentBalance: 12400 }
       ],
       tables: [
         { id: "tbl_1", tableNumber: "T-1", section: "AC Dining", capacity: 4, status: "available", currentOrderTotal: 0 },
@@ -1194,7 +1481,10 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
       invoices: [],
       challans: [],
       quotations: [],
-      transactions: []
+      offers: [],
+      transactions: [],
+      kitchenConsumptions: [],
+      serviceJobs: []
     };
   }
 
@@ -1215,18 +1505,93 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
         defaultGstSlab: 12
       },
       items: [
-        { id: "med_1", name: "Dolo 650mg Paracetamol Tablets", category: "Pain Relief", brand: "Micro Labs", hsn: "3004", purchasePrice: 24.5, salePrice: 34, mrp: 35, stockQuantity: 150, minStockAlert: 20, gstRate: 12, unit: "STRIP", batchNumber: "DL-2026-X4", expiryDate: "2027-11-30" },
-        { id: "med_2", name: "Azithromycin 500mg Tablets", category: "Antibiotics", brand: "Cipla", hsn: "3004", purchasePrice: 62, salePrice: 89, mrp: 95, stockQuantity: 60, minStockAlert: 10, gstRate: 12, unit: "STRIP", batchNumber: "AZ-9921-A", expiryDate: "2028-05-31" },
-        { id: "med_3", name: "Ascoril-D Cough Syrup 100ml", category: "Syrups", brand: "Glenmark", hsn: "3004", purchasePrice: 85, salePrice: 120, mrp: 128, stockQuantity: 40, minStockAlert: 10, gstRate: 12, unit: "BTL", batchNumber: "AS-332", expiryDate: "2027-06-15" }
+        { id: "med_1", name: "Dolo 650mg Paracetamol Tablets (15s)", category: "Pain Relief", brand: "Micro Labs", hsn: "3004", purchasePrice: 24.5, salePrice: 34, mrp: 35, stockQuantity: 150, minStockAlert: 20, gstRate: 12, unit: "STRIP", batchNumber: "DL-2026-X4", expiryDate: "2027-11-30", trackStock: true },
+        { id: "med_2", name: "Azithromycin 500mg Tablets (5s)", category: "Antibiotics", brand: "Cipla", hsn: "3004", purchasePrice: 62, salePrice: 89, mrp: 95, stockQuantity: 60, minStockAlert: 10, gstRate: 12, unit: "STRIP", batchNumber: "AZ-9921-A", expiryDate: "2028-05-31", trackStock: true },
+        { id: "med_3", name: "Ascoril-D Cough Syrup 100ml", category: "Syrups", brand: "Glenmark", hsn: "3004", purchasePrice: 85, salePrice: 120, mrp: 128, stockQuantity: 40, minStockAlert: 10, gstRate: 12, unit: "BTL", batchNumber: "AS-332", expiryDate: "2027-06-15", trackStock: true },
+        { id: "med_4", name: "Pan-D Gastro Capsules (15s)", category: "Gastrocare", brand: "Alkem", hsn: "3004", purchasePrice: 142, salePrice: 195, mrp: 210, stockQuantity: 85, minStockAlert: 15, gstRate: 12, unit: "STRIP", batchNumber: "PD-7102-K", expiryDate: "2028-02-28", trackStock: true },
+        { id: "med_5", name: "Dettol Antiseptic Liquid 250ml", category: "First Aid & OTC", brand: "Reckitt", hsn: "3003", purchasePrice: 108, salePrice: 138, mrp: 145, stockQuantity: 35, minStockAlert: 8, gstRate: 18, unit: "BTL", batchNumber: "DT-4409", expiryDate: "2028-08-31", trackStock: true }
       ],
       parties: [
-        { id: "mp_1", name: "Ramesh Patil (Regular Patient)", type: "customer", phone: "+91 98200 11223", email: "", address: "Dadar East, Mumbai", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
-        { id: "mp_2", name: "Wellcare Pharma Distributors (Supplier)", type: "supplier", phone: "+91 98111 44556", email: "dispatch@wellcarepharma.in", address: "Bhiwandi Pharma Hub", state: "Maharashtra", gstin: "27AAAWP1234F1Z8", initialBalance: 0, currentBalance: 22400 }
+        { id: "mp_1", name: "Walk-in Patient (Counter Sale)", type: "customer", phone: "", email: "", address: "", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
+        { id: "mp_2", name: "Ramesh Patil (Regular Patient)", type: "customer", phone: "+91 98200 11223", email: "", address: "Dadar East, Mumbai", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
+        { id: "mp_3", name: "Dr. Joshi Clinic & Nursing Home", type: "customer", phone: "+91 98209 55112", email: "clinic@drjoshi.in", address: "Shivaji Park, Dadar West, Mumbai", state: "Maharashtra", gstin: "27AABCJ1122D1Z4", initialBalance: 0, currentBalance: 4800 },
+        { id: "mp_4", name: "Wellcare Pharma Distributors (Supplier)", type: "supplier", phone: "+91 98111 44556", email: "dispatch@wellcarepharma.in", address: "Bhiwandi Pharma Hub", state: "Maharashtra", gstin: "27AAAWP1234F1Z8", initialBalance: 0, currentBalance: 22400 },
+        { id: "mp_5", name: "MedPlus Wholesale Agency (Supplier)", type: "supplier", phone: "+91 98190 77880", email: "billing@medpluswholesale.in", address: "Andheri East, Mumbai", state: "Maharashtra", gstin: "27AABCM6677P1Z1", initialBalance: 0, currentBalance: 14500 }
       ],
       invoices: [],
       challans: [],
       quotations: [],
-      transactions: []
+      offers: [],
+      transactions: [],
+      tables: [],
+      kitchenConsumptions: [],
+      serviceJobs: []
+    };
+  }
+
+  if (businessType === "service_center") {
+    return {
+      users,
+      business: {
+        name: "Prime Electronics & Laptop Service Centre",
+        gstin: "27PECS1122A1Z8",
+        address: "Shop 12, Tech Hub Market, MG Road, Pune",
+        state: "Maharashtra",
+        phone: "+91 98223 44556",
+        email: "service@primeelectronics.in",
+        signatureText: "For Prime Electronics & Laptop Service Centre",
+        businessType: "service_center",
+        defaultBillingMode: "gst",
+        defaultGstSlab: 18
+      },
+      items: [
+        { id: "srv_1", name: "Laptop Screen Replacement Labour", category: "Repair Labour", hsn: "9987", purchasePrice: 0, salePrice: 650, stockQuantity: 0, minStockAlert: 0, gstRate: 18, unit: "JOB", trackStock: false },
+        { id: "srv_2", name: "Mobile Charging Port Repair Service", category: "Repair Labour", hsn: "9987", purchasePrice: 0, salePrice: 350, stockQuantity: 0, minStockAlert: 0, gstRate: 18, unit: "JOB", trackStock: false },
+        { id: "srv_3", name: "DDR4 8GB Laptop RAM Module", category: "Spare Parts", brand: "Crucial", hsn: "8473", purchasePrice: 1600, salePrice: 2200, mrp: 2500, stockQuantity: 15, minStockAlert: 3, gstRate: 18, unit: "PCS", trackStock: true, barcodes: ["8901112223334"] },
+        { id: "srv_4", name: "Universal 65W Type-C Laptop Adapter", category: "Accessories", brand: "Portronics", hsn: "8504", purchasePrice: 750, salePrice: 1100, mrp: 1499, stockQuantity: 10, minStockAlert: 2, gstRate: 18, unit: "PCS", trackStock: true, barcodes: ["8904445556667"] }
+      ],
+      parties: [
+        { id: "sp_1", name: "Amit Deshmukh", type: "customer", phone: "+91 98555 12345", email: "", address: "Kothrud, Pune", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
+        { id: "sp_2", name: "TechParts Wholesale Hub (Supplier)", type: "supplier", phone: "+91 98222 99887", email: "orders@techparts.in", address: "Sadashiv Peth, Pune", state: "Maharashtra", gstin: "27AABTP9988K1Z3", initialBalance: 0, currentBalance: 12000 }
+      ],
+      serviceJobs: [
+        {
+          id: "job_demo_1",
+          jobNumber: "SC-1001",
+          customerPartyId: "sp_1",
+          customerName: "Amit Deshmukh",
+          customerPhone: "+91 98555 12345",
+          serviceCategory: "Laptop Repair",
+          assetType: "Laptop",
+          assetBrand: "Dell",
+          assetModel: "Inspiron 3593",
+          assetIdentifier: "SN-DL9823101",
+          complaint: "Screen broken and display flickering on startup.",
+          diagnosis: "Physical damage to LCD panel. Replacement required.",
+          workPerformed: "",
+          technicianName: "Rahul Sharma",
+          status: "inspection",
+          estimateAmount: 2850,
+          finalAmount: 2850,
+          advanceAmount: 500,
+          warrantyDays: 90,
+          warrantyTerms: "90 days parts & service warranty.",
+          expectedAt: new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10),
+          internalNotes: "Customer requested urgent turnaround.",
+          lines: [
+            { lineType: "part", itemId: "srv_3", description: "DDR4 8GB Laptop RAM Module", quantity: 1, unit: "PCS", unitPrice: 2200, lineTotal: 2200 },
+            { lineType: "labour", itemId: "srv_1", description: "Laptop Screen Replacement Labour", quantity: 1, unit: "JOB", unitPrice: 650, lineTotal: 650 }
+          ],
+          createdAt: new Date().toISOString()
+        }
+      ],
+      invoices: [],
+      challans: [],
+      quotations: [],
+      offers: [],
+      transactions: [],
+      tables: [],
+      kitchenConsumptions: []
     };
   }
 
@@ -1249,18 +1614,24 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
         defaultGstSlab: 5
       },
       items: [
-        { id: "ag_1", name: "Mahadhan 10:26:26 Complex Fertilizer 50kg", category: "Fertilizers", brand: "Mahadhan", hsn: "3105", purchasePrice: 1320, salePrice: 1470, stockQuantity: 120, minStockAlert: 20, gstRate: 5, unit: "BAG", batchNumber: "MH-2026-01", expiryDate: "2028-03-31" },
-        { id: "ag_2", name: "Neem Coated Urea 45kg Bag", category: "Fertilizers", brand: "IFFCO", hsn: "3102", purchasePrice: 242, salePrice: 266.5, stockQuantity: 200, minStockAlert: 30, gstRate: 5, unit: "BAG" },
-        { id: "ag_3", name: "Roundup Herbicide 1L", category: "Pesticides", brand: "Bayer", hsn: "3808", purchasePrice: 410, salePrice: 520, stockQuantity: 48, minStockAlert: 10, gstRate: 18, unit: "BTL", batchNumber: "BY-884", expiryDate: "2027-09-30" }
+        { id: "ag_1", name: "Mahadhan 10:26:26 Complex Fertilizer 50kg", category: "Fertilizers", brand: "Mahadhan", hsn: "3105", purchasePrice: 1320, salePrice: 1470, stockQuantity: 120, minStockAlert: 20, gstRate: 5, unit: "BAG", batchNumber: "MH-2026-01", expiryDate: "2028-03-31", trackStock: true },
+        { id: "ag_2", name: "Neem Coated Urea 45kg Bag", category: "Fertilizers", brand: "IFFCO", hsn: "3102", purchasePrice: 242, salePrice: 266.5, stockQuantity: 200, minStockAlert: 30, gstRate: 5, unit: "BAG", trackStock: true },
+        { id: "ag_3", name: "Roundup Herbicide 1L", category: "Pesticides", brand: "Bayer", hsn: "3808", purchasePrice: 410, salePrice: 520, stockQuantity: 48, minStockAlert: 10, gstRate: 18, unit: "BTL", batchNumber: "BY-884", expiryDate: "2027-09-30", trackStock: true },
+        { id: "ag_4", name: "Hybrid Onion Seed Pouch 500g", category: "Seeds", brand: "Nuziveedu", hsn: "1209", purchasePrice: 620, salePrice: 780, mrp: 820, stockQuantity: 35, minStockAlert: 8, gstRate: 0, unit: "BAG", batchNumber: "NZ-309", expiryDate: "2027-12-31", trackStock: true }
       ],
       parties: [
         { id: "agp_1", name: "Suresh Deshmukh (Farmer)", type: "customer", phone: "+91 97661 22334", email: "", address: "Niphad Taluka, Nashik", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 5400 },
-        { id: "agp_2", name: "Sahyadri Agro Wholesale Depot", type: "supplier", phone: "+91 94230 77889", email: "orders@sahyadriagro.in", address: "MIDC Satpur, Nashik", state: "Maharashtra", gstin: "27AAACS9988D1Z3", initialBalance: 0, currentBalance: 35000 }
+        { id: "agp_2", name: "Prakash More (Farmer Account)", type: "customer", phone: "+91 97664 11220", email: "", address: "Sinnar, Nashik", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
+        { id: "agp_3", name: "Sahyadri Agro Wholesale Depot", type: "supplier", phone: "+91 94230 77889", email: "orders@sahyadriagro.in", address: "MIDC Satpur, Nashik", state: "Maharashtra", gstin: "27AAACS9988D1Z3", initialBalance: 0, currentBalance: 35000 }
       ],
       invoices: [],
       challans: [],
       quotations: [],
-      transactions: []
+      offers: [],
+      transactions: [],
+      tables: [],
+      kitchenConsumptions: [],
+      serviceJobs: []
     };
   }
 
@@ -1281,9 +1652,10 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
         defaultGstSlab: 0
       },
       items: [
-        { id: "ws_1", name: "Sula Shiraz Cabernet 750ml", category: "Red Wine", brand: "Sula", hsn: "2204", purchasePrice: 680, salePrice: 890, stockQuantity: 48, minStockAlert: 12, gstRate: 0, unit: "BTL" },
-        { id: "ws_2", name: "Kingfisher Ultra Lager 650ml", category: "Beer", brand: "Kingfisher", hsn: "2203", purchasePrice: 135, salePrice: 180, stockQuantity: 120, minStockAlert: 24, gstRate: 0, unit: "BTL" },
-        { id: "ws_3", name: "Packaged Soda & Ice Cubes", category: "Mixers", hsn: "2201", purchasePrice: 18, salePrice: 30, stockQuantity: 90, minStockAlert: 20, gstRate: 18, unit: "PCS" }
+        { id: "ws_1", name: "Sula Shiraz Cabernet 750ml", category: "Red Wine", brand: "Sula", hsn: "2204", purchasePrice: 680, salePrice: 890, mrp: 890, stockQuantity: 48, minStockAlert: 12, gstRate: 0, unit: "BTL", trackStock: true },
+        { id: "ws_2", name: "Kingfisher Ultra Lager 650ml", category: "Beer", brand: "Kingfisher", hsn: "2203", purchasePrice: 135, salePrice: 180, mrp: 180, stockQuantity: 120, minStockAlert: 24, gstRate: 0, unit: "BTL", trackStock: true },
+        { id: "ws_3", name: "Imperial Blue Whisky 750ml", category: "Whisky", brand: "Pernod Ricard", hsn: "2208", purchasePrice: 540, salePrice: 720, mrp: 720, stockQuantity: 64, minStockAlert: 12, gstRate: 0, unit: "BTL", trackStock: true },
+        { id: "ws_4", name: "Packaged Soda & Ice Cubes", category: "Mixers", hsn: "2201", purchasePrice: 18, salePrice: 30, mrp: 30, stockQuantity: 90, minStockAlert: 20, gstRate: 18, unit: "PCS", trackStock: true }
       ],
       parties: [
         { id: "wsp_1", name: "Counter Cash Customer", type: "customer", phone: "", email: "", address: "", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
@@ -1292,7 +1664,11 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
       invoices: [],
       challans: [],
       quotations: [],
-      transactions: []
+      offers: [],
+      transactions: [],
+      tables: [],
+      kitchenConsumptions: [],
+      serviceJobs: []
     };
   }
 
@@ -1307,23 +1683,30 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
         phone: "+91 91234 56789",
         email: "orders@balajikirana.com",
         signatureText: "For Balaji Kirana Store",
-        businessType: "kirana"
+        businessType: "kirana",
+        defaultBillingMode: "gst",
+        defaultGstSlab: 5
       },
       items: [
-        { id: "k_1", name: "Basmati Rice Premium (A-Grade)", hsn: "1006", purchasePrice: 75, salePrice: 95, stockQuantity: 280, minStockAlert: 50, gstRate: 0, unit: "KGS" },
-        { id: "k_2", name: "Toor Dal (Premium Unpolished)", hsn: "0713", purchasePrice: 110, salePrice: 135, stockQuantity: 150, minStockAlert: 30, gstRate: 0, unit: "KGS" },
-        { id: "k_3", name: "Fortune Mustard Refined Oil 1L", hsn: "1514", purchasePrice: 135, salePrice: 165, stockQuantity: 85, minStockAlert: 15, gstRate: 5, unit: "LTR" },
-        { id: "k_4", name: "Tata Salt Powder Standard 1kg", hsn: "2501", purchasePrice: 18, salePrice: 25, stockQuantity: 400, minStockAlert: 80, gstRate: 0, unit: "PCS" },
-        { id: "k_5", name: "Amul Pasteurised Butter 500g", hsn: "0405", purchasePrice: 220, salePrice: 265, stockQuantity: 42, minStockAlert: 8, gstRate: 12, unit: "PCS" }
+        { id: "k_1", name: "Basmati Rice Premium (A-Grade)", category: "Grains & Staples", hsn: "1006", purchasePrice: 75, salePrice: 95, wholesalePrice: 88, minWholesaleQty: 10, stockQuantity: 280, minStockAlert: 50, gstRate: 0, unit: "KGS", trackStock: true },
+        { id: "k_2", name: "Toor Dal (Premium Unpolished)", category: "Pulses", hsn: "0713", purchasePrice: 110, salePrice: 135, wholesalePrice: 125, minWholesaleQty: 10, stockQuantity: 150, minStockAlert: 30, gstRate: 0, unit: "KGS", trackStock: true },
+        { id: "k_3", name: "Fortune Mustard Refined Oil 1L", category: "Edible Oils", brand: "Fortune", hsn: "1514", purchasePrice: 135, salePrice: 165, mrp: 175, stockQuantity: 85, minStockAlert: 15, gstRate: 5, unit: "LTR", trackStock: true },
+        { id: "k_4", name: "Tata Salt Powder Standard 1kg", category: "Essentials", brand: "Tata", hsn: "2501", purchasePrice: 18, salePrice: 25, mrp: 28, stockQuantity: 400, minStockAlert: 80, gstRate: 0, unit: "PCS", trackStock: true },
+        { id: "k_5", name: "Amul Pasteurised Butter 500g", category: "Dairy", brand: "Amul", hsn: "0405", purchasePrice: 220, salePrice: 265, mrp: 275, stockQuantity: 42, minStockAlert: 8, gstRate: 12, unit: "PCS", trackStock: true }
       ],
       parties: [
-        { id: "kp_1", name: "Anil Kumar Grocery (Customer)", type: "customer", phone: "+91 98333 44455", email: "anil.kumar@gokul.com", address: "Gokul Residency, Kurla", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 3200 },
-        { id: "kp_2", name: "Metro Retail Wholesalers (Supplier)", type: "supplier", phone: "+91 93333 55566", email: "support@metrowholesale.in", address: "Wholesale APMC Depot, Vashi", state: "Maharashtra", gstin: "27AAAMR9900H1ZN", initialBalance: 0, currentBalance: 18500 }
+        { id: "kp_1", name: "Anil Kumar (Household Khata)", type: "customer", phone: "+91 98333 44455", email: "anil.kumar@gokul.com", address: "Gokul Residency, Kurla", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 3200 },
+        { id: "kp_2", name: "Walk-in Cash Customer", type: "customer", phone: "", email: "", address: "", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
+        { id: "kp_3", name: "Metro Retail Wholesalers (Supplier)", type: "supplier", phone: "+91 93333 55566", email: "support@metrowholesale.in", address: "Wholesale APMC Depot, Vashi", state: "Maharashtra", gstin: "27AAAMR9900H1ZN", initialBalance: 0, currentBalance: 18500 }
       ],
       invoices: [],
       challans: [],
       quotations: [],
-      transactions: []
+      offers: [],
+      transactions: [],
+      tables: [],
+      kitchenConsumptions: [],
+      serviceJobs: []
     };
   }
 
@@ -1338,22 +1721,29 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
         phone: "+91 99999 88888",
         email: "billing@sanskritifashion.co.in",
         signatureText: "For Sanskriti Garments",
-        businessType: "garment"
+        businessType: "garment",
+        defaultBillingMode: "gst",
+        defaultGstSlab: 12
       },
       items: [
-        { id: "g_1", name: "Cotton Slim-Fit Casual Shirt", hsn: "6205", purchasePrice: 420, salePrice: 850, stockQuantity: 70, minStockAlert: 15, gstRate: 5, unit: "PCS" },
-        { id: "g_2", name: "Denim Stretch Comfort Blue Jeans", hsn: "6203", purchasePrice: 580, salePrice: 1290, stockQuantity: 55, minStockAlert: 12, gstRate: 12, unit: "PCS" },
-        { id: "g_3", name: "Pure Silk Banarasi Saree (Special Edition)", hsn: "5007", purchasePrice: 1800, salePrice: 3800, stockQuantity: 18, minStockAlert: 3, gstRate: 12, unit: "SET" },
-        { id: "g_4", name: "Premium Suit Lining Rayon Fabric (Per Meter)", hsn: "5208", purchasePrice: 120, salePrice: 240, stockQuantity: 150, minStockAlert: 20, gstRate: 5, unit: "MTR" }
+        { id: "g_1", name: "Cotton Slim-Fit Casual Shirt (Size L)", category: "Menswear", hsn: "6205", purchasePrice: 420, salePrice: 850, mrp: 999, stockQuantity: 70, minStockAlert: 15, gstRate: 5, unit: "PCS", trackStock: true },
+        { id: "g_2", name: "Denim Stretch Comfort Blue Jeans (32)", category: "Bottomwear", hsn: "6203", purchasePrice: 580, salePrice: 1290, mrp: 1499, stockQuantity: 55, minStockAlert: 12, gstRate: 12, unit: "PCS", trackStock: true },
+        { id: "g_3", name: "Pure Silk Banarasi Saree (Special Edition)", category: "Ethnic Wear", hsn: "5007", purchasePrice: 1800, salePrice: 3800, mrp: 4500, stockQuantity: 18, minStockAlert: 3, gstRate: 12, unit: "SET", trackStock: true },
+        { id: "g_4", name: "Premium Suit Lining Rayon Fabric (Per Meter)", category: "Fabrics", hsn: "5208", purchasePrice: 120, salePrice: 240, stockQuantity: 150, minStockAlert: 20, gstRate: 5, unit: "MTR", trackStock: true }
       ],
       parties: [
         { id: "gp_1", name: "Ruchi Sharma Designs (Customer)", type: "customer", phone: "+91 98222 55566", email: "ruchi@yahoo.com", address: "Pali Hill Main Commercial Block, Bandra", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 4250 },
-        { id: "gp_2", name: "Surat TexFabric Weaver Hub (Supplier)", type: "supplier", phone: "+91 95555 77788", email: "procurement@surattexhub.com", address: "GIDC Textile Estate, Gate 3, Surat", state: "Gujarat", gstin: "24AABCT4433D1ZS", initialBalance: 0, currentBalance: 29000 }
+        { id: "gp_2", name: "Walk-in Showroom Customer", type: "customer", phone: "", email: "", address: "", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
+        { id: "gp_3", name: "Surat TexFabric Weaver Hub (Supplier)", type: "supplier", phone: "+91 95555 77788", email: "procurement@surattexhub.com", address: "GIDC Textile Estate, Gate 3, Surat", state: "Gujarat", gstin: "24AABCT4433D1ZS", initialBalance: 0, currentBalance: 29000 }
       ],
       invoices: [],
       challans: [],
       quotations: [],
-      transactions: []
+      offers: [],
+      transactions: [],
+      tables: [],
+      kitchenConsumptions: [],
+      serviceJobs: []
     };
   }
 
@@ -1368,43 +1758,88 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
         phone: "+91 91111 22222",
         email: "ledger@primesupermall.com",
         signatureText: "For Prime Supermarket & Mini Mall",
-        businessType: "mall"
+        businessType: "mall",
+        defaultBillingMode: "gst",
+        defaultGstSlab: 18
       },
       items: [
-        { id: "m_1", name: "Cadbury Celebrations Basket 350g", hsn: "1806", purchasePrice: 150, salePrice: 220, stockQuantity: 140, minStockAlert: 20, gstRate: 18, unit: "BOX" },
-        { id: "m_2", name: "Surf Excel Stain Remover Liquid 1L", hsn: "3402", purchasePrice: 175, salePrice: 215, stockQuantity: 95, minStockAlert: 15, gstRate: 18, unit: "PCS" },
-        { id: "m_3", name: "Sunsilk Black Shine Shampoo 650ml", hsn: "3305", purchasePrice: 250, salePrice: 310, stockQuantity: 80, minStockAlert: 10, gstRate: 18, unit: "PCS" },
-        { id: "m_4", name: "Haldiram Sev Bhujia Family Deal Pack", hsn: "2106", purchasePrice: 62, salePrice: 85, stockQuantity: 160, minStockAlert: 25, gstRate: 12, unit: "BAG" }
+        { id: "m_1", name: "Cadbury Celebrations Basket 350g", category: "Confectionery", brand: "Cadbury", hsn: "1806", purchasePrice: 150, salePrice: 220, mrp: 240, stockQuantity: 140, minStockAlert: 20, gstRate: 18, unit: "BOX", barcodes: ["8901233001122"], trackStock: true },
+        { id: "m_2", name: "Surf Excel Stain Remover Liquid 1L", category: "Home Care", brand: "Surf Excel", hsn: "3402", purchasePrice: 175, salePrice: 215, mrp: 230, stockQuantity: 95, minStockAlert: 15, gstRate: 18, unit: "PCS", barcodes: ["8901030771122"], trackStock: true },
+        { id: "m_3", name: "Sunsilk Black Shine Shampoo 650ml", category: "Personal Care", brand: "Sunsilk", hsn: "3305", purchasePrice: 250, salePrice: 310, mrp: 350, stockQuantity: 80, minStockAlert: 10, gstRate: 18, unit: "PCS", barcodes: ["8901030882233"], trackStock: true },
+        { id: "m_4", name: "Haldiram Sev Bhujia Family Deal Pack", category: "Snacks", brand: "Haldiram", hsn: "2106", purchasePrice: 62, salePrice: 85, mrp: 95, stockQuantity: 160, minStockAlert: 25, gstRate: 12, unit: "BAG", barcodes: ["8904004400123"], trackStock: true }
       ],
       parties: [
-        { id: "mp_1", name: "Corporate Foods Catering (Customer)", type: "customer", phone: "+91 91222 33322", email: "procure@corpfood.in", address: "Corporate Park Tower A, Vikhroli", state: "Maharashtra", gstin: "27CORPF4455H1ZZ", initialBalance: 0, currentBalance: 9800 },
-        { id: "mp_2", name: "Hindustan Unilever Distributors (Supplier)", type: "supplier", phone: "+91 98444 55566", email: "supply@hulagents.com", address: "Godown No 5, Chembur Warehouses, Mumbai", state: "Maharashtra", gstin: "27HHIDD5544A1ZA", initialBalance: 0, currentBalance: 32000 }
+        { id: "mp_1", name: "Walk-in Supermarket Shopper", type: "customer", phone: "", email: "", address: "", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
+        { id: "mp_2", name: "Corporate Foods Catering (Customer)", type: "customer", phone: "+91 91222 33322", email: "procure@corpfood.in", address: "Corporate Park Tower A, Vikhroli", state: "Maharashtra", gstin: "27CORPF4455H1ZZ", initialBalance: 0, currentBalance: 9800 },
+        { id: "mp_3", name: "Hindustan Unilever Distributors (Supplier)", type: "supplier", phone: "+91 98444 55566", email: "supply@hulagents.com", address: "Godown No 5, Chembur Warehouses, Mumbai", state: "Maharashtra", gstin: "27HHIDD5544A1ZA", initialBalance: 0, currentBalance: 32000 }
       ],
       invoices: [],
       challans: [],
       quotations: [],
-      transactions: []
+      offers: [],
+      transactions: [],
+      tables: [],
+      kitchenConsumptions: [],
+      serviceJobs: []
     };
   }
 
-  // electronics or general
-  const resolvedType = businessType === "general" ? "general" : "electronics";
+  if (businessType === "general") {
+    return {
+      users,
+      business: {
+        name: "Shree Laxmi General & Wholesale Mart",
+        gstin: "27SLGWM4422G1Z6",
+        address: "Shop 8, Main Bazaar Road, Shivaji Nagar",
+        state: "Maharashtra",
+        phone: "+91 98231 77665",
+        email: "sales@laxmigeneral.in",
+        signatureText: "For Shree Laxmi General & Wholesale Mart",
+        businessType: "general",
+        defaultBillingMode: "gst",
+        defaultGstSlab: 18
+      },
+      items: [
+        { id: "gen_1", name: "Milton Thermosteel Flask 1L", category: "Home & Kitchen", brand: "Milton", hsn: "9617", purchasePrice: 680, salePrice: 920, wholesalePrice: 820, minWholesaleQty: 5, mrp: 1099, stockQuantity: 40, minStockAlert: 8, gstRate: 18, unit: "PCS", trackStock: true },
+        { id: "gen_2", name: "A4 Copier Paper Ream (500 Sheets, 75 GSM)", category: "Stationery", brand: "JK Paper", hsn: "4802", purchasePrice: 215, salePrice: 280, wholesalePrice: 250, minWholesaleQty: 10, stockQuantity: 120, minStockAlert: 20, gstRate: 12, unit: "PCS", trackStock: true },
+        { id: "gen_3", name: "Cello Ballpoint Pen Pack (20s)", category: "Stationery", brand: "Cello", hsn: "9608", purchasePrice: 95, salePrice: 140, wholesalePrice: 120, minWholesaleQty: 10, stockQuantity: 75, minStockAlert: 15, gstRate: 18, unit: "BOX", trackStock: true },
+        { id: "gen_4", name: "Heavy-Duty Packing Tape 48mm (Set of 6)", category: "Packaging", hsn: "3919", purchasePrice: 150, salePrice: 220, wholesalePrice: 190, minWholesaleQty: 6, stockQuantity: 60, minStockAlert: 12, gstRate: 18, unit: "SET", trackStock: true }
+      ],
+      parties: [
+        { id: "genp_1", name: "Walk-in Retail Customer", type: "customer", phone: "", email: "", address: "", state: "Maharashtra", gstin: "", initialBalance: 0, currentBalance: 0 },
+        { id: "genp_2", name: "Desai Stationery & Office Mart (Wholesale)", type: "customer", phone: "+91 98210 66543", email: "orders@desaistationery.in", address: "Commercial Complex, Pune", state: "Maharashtra", gstin: "27AABCD3344H1Z7", initialBalance: 0, currentBalance: 6400 },
+        { id: "genp_3", name: "Mahalaxmi General Distributors (Supplier)", type: "supplier", phone: "+91 98225 99110", email: "dispatch@mahalaxmidist.in", address: "Wholesale Depot, Market Yard", state: "Maharashtra", gstin: "27AAABM5544K1Z2", initialBalance: 0, currentBalance: 19500 }
+      ],
+      invoices: [],
+      challans: [],
+      quotations: [],
+      offers: [],
+      transactions: [],
+      tables: [],
+      kitchenConsumptions: [],
+      serviceJobs: []
+    };
+  }
+
+  // electronics
   return {
     users,
     business: {
-      name: resolvedType === "general" ? "My Retail & Wholesale Store" : "Apex Electro-Tech Systems",
+      name: "Apex Electro-Tech Systems",
       gstin: "27AAAAA1111A1Z1",
       address: "Suite 405, Tech Green Boulevard, Bandra East",
       state: "Maharashtra",
       phone: "+91 98765 43210",
       email: "billing@apexelectro.com",
-      signatureText: resolvedType === "general" ? "Authorized Signatory" : "For Apex Electro-Tech Systems",
-      businessType: resolvedType
+      signatureText: "For Apex Electro-Tech Systems",
+      businessType: "electronics",
+      defaultBillingMode: "gst",
+      defaultGstSlab: 18
     },
     items: [
-      { id: "item_1", name: "Industrial LED Floodlight 100W", hsn: "9405", purchasePrice: 1800, salePrice: 2450, stockQuantity: 45, minStockAlert: 10, gstRate: 18, unit: "PCS" },
-      { id: "item_2", name: "Heptacore Insulated Copper Cable (100m)", hsn: "8544", purchasePrice: 3200, salePrice: 4100, stockQuantity: 12, minStockAlert: 5, gstRate: 18, unit: "BOX" },
-      { id: "item_3", name: "Modular Switch Board 8-Way panel", hsn: "8538", purchasePrice: 220, salePrice: 350, stockQuantity: 150, minStockAlert: 30, gstRate: 12, unit: "PCS" }
+      { id: "item_1", name: "Industrial LED Floodlight 100W", category: "Lighting", hsn: "9405", purchasePrice: 1800, salePrice: 2450, stockQuantity: 45, minStockAlert: 10, gstRate: 18, unit: "PCS", trackStock: true },
+      { id: "item_2", name: "Heptacore Insulated Copper Cable (100m)", category: "Cables & Wires", hsn: "8544", purchasePrice: 3200, salePrice: 4100, stockQuantity: 12, minStockAlert: 5, gstRate: 18, unit: "BOX", trackStock: true },
+      { id: "item_3", name: "Modular Switch Board 8-Way panel", category: "Switchgear", hsn: "8538", purchasePrice: 220, salePrice: 350, stockQuantity: 150, minStockAlert: 30, gstRate: 12, unit: "PCS", trackStock: true }
     ],
     parties: [
       { id: "party_1", name: "Karan Johar Electronics (Customer)", type: "customer", phone: "+91 99300 11223", email: "accounts@karanelectro.in", address: "Industrial Galaship, Kurla West, Mumbai", state: "Maharashtra", gstin: "27BBBCC1234F1Z3", initialBalance: 0, currentBalance: 12800 },
@@ -1413,18 +1848,43 @@ function generateTemplateData(businessType: NonNullable<BusinessProfile["busines
     invoices: [],
     challans: [],
     quotations: [],
-    transactions: []
+    offers: [],
+    transactions: [],
+    tables: [],
+    kitchenConsumptions: [],
+    serviceJobs: []
   };
 }
 
 // Helper for default user/module specific permission matrixes
 function getDefaultPermissionsFor(role: string) {
+  if (role === "waiter") {
+    return {
+      dashboard: { view: false, create: false, update: false, delete: false },
+      parties: { view: false, create: false, update: false, delete: false },
+      items: { view: true, create: false, update: false, delete: false },
+      tables: { view: true, create: false, update: true, delete: false },
+      godowns: { view: false, create: false, update: false, delete: false },
+      offers: { view: false, create: false, update: false, delete: false },
+      quotations: { view: false, create: false, update: false, delete: false },
+      sales: { view: true, create: false, update: true, delete: false },
+      purchases: { view: false, create: false, update: false, delete: false },
+      challans: { view: false, create: false, update: false, delete: false },
+      transactions: { view: false, create: false, update: false, delete: false },
+      reports: { view: false, create: false, update: false, delete: false },
+      access_control: { view: false, create: false, update: false, delete: false },
+      settings: { view: false, create: false, update: false, delete: false },
+      liquor_rate_cards: { view: false, create: false, update: false, delete: false },
+      liquor_daily_closing: { view: false, create: false, update: false, delete: false }
+    };
+  }
   const isElevated = role === "owner" || role === "admin" || role === "manager";
   return {
     dashboard: { view: true, create: isElevated, update: isElevated, delete: isElevated },
     parties: { view: true, create: true, update: true, delete: isElevated },
     items: { view: true, create: true, update: true, delete: isElevated },
     tables: { view: true, create: true, update: true, delete: isElevated },
+    godowns: { view: true, create: isElevated, update: isElevated, delete: isElevated },
     offers: { view: true, create: isElevated, update: isElevated, delete: isElevated },
     quotations: { view: true, create: true, update: true, delete: isElevated },
     sales: { view: true, create: true, update: true, delete: isElevated },
@@ -1433,11 +1893,47 @@ function getDefaultPermissionsFor(role: string) {
     transactions: { view: true, create: true, update: true, delete: isElevated },
     reports: { view: isElevated, create: isElevated, update: isElevated, delete: isElevated },
     access_control: { view: isElevated, create: isElevated, update: isElevated, delete: isElevated },
-    settings: { view: isElevated, create: isElevated, update: isElevated, delete: isElevated }
+    settings: { view: isElevated, create: isElevated, update: isElevated, delete: isElevated },
+    liquor_rate_cards: { view: true, create: isElevated, update: isElevated, delete: isElevated },
+    liquor_daily_closing: { view: true, create: true, update: isElevated, delete: isElevated }
   };
 }
 
 // REST API Endpoints
+
+function hashLocalPassword(plain: string): string {
+  const salt = randomBytes(16).toString("hex");
+  const digest = scryptSync(plain, salt, 64).toString("hex");
+  return `scrypt$${salt}$${digest}`;
+}
+
+function verifyLocalPassword(plain: string, stored: string): boolean {
+  if (!stored) return false;
+  if (stored.startsWith("scrypt$")) {
+    const parts = stored.split("$");
+    if (parts.length !== 3) return false;
+    const [, salt, hexDigest] = parts;
+    if (!salt || !hexDigest) return false;
+    try {
+      const derived = scryptSync(plain, salt, 64);
+      const expected = Buffer.from(hexDigest, "hex");
+      return derived.length === expected.length && timingSafeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+  return stored === plain;
+}
+
+function sanitizeUserForDirectory(u: any) {
+  return {
+    username: u.username,
+    name: u.name,
+    role: u.role,
+    permissions: u.permissions || getDefaultPermissionsFor(u.role),
+    passwordHash: "••••••••"
+  };
+}
 
 // Authentication API Endpoints
 app.post("/api/auth/login", (req, res) => {
@@ -1448,7 +1944,7 @@ app.post("/api/auth/login", (req, res) => {
 
   const db = readDb();
   const user = db.users?.find(
-    u => u.username.toLowerCase() === username.toLowerCase() && u.passwordHash === password
+    u => u.username.toLowerCase() === username.toLowerCase() && verifyLocalPassword(password, u.passwordHash)
   );
 
   if (!user) {
@@ -1460,7 +1956,7 @@ app.post("/api/auth/login", (req, res) => {
     name: user.name,
     role: user.role,
     permissions: user.permissions || getDefaultPermissionsFor(user.role),
-    token: `session_${user.username}_${Date.now()}`
+    token: issueSessionToken(user.username)
   });
 });
 
@@ -1482,7 +1978,7 @@ app.post("/api/auth/register", (req, res) => {
 
   const newUser = {
     username: username.toLowerCase(),
-    passwordHash: password,
+    passwordHash: hashLocalPassword(password),
     name,
     role: "staff",
     permissions: getDefaultPermissionsFor("staff")
@@ -1535,17 +2031,21 @@ app.post("/api/auth/update", (req, res) => {
   }
 
   if (password) {
-    db.users[userIndex].passwordHash = password;
+    db.users[userIndex].passwordHash = hashLocalPassword(password);
   }
 
   writeDb(db);
+
+  if (newUsername && newUsername.toLowerCase() !== currentUsername.toLowerCase()) {
+    revokeUserSessions(currentUsername);
+  }
 
   res.json({
     username: db.users[userIndex].username,
     name: db.users[userIndex].name,
     role: db.users[userIndex].role,
     permissions: db.users[userIndex].permissions || getDefaultPermissionsFor(db.users[userIndex].role),
-    token: `session_${db.users[userIndex].username}_${Date.now()}`
+    token: issueSessionToken(db.users[userIndex].username)
   });
 });
 
@@ -1555,13 +2055,7 @@ app.get("/api/users", (req, res) => {
   if (!db.users) {
     db.users = [{ username: "admin", passwordHash: "admin123", name: "Store Manager", role: "owner" }];
   }
-  // Make sure everyone has detailed permissions pre-populated
-  db.users.forEach(u => {
-    if (!u.permissions) {
-      u.permissions = getDefaultPermissionsFor(u.role);
-    }
-  });
-  res.json(db.users);
+  res.json(db.users.map(sanitizeUserForDirectory));
 });
 
 // Admin User Access Control - Create new user account under admin control
@@ -1584,7 +2078,7 @@ app.post("/api/users", (req, res) => {
   const newUser = {
     username: username.toLowerCase().trim(),
     name: name.trim(),
-    passwordHash: password.trim(),
+    passwordHash: hashLocalPassword(password.trim()),
     role: role, // e.g. "owner" or "staff"
     permissions: permissions || getDefaultPermissionsFor(role)
   };
@@ -1592,7 +2086,7 @@ app.post("/api/users", (req, res) => {
   db.users.push(newUser);
   writeDb(db);
 
-  res.json({ message: "User access created successfully!", user: newUser });
+  res.json({ message: "User access created successfully!", user: sanitizeUserForDirectory(newUser) });
 });
 
 // Admin User Access Control - Update existing user account (role updates/revocation or password reset)
@@ -1611,7 +2105,7 @@ app.put("/api/users/:userName", (req, res) => {
   }
 
   if (name) db.users[userIndex].name = name;
-  if (password) db.users[userIndex].passwordHash = password;
+  if (password) db.users[userIndex].passwordHash = hashLocalPassword(password);
   if (role) {
     db.users[userIndex].role = role;
     if (!permissions) {
@@ -1623,7 +2117,7 @@ app.put("/api/users/:userName", (req, res) => {
   }
 
   writeDb(db);
-  res.json({ message: "User account permissions updated successfully!", user: db.users[userIndex] });
+  res.json({ message: "User account permissions updated successfully!", user: sanitizeUserForDirectory(db.users[userIndex]) });
 });
 
 // Admin User Access Control - Delete user account (Revoke Access)
@@ -1639,12 +2133,17 @@ app.delete("/api/users/:userName", (req, res) => {
     return res.status(400).json({ error: "The primary 'admin' master account cannot be deleted or revoked." });
   }
 
-  const exists = db.users.some(u => u.username.toLowerCase() === targetUserName);
-  if (!exists) {
+  const targetUser = db.users.find(u => u.username.toLowerCase() === targetUserName);
+  if (!targetUser) {
     return res.status(404).json({ error: "Target user account was not found." });
+  }
+  const ownerCount = db.users.filter(u => u.role === "owner").length;
+  if (targetUser.role === "owner" && ownerCount <= 1) {
+    return res.status(400).json({ error: "Cannot revoke the last remaining owner account." });
   }
 
   db.users = db.users.filter(u => u.username.toLowerCase() !== targetUserName);
+  revokeUserSessions(targetUserName);
   writeDb(db);
 
   res.json({ message: `Access for user '${targetUserName}' has been revoked successfully.` });
@@ -1652,9 +2151,10 @@ app.delete("/api/users/:userName", (req, res) => {
 
 // Get Installation & Business Mode Lock Status
 app.get("/api/install-status", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   const lock = readInstallLock();
   const db = readDb();
-  const hasExistingData = (db.invoices?.length || 0) > 0 || (db.items?.length || 0) > 0 || (db.parties?.length || 0) > 0;
+  const hasExistingData = computeHasExistingData(db);
   res.json({
     ...lock,
     hasExistingData
@@ -1671,15 +2171,46 @@ app.post("/api/install/setup", (req, res) => {
       });
     }
 
-    const { businessType, storeName, state, phone, gstin, setupMode } = req.body || {};
+    const { businessType: rawBusinessType, storeName, state, phone, gstin, setupMode, ownerName, ownerUsername, ownerPassword, activationToken } = req.body || {};
+
+    let verifiedLicense: ReturnType<typeof verifyActivationToken> | null = null;
+    if (typeof activationToken === "string" && activationToken.trim()) {
+      verifiedLicense = verifyActivationToken(activationToken.trim());
+      if (verifiedLicense.valid === false) {
+        return res.status(403).json({ error: verifiedLicense.error });
+      }
+    }
+
+    const licensedType =
+      verifiedLicense &&
+      verifiedLicense.valid &&
+      VALID_BUSINESS_TYPES.includes(verifiedLicense.payload.businessType as NonNullable<BusinessProfile["businessType"]>)
+        ? (verifiedLicense.payload.businessType as NonNullable<BusinessProfile["businessType"]>)
+        : null;
+    const businessType = licensedType || rawBusinessType;
+
     if (!businessType || !VALID_BUSINESS_TYPES.includes(businessType)) {
       return res.status(400).json({ error: "Please select a valid business mode." });
+    }
+
+    const customUsername = typeof ownerUsername === "string" ? ownerUsername.trim().toLowerCase() : "";
+    const customPassword = typeof ownerPassword === "string" ? ownerPassword : "";
+    const customOwnerName = typeof ownerName === "string" ? ownerName.trim() : "";
+
+    if ((customUsername && !customPassword) || (!customUsername && customPassword)) {
+      return res.status(400).json({ error: "Provide both custom owner username and password, or leave both blank for default setup." });
+    }
+    if (customUsername && !/^[a-z0-9._-]{3,40}$/.test(customUsername)) {
+      return res.status(400).json({ error: "Owner username must be 3-40 characters (letters, numbers, dot, underscore, or dash)." });
+    }
+    if (customPassword && customPassword.length < 4) {
+      return res.status(400).json({ error: "Owner password must be at least 4 characters long." });
     }
 
     const existingDb = readDb();
     let targetDb: DatabaseState;
 
-    if (setupMode === "keep_existing") {
+    if (setupMode === "keep_existing" && computeHasExistingData(existingDb)) {
       targetDb = {
         ...existingDb,
         business: {
@@ -1700,8 +2231,11 @@ app.post("/api/install/setup", (req, res) => {
       if (state?.trim()) targetDb.business.state = state.trim();
       if (phone?.trim()) targetDb.business.phone = phone.trim();
       if (gstin?.trim()) targetDb.business.gstin = gstin.trim().toUpperCase();
+      if (existingDb.users && existingDb.users.length > 0) {
+        targetDb.users = existingDb.users;
+      }
     } else {
-      // Clean blank store ready for real entries
+      // Clean blank store ready for real entries (no cross-business sample leakage)
       const starterTables: RestaurantTable[] = businessType === "restaurant"
         ? [
             { id: "tbl_1", tableNumber: "T-1", section: "AC Dining", capacity: 4, status: "available", currentOrderTotal: 0 },
@@ -1713,17 +2247,16 @@ app.post("/api/install/setup", (req, res) => {
       const cleanName = storeName?.trim() || "My Store";
       targetDb = {
         business: {
-          ...existingDb.business,
           name: cleanName,
           gstin: gstin !== undefined ? String(gstin).trim().toUpperCase() : "",
           address: "",
-          state: state?.trim() || existingDb.business?.state || "Maharashtra",
+          state: state?.trim() || "Maharashtra",
           phone: phone !== undefined ? String(phone).trim() : "",
           email: "",
           signatureText: `For ${cleanName}`,
           businessType,
-          defaultBillingMode: businessType === "wine_shop" ? "non_gst" : "gst",
-          defaultGstSlab: businessType === "restaurant" || businessType === "kirana" || businessType === "krishi_seva" ? 5 : (businessType === "medical" ? 12 : 18)
+          defaultBillingMode: businessType === "wine_shop" || businessType === "liquor_shop" ? "non_gst" : "gst",
+          defaultGstSlab: businessType === "liquor_shop" ? 0 : (businessType === "restaurant" || businessType === "kirana" || businessType === "krishi_seva" ? 5 : (businessType === "medical" ? 12 : 18))
         },
         items: [],
         parties: [],
@@ -1733,10 +2266,28 @@ app.post("/api/install/setup", (req, res) => {
         offers: [],
         transactions: [],
         tables: starterTables,
+        kitchenConsumptions: [],
+        serviceJobs: [],
+        ...(businessType === "liquor_shop" ? { liquorShop: createEmptyLiquorShopState("") } : {}),
         users: existingDb.users && existingDb.users.length > 0
           ? existingDb.users
           : [{ username: "admin", passwordHash: "admin123", name: "Store Manager", role: "owner" }]
       };
+    }
+
+    if (customUsername && customPassword) {
+      const nonDefaultUsers = (targetDb.users || []).filter(u => u.username.toLowerCase() !== "admin");
+      const otherUsers = nonDefaultUsers.filter(u => u.username.toLowerCase() !== customUsername);
+      targetDb.users = [
+        {
+          username: customUsername,
+          passwordHash: hashLocalPassword(customPassword),
+          name: customOwnerName || storeName?.trim() || "Store Owner",
+          role: "owner",
+          permissions: getDefaultPermissionsFor("owner")
+        },
+        ...otherUsers
+      ];
     }
 
     if (businessType === "restaurant" && (!Array.isArray(targetDb.tables) || targetDb.tables.length === 0)) {
@@ -1748,14 +2299,39 @@ app.post("/api/install/setup", (req, res) => {
       ];
     }
 
-    writeDb(targetDb);
+    const normalizedTargetDb = normalizeDatabaseState(targetDb);
+    writeDb(normalizedTargetDb);
     const lock = writeInstallLock(businessType);
 
-    console.log(`[InstallSetup] Permanently locked installation business mode to: ${businessType}`);
+    if (verifiedLicense && verifiedLicense.valid) {
+      const p = verifiedLicense.payload;
+      applyEntitlementToLocalConfig(DB_DIR, {
+        clientId: p.clientId,
+        tenantId: p.tenantId,
+        shopId: p.shopId,
+        planTier: p.planTier,
+        subscriptionStatus: p.planTier === "local" ? "inactive" : p.status,
+        licenseKey: p.licenseKey,
+        licensedBusinessType: p.businessType,
+        maxShops: p.maxShops,
+        maxDevices: p.maxDevices,
+        expiresAt: p.expiresAt,
+        entitlementSource: "signed_activation_key"
+      });
+    } else {
+      applyEntitlementToLocalConfig(DB_DIR, {
+        planTier: "local",
+        subscriptionStatus: "inactive",
+        licensedBusinessType: businessType,
+        entitlementSource: "default_local"
+      });
+    }
+
+    console.log(`[InstallSetup] Permanently locked installation business mode to: ${businessType} (setupMode=${setupMode || "clean"})`);
     res.json({
       success: true,
-      installStatus: { ...lock, hasExistingData: (targetDb.invoices?.length || 0) > 0 || (targetDb.items?.length || 0) > 0 },
-      business: targetDb.business,
+      installStatus: { ...lock, hasExistingData: computeHasExistingData(normalizedTargetDb) },
+      business: normalizedTargetDb.business,
       message: `Business mode '${businessType}' configured and locked for this installation.`
     });
   } catch (err: any) {
@@ -1766,12 +2342,13 @@ app.post("/api/install/setup", (req, res) => {
 
 // Get full Database State (with installation lock metadata enforced)
 app.get("/api/db", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   const data = readDb();
   const lock = readInstallLock();
   if (lock.businessModeLocked && lock.businessType) {
     data.business.businessType = lock.businessType;
   }
-  const hasExistingData = (data.invoices?.length || 0) > 0 || (data.items?.length || 0) > 0 || (data.parties?.length || 0) > 0;
+  const hasExistingData = computeHasExistingData(data);
   res.json({
     ...data,
     installStatus: {
@@ -1981,17 +2558,60 @@ app.post("/api/db/restore", (req, res) => {
   }
 });
 
-// Reset database to initial sample data or custom retail sectors (preserves installation business mode lock)
+// Reset database to sample data strictly for the installed business vertical (preserves installation business mode lock)
 app.post("/api/db/reset", (req, res) => {
+  const currentDb = readDb();
   const lock = readInstallLock();
-  const { businessType } = req.body || {};
+  const { businessType, preserveProfile } = req.body || {};
+
+  // Safety automated snapshot before replacing workspace data
+  performAutoBackup(currentDb);
+
   const effectiveType = (lock.businessModeLocked && lock.businessType)
     ? lock.businessType
-    : (businessType && VALID_BUSINESS_TYPES.includes(businessType) ? businessType : "electronics");
+    : (businessType && VALID_BUSINESS_TYPES.includes(businessType)
+        ? businessType
+        : (currentDb.business?.businessType && VALID_BUSINESS_TYPES.includes(currentDb.business.businessType)
+            ? currentDb.business.businessType
+            : "general"));
 
-  const targetData = generateTemplateData(effectiveType);
-  writeDb(targetData);
-  res.json({ message: "Store workspace initialized with specific retail blueprints.", db: targetData });
+  const templateDb = generateTemplateData(effectiveType);
+
+  if (preserveProfile !== false && currentDb.business) {
+    const customName = currentDb.business.name?.trim();
+    const isGenericName = !customName || customName === "My Store" || customName === "Apex Electro-Tech Systems";
+    templateDb.business = {
+      ...templateDb.business,
+      name: !isGenericName ? customName : templateDb.business.name,
+      signatureText: !isGenericName ? `For ${customName}` : templateDb.business.signatureText,
+      gstin: currentDb.business.gstin?.trim() || templateDb.business.gstin,
+      address: currentDb.business.address?.trim() || templateDb.business.address,
+      state: currentDb.business.state?.trim() || templateDb.business.state,
+      phone: currentDb.business.phone?.trim() || templateDb.business.phone,
+      email: currentDb.business.email?.trim() || templateDb.business.email,
+      thermalConfig: currentDb.business.thermalConfig || templateDb.business.thermalConfig,
+      kitchenStationsConfig: currentDb.business.kitchenStationsConfig || templateDb.business.kitchenStationsConfig,
+      loyaltyConfig: currentDb.business.loyaltyConfig || templateDb.business.loyaltyConfig,
+      scheduledEmailConfig: currentDb.business.scheduledEmailConfig || templateDb.business.scheduledEmailConfig,
+      exciseLicenseNo: currentDb.business.exciseLicenseNo?.trim() || templateDb.business.exciseLicenseNo,
+      businessType: effectiveType
+    };
+    if (templateDb.liquorShop && templateDb.business.exciseLicenseNo) {
+      templateDb.liquorShop.settings.exciseLicenseNo = templateDb.business.exciseLicenseNo;
+    }
+  }
+
+  if (currentDb.users && currentDb.users.length > 0) {
+    templateDb.users = currentDb.users;
+  }
+
+  const normalizedData = normalizeDatabaseState(templateDb);
+  writeDb(normalizedData);
+  res.json({
+    success: true,
+    message: `Sample data loaded strictly for '${effectiveType}' business mode.`,
+    db: normalizedData
+  });
 });
 
 // Hard Reset / Wipe All Data to a clean slate (preserves locked business mode)
@@ -2028,6 +2648,9 @@ app.post("/api/db/hard-reset", (req, res) => {
       offers: [],
       transactions: [],
       tables: [],
+      kitchenConsumptions: [],
+      serviceJobs: [],
+      ...(lockedType === "liquor_shop" ? { liquorShop: createEmptyLiquorShopState(currentDb.business?.exciseLicenseNo || "") } : {}),
       users: currentDb.users && currentDb.users.length > 0 ? currentDb.users : [
         {
           username: "admin",
@@ -2105,6 +2728,9 @@ app.post("/api/business", (req, res) => {
         { id: "tbl_6", tableNumber: "T-6", section: "Garden / Terrace", capacity: 4, status: "available", currentOrderTotal: 0 }
       ];
     }
+    if (db.liquorShop && db.business.exciseLicenseNo !== undefined) {
+      db.liquorShop.settings.exciseLicenseNo = String(db.business.exciseLicenseNo || "");
+    }
     writeDb(db);
     console.log("[Settings] Business profile & store preferences updated in database successfully.");
     res.json({ success: true, message: "Business profile and settings updated successfully in database.", business: db.business, tables: db.tables });
@@ -2170,6 +2796,9 @@ app.post("/api/settings", (req, res) => {
         ? { ...(existing.scheduledEmailConfig || {}), ...incoming.scheduledEmailConfig }
         : existing.scheduledEmailConfig
     };
+    if (db.liquorShop && db.business.exciseLicenseNo !== undefined) {
+      db.liquorShop.settings.exciseLicenseNo = String(db.business.exciseLicenseNo || "");
+    }
     writeDb(db);
     res.json({ success: true, message: "Settings saved successfully to database.", business: db.business });
   } catch (err: any) {
@@ -2222,7 +2851,8 @@ app.post("/api/items", (req, res) => {
       kitchenStation: item.kitchenStation ? String(item.kitchenStation).trim() : undefined,
       shortCode: item.shortCode ? String(item.shortCode).trim().toUpperCase() : undefined,
       isAvailable: item.isAvailable !== undefined ? Boolean(item.isAvailable) : undefined,
-      trackStock: item.trackStock !== undefined ? Boolean(item.trackStock) : undefined
+      trackStock: item.trackStock !== undefined ? Boolean(item.trackStock) : undefined,
+      itemRole: ["menu_dish", "purchase_item", "direct_sell"].includes(item.itemRole) ? item.itemRole : undefined
     };
   };
 
@@ -2298,16 +2928,10 @@ app.post("/api/tables", (req, res) => {
   try {
     const db = readDb();
     const incomingTables = Array.isArray(req.body?.tables) ? req.body.tables : [];
-    db.tables = incomingTables.map((tbl: any, idx: number) => ({
-      id: String(tbl?.id || `tbl_${Date.now()}_${idx}`),
-      tableNumber: String(tbl?.tableNumber || `T-${idx + 1}`).trim(),
-      section: String(tbl?.section || "Main Dining").trim(),
-      capacity: Math.max(1, Number(tbl?.capacity) || 4),
-      status: (["available", "occupied", "reserved", "cleaning"].includes(tbl?.status) ? tbl.status : "available") as RestaurantTable["status"],
-      currentOrderId: tbl?.currentOrderId ? String(tbl.currentOrderId) : undefined,
-      currentOrderTotal: Number(tbl?.currentOrderTotal) || 0,
-      runningItemsSummary: tbl?.runningItemsSummary ? String(tbl.runningItemsSummary) : undefined
-    }));
+    db.tables = incomingTables.map((tbl: any, idx: number) => sanitizeRestaurantTable({
+      ...tbl,
+      id: tbl?.id || `tbl_${Date.now()}_${idx}`
+    }, idx));
     writeDb(db);
     res.json({ success: true, tables: db.tables });
   } catch (err: any) {
@@ -2326,16 +2950,11 @@ app.post("/api/tables/item", (req, res) => {
       return res.status(400).json({ error: "Table name / number is required." });
     }
 
-    const sanitized: RestaurantTable = {
+    const sanitized: RestaurantTable = sanitizeRestaurantTable({
+      ...tbl,
       id: String(tbl.id || `tbl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
-      tableNumber: cleanNumber,
-      section: String(tbl.section || "Main Dining").trim() || "Main Dining",
-      capacity: Math.max(1, Number(tbl.capacity) || 4),
-      status: (["available", "occupied", "reserved", "cleaning"].includes(tbl.status) ? tbl.status : "available") as RestaurantTable["status"],
-      currentOrderId: tbl.currentOrderId ? String(tbl.currentOrderId) : undefined,
-      currentOrderTotal: Number(tbl.currentOrderTotal) || 0,
-      runningItemsSummary: tbl.runningItemsSummary ? String(tbl.runningItemsSummary) : undefined
-    };
+      tableNumber: cleanNumber
+    });
 
     const existingIdx = db.tables.findIndex(t => t.id === sanitized.id);
     if (existingIdx >= 0) {
@@ -2395,6 +3014,261 @@ app.delete("/api/tables/:id", (req, res) => {
   } catch (err: any) {
     res.status(500).json({ error: "Failed to delete table: " + (err?.message || err) });
   }
+});
+
+// Public Guest Table Digital Menu
+app.get("/api/public/table-menu", (req, res) => {
+  try {
+    const db = readDb();
+    const tableParam = String(req.query.tableId || req.query.table || "").trim();
+    if (!tableParam) {
+      return res.status(400).json({ error: "Missing table identifier." });
+    }
+    const table = (db.tables || []).find(
+      (t) => t.id === tableParam || t.tableNumber.toLowerCase() === tableParam.toLowerCase()
+    );
+    if (!table) {
+      return res.status(404).json({ error: "Table not found." });
+    }
+    const dishes = (db.items || [])
+      .filter((i) => i.isAvailable !== false && i.itemRole !== "purchase_item")
+      .map((i) => ({
+        id: i.id,
+        name: i.name,
+        category: i.category || "General",
+        salePrice: Number(i.salePrice) || 0,
+        dietaryType: i.dietaryType || "veg",
+        description: (i as any).description || i.brand || "",
+        unit: i.unit || "plate"
+      }));
+
+    res.json({
+      success: true,
+      restaurant: {
+        name: db.business?.name || "Restaurant & Cafe",
+        address: db.business?.address || "",
+        phone: db.business?.phone || ""
+      },
+      table: {
+        id: table.id,
+        tableNumber: table.tableNumber,
+        section: table.section || "Main Dining",
+        status: table.status,
+        currentOrderTotal: table.currentOrderTotal || 0,
+        runningItems: table.runningItems || [],
+        kotHistory: table.kotHistory || []
+      },
+      dishes
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to load table menu: " + (err?.message || err) });
+  }
+});
+
+// Public Guest Place Order -> Auto-KOT & Table Occupied Sync
+app.post("/api/public/table-order", (req, res) => {
+  try {
+    const db = readDb();
+    const { tableId, customerName, notes, lines } = req.body || {};
+    const tableParam = String(tableId || "").trim();
+    if (!tableParam) {
+      return res.status(400).json({ error: "Table identifier is required." });
+    }
+    if (!Array.isArray(lines) || lines.length === 0) {
+      return res.status(400).json({ error: "Please add at least one dish to your order." });
+    }
+
+    if (!Array.isArray(db.tables)) db.tables = [];
+    const tableIndex = db.tables.findIndex(
+      (t) => t.id === tableParam || t.tableNumber.toLowerCase() === tableParam.toLowerCase()
+    );
+    if (tableIndex < 0) {
+      return res.status(404).json({ error: "Table not found." });
+    }
+
+    const table = db.tables[tableIndex];
+    if (!Array.isArray(table.runningItems)) table.runningItems = [];
+    if (!Array.isArray(table.kotHistory)) table.kotHistory = [];
+    if (!Array.isArray(table.sentKotItems)) table.sentKotItems = [];
+
+    const kotNumber = "KOT-" + Math.floor(1000 + Math.random() * 9000);
+    const nowIso = new Date().toISOString();
+
+    for (const line of lines) {
+      const lineQty = Number(line.quantity) || 1;
+      const linePrice = Number(line.price) || 0;
+      const existing = table.runningItems.find((r) => r.itemId === line.itemId);
+      if (existing) {
+        existing.quantity += lineQty;
+      } else {
+        table.runningItems.push({
+          itemId: String(line.itemId || "custom_" + Date.now()),
+          itemName: String(line.itemName || "Dish"),
+          quantity: lineQty,
+          customPrice: linePrice,
+          discount: 0,
+          gstRate: 5
+        });
+      }
+
+      table.sentKotItems.push({
+        key: line.itemId + "_" + Date.now(),
+        itemId: String(line.itemId),
+        itemName: String(line.itemName || "Dish"),
+        quantity: lineQty
+      });
+    }
+
+    const newTotal = table.runningItems.reduce(
+      (sum, item) => sum + (Number(item.customPrice) || 0) * (Number(item.quantity) || 0),
+      0
+    );
+    table.currentOrderTotal = Math.round(newTotal * 100) / 100;
+    table.runningItemsSummary = table.runningItems
+      .map((i) => i.quantity + "x " + i.itemName)
+      .slice(0, 4)
+      .join(", ");
+    if (table.runningItems.length > 4) table.runningItemsSummary += "...";
+
+    table.status = "occupied";
+    table.runningOrderUpdatedAt = nowIso;
+    if (customerName) table.runningPartyName = String(customerName);
+    if (notes) table.runningNotes = String(notes);
+
+    const kotSummary = lines.map((l) => l.quantity + "x " + l.itemName).join(", ");
+    table.kotHistory.unshift({
+      kotNumber,
+      printedAt: nowIso,
+      waiterName: customerName ? "Guest (" + customerName + ")" : "Guest Self-Order",
+      itemCount: lines.reduce((s, l) => s + (Number(l.quantity) || 1), 0),
+      summary: kotSummary
+    });
+
+    writeDb(db);
+
+    res.json({
+      success: true,
+      kotNumber,
+      tableNumber: table.tableNumber,
+      currentOrderTotal: table.currentOrderTotal,
+      runningItems: table.runningItems
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to place table order: " + (err?.message || err) });
+  }
+});
+
+// Kitchen Stock Issue / Purchase Raw-Material Deduction Endpoints
+app.get("/api/kitchen-consumptions", (req, res) => {
+  const db = readDb();
+  res.json(db.kitchenConsumptions || []);
+});
+
+app.post("/api/kitchen-consumptions", (req, res) => {
+  try {
+    const db = readDb();
+    if (!Array.isArray(db.kitchenConsumptions)) db.kitchenConsumptions = [];
+    if (!Array.isArray(db.items)) db.items = [];
+
+    const { itemId, quantity, kitchenStation, date, issuedBy, notes } = req.body || {};
+    const qty = Number(quantity);
+    if (!itemId || isNaN(qty) || qty <= 0) {
+      return res.status(400).json({ error: "Please select an item and enter a valid quantity > 0." });
+    }
+
+    const dbItem = db.items.find(i => i.id === itemId);
+    if (!dbItem) {
+      return res.status(404).json({ error: "Purchase stock item not found." });
+    }
+
+    if (dbItem.trackStock === false) {
+      return res.status(400).json({ error: `"${dbItem.name}" is marked non-stockable and cannot deduct stock.` });
+    }
+
+    dbItem.stockQuantity = Math.max(0, Math.round(((dbItem.stockQuantity || 0) - qty) * 1000) / 1000);
+    if (dbItem.godownStock && typeof dbItem.godownStock === "object") {
+      const mainQty = Number(dbItem.godownStock["godown_main"] ?? dbItem.stockQuantity);
+      dbItem.godownStock["godown_main"] = Math.max(0, Math.round((mainQty - qty) * 1000) / 1000);
+    }
+
+    const entry: KitchenStockIssue = {
+      id: "kc_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      date: String(date || new Date().toISOString().split("T")[0]),
+      itemId: dbItem.id,
+      itemName: dbItem.name,
+      unit: dbItem.unit || "KGS",
+      quantity: qty,
+      kitchenStation: String(kitchenStation || "Main Kitchen").trim() || "Main Kitchen",
+      issuedBy: issuedBy ? String(issuedBy).trim() : undefined,
+      notes: notes ? String(notes).trim() : "",
+      createdAt: new Date().toISOString()
+    };
+
+    db.kitchenConsumptions.unshift(entry);
+    writeDb(db);
+
+    res.json({
+      success: true,
+      message: `Issued ${qty} ${dbItem.unit} of ${dbItem.name} to ${entry.kitchenStation}.`,
+      entry,
+      item: dbItem,
+      kitchenConsumptions: db.kitchenConsumptions
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to record kitchen stock issue: " + (err?.message || err) });
+  }
+});
+
+app.delete("/api/kitchen-consumptions/:id", (req, res) => {
+  try {
+    const db = readDb();
+    if (!Array.isArray(db.kitchenConsumptions)) db.kitchenConsumptions = [];
+    const id = req.params.id;
+    const idx = db.kitchenConsumptions.findIndex(k => k.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ error: "Kitchen stock issue entry not found." });
+    }
+
+    const entry = db.kitchenConsumptions[idx];
+    const dbItem = (db.items || []).find(i => i.id === entry.itemId);
+    if (dbItem && dbItem.trackStock !== false) {
+      dbItem.stockQuantity = Math.round(((dbItem.stockQuantity || 0) + entry.quantity) * 1000) / 1000;
+      if (dbItem.godownStock && typeof dbItem.godownStock === "object") {
+        const mainQty = Number(dbItem.godownStock["godown_main"] ?? 0);
+        dbItem.godownStock["godown_main"] = Math.round((mainQty + entry.quantity) * 1000) / 1000;
+      }
+    }
+
+    db.kitchenConsumptions.splice(idx, 1);
+    writeDb(db);
+    res.json({ success: true, message: "Stock issue reversed and inventory restored.", kitchenConsumptions: db.kitchenConsumptions });
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to reverse kitchen stock issue: " + (err?.message || err) });
+  }
+});
+
+// LAN Network Discovery Info for Multi-Waiter Tablet/Phone Ordering
+app.get("/api/server-info", (req, res) => {
+  const db = readDb();
+  const port = Number(process.env.PORT || PORT || 3000);
+  const interfaces = os.networkInterfaces();
+  const lanIps: string[] = [];
+  for (const name of Object.keys(interfaces)) {
+    const nets = interfaces[name] || [];
+    for (const netInfo of nets) {
+      if (netInfo && netInfo.family === "IPv4" && !netInfo.internal && netInfo.address) {
+        lanIps.push(netInfo.address);
+      }
+    }
+  }
+  const lanUrls = lanIps.map(ip => `http://${ip}:${port}`);
+  res.json({
+    port,
+    isDesktopEnv: Boolean(process.env.ELECTRON_ENV),
+    allowLanWaiterAccess: Boolean(db.business?.allowLanWaiterAccess),
+    localUrl: `http://127.0.0.1:${port}`,
+    lanUrls
+  });
 });
 
 // Manual Loyalty Points Adjustment (Add or Deduct points with reason)
@@ -2579,17 +3453,29 @@ app.post("/api/invoices", (req, res) => {
           }
         }
       } else if (invItem.itemName && invItem.itemName.trim()) {
-        // Auto-register in db.items so inventory is ALWAYS in sync with sales
-        const autoNewItem = {
+        // Auto-register in db.items so inventory is ALWAYS in sync with sales/purchases
+        const resolvedTrackStock =
+          invItem.trackStock !== undefined
+            ? Boolean(invItem.trackStock)
+            : (db.business?.businessType === "restaurant" && invoice.type === "sale" ? false : true);
+        const resolvedRole =
+          invItem.itemRole ||
+          (db.business?.businessType === "restaurant"
+            ? (invoice.type === "purchase" ? (resolvedTrackStock ? "purchase_item" : "menu_dish") : "menu_dish")
+            : undefined);
+
+        const autoNewItem: any = {
           id: invItem.itemId && !invItem.itemId.startsWith("custom_") ? invItem.itemId : "item_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
           name: invItem.itemName,
           hsn: invItem.hsn || "9999",
-          purchasePrice: Math.round((invItem.price || 0) * 0.8),
-          salePrice: invItem.price || 0,
-          stockQuantity: invoice.type === "purchase" ? invItem.quantity : 0,
-          minStockAlert: 5,
+          purchasePrice: invoice.type === "purchase" ? (invItem.price || 0) : Math.round((invItem.price || 0) * 0.8),
+          salePrice: invItem.salePrice !== undefined ? Number(invItem.salePrice) : (invoice.type === "purchase" ? 0 : (invItem.price || 0)),
+          stockQuantity: invoice.type === "purchase" && resolvedTrackStock ? invItem.quantity : 0,
+          minStockAlert: resolvedTrackStock ? 5 : 0,
           gstRate: invItem.gstRate || 0,
-          unit: "PCS"
+          unit: (invItem.unit || "PCS").toUpperCase(),
+          trackStock: resolvedTrackStock,
+          itemRole: resolvedRole
         };
         db.items.push(autoNewItem);
         invItem.itemId = autoNewItem.id;
@@ -3141,6 +4027,125 @@ app.delete("/api/quotations/:id", (req, res) => {
   db.quotations.splice(quotationIndex, 1);
   writeDb(db);
   res.json({ message: "Quotation deleted successfully." });
+});
+
+// Get all Service Job Cards
+app.get("/api/service/jobs", (req, res) => {
+  const db = readDb();
+  res.json(db.serviceJobs || []);
+});
+
+// Create or Update Service Job Card
+app.post("/api/service/jobs", (req, res) => {
+  try {
+    const db = readDb();
+    if (!Array.isArray(db.serviceJobs)) db.serviceJobs = [];
+    const incoming = req.body || {};
+
+    const party = incoming.customerPartyId
+      ? db.parties.find(p => p.id === String(incoming.customerPartyId))
+      : undefined;
+
+    const jobNumber = String(incoming.jobNumber || "").trim();
+    const customerName = String(incoming.customerName || party?.name || "").trim();
+    const complaint = String(incoming.complaint || "").trim();
+
+    if (!jobNumber || !customerName || !complaint) {
+      return res.status(400).json({ error: "Job number, customer name, and complaint are required." });
+    }
+
+    const lines = Array.isArray(incoming.lines)
+      ? incoming.lines
+          .filter((l: any) => l && (String(l.description || "").trim() || Number(l.unitPrice || 0) > 0 || l.itemId))
+          .map((l: any) => {
+            const quantity = Number(l.quantity) || 1;
+            const unitPrice = Number(l.unitPrice) || 0;
+            return {
+              lineType: (["service", "part", "labour", "other"].includes(l.lineType) ? l.lineType : "service") as "service" | "part" | "labour" | "other",
+              itemId: l.itemId ? String(l.itemId) : null,
+              description: String(l.description || "").trim() || "Service / Repair",
+              quantity,
+              unit: String(l.unit || "pcs"),
+              unitPrice,
+              lineTotal: quantity * unitPrice
+            };
+          })
+      : [];
+
+    const linesTotal = lines.reduce((sum: number, l: any) => sum + l.lineTotal, 0);
+    const estimateAmount = Number(incoming.estimateAmount) || 0;
+    const VALID_STATUSES = [
+      "received",
+      "inspection",
+      "awaiting_approval",
+      "approved",
+      "in_progress",
+      "on_hold",
+      "ready",
+      "delivered",
+      "cancelled"
+    ];
+
+    const jobId = incoming.id ? String(incoming.id) : "job_" + Date.now();
+    const existingIndex = db.serviceJobs.findIndex((j: any) => j.id === jobId);
+    const prev = existingIndex > -1 ? db.serviceJobs[existingIndex] : undefined;
+
+    const normalizedJob: ServiceJobCard = {
+      id: jobId,
+      jobNumber,
+      customerPartyId: incoming.customerPartyId ? String(incoming.customerPartyId) : null,
+      customerName,
+      customerPhone: String(incoming.customerPhone || party?.phone || "").trim(),
+      serviceCategory: String(incoming.serviceCategory || "Repair & Maintenance").trim(),
+      assetType: String(incoming.assetType || "Equipment").trim(),
+      assetBrand: String(incoming.assetBrand || "").trim(),
+      assetModel: String(incoming.assetModel || "").trim(),
+      assetIdentifier: String(incoming.assetIdentifier || "").trim(),
+      complaint,
+      diagnosis: String(incoming.diagnosis || "").trim(),
+      workPerformed: String(incoming.workPerformed || "").trim(),
+      technicianName: String(incoming.technicianName || "").trim(),
+      status: VALID_STATUSES.includes(incoming.status) ? incoming.status : (prev?.status || "received"),
+      estimateAmount,
+      finalAmount: linesTotal > 0 ? linesTotal : (incoming.finalAmount !== undefined ? Number(incoming.finalAmount) || 0 : estimateAmount),
+      advanceAmount: Number(incoming.advanceAmount) || 0,
+      warrantyDays: Number(incoming.warrantyDays) || 0,
+      warrantyTerms: String(incoming.warrantyTerms || "").trim(),
+      expectedAt: incoming.expectedAt ? String(incoming.expectedAt) : null,
+      invoiceId: incoming.invoiceId !== undefined ? incoming.invoiceId : (prev?.invoiceId ?? null),
+      invoiceNumberSnapshot: incoming.invoiceNumberSnapshot !== undefined ? incoming.invoiceNumberSnapshot : prev?.invoiceNumberSnapshot,
+      internalNotes: String(incoming.internalNotes || "").trim(),
+      lines,
+      createdAt: String(incoming.createdAt || prev?.createdAt || new Date().toISOString())
+    };
+
+    if (existingIndex > -1) {
+      db.serviceJobs[existingIndex] = normalizedJob;
+    } else {
+      db.serviceJobs.unshift(normalizedJob);
+    }
+
+    writeDb(db);
+    res.json({ message: "Service job card saved successfully.", job: normalizedJob, serviceJobs: db.serviceJobs });
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to save service job card: " + (err?.message || err) });
+  }
+});
+
+// Delete Service Job Card
+app.delete("/api/service/jobs/:id", (req, res) => {
+  const db = readDb();
+  if (!Array.isArray(db.serviceJobs)) db.serviceJobs = [];
+  const id = req.params.id;
+
+  const idx = db.serviceJobs.findIndex((j: any) => j.id === id);
+  if (idx === -1) {
+    return res.status(404).json({ error: "Service job card not found." });
+  }
+
+  db.serviceJobs.splice(idx, 1);
+  writeDb(db);
+  res.json({ message: "Service job card deleted successfully.", serviceJobs: db.serviceJobs });
 });
 
 
@@ -4604,6 +5609,7 @@ function executeMunimjiUniversalCrud(
         else if (textToSearch.includes("setting") || textToSearch.includes("backup")) targetTab = "settings";
         else if (textToSearch.includes("loyalty") || textToSearch.includes("points")) targetTab = "parties";
         else if (textToSearch.includes("user") || textToSearch.includes("access")) targetTab = "access_control";
+        else if (textToSearch.includes("service") || textToSearch.includes("job") || textToSearch.includes("repair")) targetTab = "service_centre";
         else targetTab = "dashboard";
       }
 
@@ -4618,13 +5624,46 @@ function executeMunimjiUniversalCrud(
         transactions: "Expenses & Transactions",
         reports: "Reports & GST Analytics",
         settings: "Settings & Profile",
-        access_control: "User Access Control"
+        access_control: "User Access Control",
+        service_centre: "Job Cards & Repairs"
       };
 
       const tabTitle = TAB_NAMES[targetTab] || targetTab;
       message = `Opening ${tabTitle} page.`;
       resultData = { targetTab, tabTitle };
       return { success: true, message, data: resultData };
+    }
+
+    // 14b. MENU DIETARY BIFURCATION & CLASSIFICATION
+    else if (
+      act.includes("BIFURCATE") || act.includes("CLASSIFY") || act.includes("DIETARY") ||
+      intent === "MENU_BIFURCATE" || intent === "CLASSIFY_MENU" ||
+      combinedContext.includes("bifurcate") || combinedContext.includes("veg non veg") || combinedContext.includes("classify menu")
+    ) {
+      if (!db.items) db.items = [];
+      let vegCount = 0;
+      let nonVegCount = 0;
+      let eggCount = 0;
+      let bevCount = 0;
+
+      db.items = db.items.map(item => {
+        if (item.itemRole === 'purchase_item') {
+          return item;
+        }
+        const inferred = inferDietaryType(item.name);
+        if (inferred === 'veg') vegCount++;
+        else if (inferred === 'non_veg') nonVegCount++;
+        else if (inferred === 'egg') eggCount++;
+        else if (inferred === 'beverage') bevCount++;
+        return {
+          ...item,
+          dietaryType: inferred
+        };
+      });
+
+      modified = true;
+      message = `Menu successfully bifurcated and classified into Veg: ${vegCount}, Non-Veg: ${nonVegCount}, Egg: ${eggCount}, Beverages: ${bevCount}.`;
+      resultData = { vegCount, nonVegCount, eggCount, bevCount };
     }
 
     // 15. LOYALTY POINTS INQUIRY & ADJUSTMENT
@@ -4728,6 +5767,81 @@ app.post("/api/munimji/execute-action", (req, res) => {
   }
 });
 
+// Liquor Shop / Wine Shop Business Mode Router (auth + RBAC enforced)
+app.use(
+  "/api/liquor",
+  createLiquorRouter({
+    readDb,
+    writeDb,
+    verifySessionToken,
+    getDefaultPermissionsFor
+  })
+);
+
+// Developer Super-Admin Portal & Customer Provisioning Registry Router
+const developerPortalRouter = createCloudEnrollmentRouter({
+  getDbDir: () => DB_DIR,
+  readDb,
+  instanceControl: {
+    getInstallLock: () => readInstallLock(),
+    setInstallLock: (businessType) => {
+      if (!businessType) {
+        return clearInstallLock();
+      }
+      if (!VALID_BUSINESS_TYPES.includes(businessType as NonNullable<BusinessProfile["businessType"]>)) {
+        throw new Error(`Unsupported business type: ${businessType}`);
+      }
+      return writeInstallLock(businessType as NonNullable<BusinessProfile["businessType"]>);
+    },
+    updateBusinessModeInDb: (businessType) => {
+      if (!VALID_BUSINESS_TYPES.includes(businessType as NonNullable<BusinessProfile["businessType"]>)) return;
+      const db = readDb();
+      const typed = businessType as NonNullable<BusinessProfile["businessType"]>;
+      db.business = {
+        ...db.business,
+        businessType: typed
+      };
+      if (typed === "liquor_shop" && !db.liquorShop) {
+        db.liquorShop = createEmptyLiquorShopState(db.business.exciseLicenseNo || "");
+      }
+      writeDb(db);
+    }
+  }
+});
+
+const isDeveloperAuthorized = (developerPortalRouter as typeof developerPortalRouter & {
+  isDeveloperAuthorized?: (req: express.Request) => string | null;
+}).isDeveloperAuthorized;
+
+// Selective Cloud Plan Sync Readiness Router (provider-locked plan tier & signed license activation)
+app.use(
+  "/api/cloud-sync",
+  createLocalSyncReadinessRouter(readDb, () => DB_DIR, {
+    isDeveloperAuthorized,
+    onLicenseApplied: (businessType) => {
+      const currentLock = readInstallLock();
+      if (!currentLock.businessModeLocked && VALID_BUSINESS_TYPES.includes(businessType as NonNullable<BusinessProfile["businessType"]>)) {
+        const typed = businessType as NonNullable<BusinessProfile["businessType"]>;
+        writeInstallLock(typed);
+        const db = readDb();
+        db.business = { ...db.business, businessType: typed };
+        writeDb(db);
+      }
+    }
+  })
+);
+
+app.use("/api/enrollment", developerPortalRouter);
+app.use("/api/developer", developerPortalRouter);
+
+// Direct shortcut routes for Developer Super-Admin Console & Customer Enrollment
+app.get("/dev", (_req, res) => {
+  res.redirect("/cloud.html?view=dev");
+});
+app.get("/enroll", (_req, res) => {
+  res.redirect("/cloud.html?view=enroll");
+});
+
 // System Health & Version API
 app.get("/api/version", (req, res) => {
   let appVer = APP_VERSION;
@@ -4770,15 +5884,45 @@ export function startServer(portToUse?: number): Promise<{ app: typeof app; port
   const listenPort = portToUse ?? PORT;
   return new Promise(async (resolve, reject) => {
     try {
+      let viteInitPromise: Promise<void> | null = null;
       if (process.env.NODE_ENV !== "production") {
-        // Mount Vite in dev mode with dynamic import
-        const { createServer: createViteServer } = await import("vite");
-        const vite = await createViteServer({
-          server: { middlewareMode: true },
-          appType: "spa"
+        let viteMiddlewares: ((req: express.Request, res: express.Response, next: express.NextFunction) => void) | null = null;
+        let viteInitError: unknown = null;
+        const isCloudContainer =
+          process.env.DISABLE_HMR === "true" ||
+          Boolean(process.env.CLOUD_RUN_TIMEOUT_SECONDS) ||
+          Boolean(process.env.CONTROL_PLANE_PORT);
+
+        viteInitPromise = (async () => {
+          try {
+            const { createServer: createViteServer } = await import("vite");
+            const vite = await createViteServer({
+              server: {
+                middlewareMode: true,
+                ...(isCloudContainer ? { hmr: false, watch: null } : {})
+              },
+              appType: "spa"
+            });
+            viteMiddlewares = vite.middlewares;
+            console.log("Vite middleware mounted on Express");
+          } catch (err) {
+            viteInitError = err;
+            console.error("Failed to initialize Vite middleware:", err);
+          }
+        })();
+
+        app.use(async (req, res, next) => {
+          if (!viteMiddlewares && viteInitPromise) {
+            await viteInitPromise;
+          }
+          if (viteMiddlewares) {
+            return viteMiddlewares(req, res, next);
+          }
+          if (viteInitError && !res.headersSent) {
+            return res.status(500).send("Frontend dev middleware failed to initialize.");
+          }
+          return next();
         });
-        app.use(vite.middlewares);
-        console.log("Vite middleware mounted on Express");
       } else {
         // Serve static files in production
         const distCandidates = [
@@ -4831,11 +5975,15 @@ export function startServer(portToUse?: number): Promise<{ app: typeof app; port
         });
       }
 
-      // In Electron desktop environment, bind loopback (127.0.0.1) for zero firewall prompts
-      const host = process.env.ELECTRON_ENV ? "127.0.0.1" : "0.0.0.0";
+      // In Electron desktop environment, bind loopback unless LAN Multi-Waiter Wi-Fi access is enabled
+      const bootDb = readDb();
+      const hostIdx = process.argv.indexOf("--host");
+      const cliHost = hostIdx !== -1 && process.argv[hostIdx + 1] ? process.argv[hostIdx + 1] : null;
+      const host = cliHost || ((process.env.ELECTRON_ENV && !bootDb.business?.allowLanWaiterAccess) ? "127.0.0.1" : "0.0.0.0");
       
       const tryBind = (portAttempt: number, retriesLeft: number) => {
         const server = app.listen(portAttempt, host, () => {
+          process.env.PORT = String(portAttempt);
           console.log(`Billing On Hand Server operating at: http://${host}:${portAttempt}`);
           resolve({ app, port: portAttempt });
         });
@@ -4859,8 +6007,18 @@ export function startServer(portToUse?: number): Promise<{ app: typeof app; port
   });
 }
 
-// Auto-start if not running inside Electron's controlled startup
-if (!process.env.ELECTRON_ENV) {
+export function getDbDir(): string {
+  return DB_DIR;
+}
+
+export function invalidateServerCaches(): void {
+  sessionTokensCache = null;
+}
+
+export { app };
+
+// Auto-start if not running inside Electron or Vercel serverless runtime
+if (!process.env.ELECTRON_ENV && process.env.VERCEL !== "1" && process.env.BOH_SERVERLESS !== "1") {
   startServer().then(() => {
     // Immediate initial snapshot on server start
     setTimeout(() => {
