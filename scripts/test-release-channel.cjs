@@ -25,13 +25,24 @@ assert.equal(resolveUserDataPath(appDataPath, "1.2.0-beta.1", productionPath), b
 
 
 const packageConfig = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
-assert.equal(packageConfig.build.appId, "com.billingonhand.beta");
-assert.equal(packageConfig.build.productName, "BillingOnHand-Beta");
-assert.equal(packageConfig.build.directories.output, "dist-desktop-beta");
-assert.equal(packageConfig.build.publish.provider, "generic");
-assert.match(packageConfig.build.publish.url, /releases\/download\/beta-latest\/$/);
-assert.equal(packageConfig.build.detectUpdateChannel, false);
-assert.equal(packageConfig.build.nsis.shortcutName, "Billing On Hand Beta");
-assert.equal(packageConfig.build.nsis.uninstallDisplayName, "Billing On Hand Beta");
+const betaConfig = require("../electron-builder.beta.cjs");
 
-console.log("Pre-production application identity, installer isolation, update feed, and data isolation tests passed.");
+// Stable production identity and GitHub update feed must remain unchanged.
+assert.equal(packageConfig.build.appId, "com.billingonhand.app");
+assert.equal(packageConfig.build.productName, "BillingOnHand");
+assert.equal(packageConfig.build.directories.output, "dist-desktop");
+assert.equal(packageConfig.build.publish.provider, "github");
+assert.ok(packageConfig.build.files.includes("release-channel.cjs"));
+
+// Beta must install separately and consume only the rolling beta-latest feed.
+assert.equal(betaConfig.appId, "com.billingonhand.beta");
+assert.equal(betaConfig.productName, "BillingOnHand-Beta");
+assert.equal(betaConfig.directories.output, "dist-desktop-beta");
+assert.equal(betaConfig.publish.provider, "generic");
+assert.match(betaConfig.publish.url, /releases\\/download\\/beta-latest\\/$/);
+assert.equal(betaConfig.detectUpdateChannel, false);
+assert.equal(betaConfig.nsis.shortcutName, "Billing On Hand Beta");
+assert.equal(betaConfig.nsis.uninstallDisplayName, "Billing On Hand Beta");
+assert.ok(betaConfig.files.includes("release-channel.cjs"));
+
+console.log("Stable/Beta installer identities, update feeds, and data isolation tests passed.");
