@@ -63,3 +63,17 @@
 - **Restaurant Table Management & Cleaning Lifecycle**: Open Restaurant Tables, create a custom table, settle a POS dine-in invoice against it (verify transition to `Needs Cleaning`), and click **Mark Cleaned** to return it to `Available`. Verify deleting all tables keeps the list empty rather than re-seeding defaults.
 - **Offers & Cashback Schemes**: Open **Offers & Schemes** (from Sidebar or Settings → Customer Loyalty tab), create Cashback, Buy X Get Y, Percentage Discount, Flat Discount, or Bill Slab schemes, and toggle Active/Inactive status.
 
+## Final Merged Branch Validation
+
+The isolated `dev/finalmerged` branch runs the following checks without deploying to Vercel:
+
+- `npm run lint` — TypeScript validation.
+- `npm run test:release-channel` — stable/Beta installer identity, updater feed, and user-data isolation.
+- `npm run test:table-orders` — table order normalization, draft persistence, restore, and settlement cleanup.
+- `npm run test:cloud` — cloud foundation unit tests.
+- `npm run build` — application and local server build.
+- `npm run vercel-build` — Vercel API bundle build only; this does not create a deployment.
+- `npx tsx scripts/verify-table-and-party.ts` — browser E2E for restaurant table save/reopen/reload/KOT/checkout and party drawer.
+- `npm run test:e2e:cloud` — cloud browser E2E.
+
+Stable desktop packaging continues to use the existing `package.json` build identity and GitHub updater. Pre-production Beta packaging uses `electron-builder.beta.cjs`, a separate installer identity/output folder, a rolling Beta update feed, and an isolated user-data directory.
