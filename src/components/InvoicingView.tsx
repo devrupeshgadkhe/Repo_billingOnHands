@@ -647,22 +647,29 @@ export default function InvoicingView({
 
   const loadTableOrderIntoPOS = (incomingTable: RestaurantTable) => {
     const tbl = tables.find(t => t.id === incomingTable.id) || incomingTable;
+    const savedDraft = tbl.currentOrderDraft;
     setSelectedTableId(tbl.id);
-    setInvoiceNumber(tbl.currentOrderInvoiceNumber || invoiceNumber);
-    setOrderType('dine_in');
+    setInvoiceNumber(savedDraft?.invoiceNumber || tbl.currentOrderInvoiceNumber || invoiceNumber);
+    setInvoiceDate(savedDraft?.invoiceDate || new Date().toISOString().split("T")[0]);
+    setOrderType(savedDraft?.orderType || 'dine_in');
+    setTxSubtype(savedDraft?.transactionType || "sale");
+    setOriginalInvoiceNumber(savedDraft?.originalInvoiceNumber || "");
+    setPaymentType(savedDraft?.paymentType || "cash");
+    setPaidAmt(Number(savedDraft?.paidAmount) || 0);
+    setCashTendered(Number(savedDraft?.cashTendered) || Number(savedDraft?.paidAmount) || 0);
+    setCustomPaidAmount(Boolean(savedDraft?.customPaidAmount));
+    setSourceChallanId(savedDraft?.sourceChallanId);
+    setSourceChallanNumber(savedDraft?.sourceChallanNumber);
+    setSourceQuotationId(savedDraft?.sourceQuotationId);
+    setSourceQuotationNumber(savedDraft?.sourceQuotationNumber);
 
-    if (tbl.runningBillingMode === 'gst' || tbl.runningBillingMode === 'non_gst') {
-      setBillingMode(tbl.runningBillingMode);
-    }
+    const restoredBillingMode = savedDraft?.billingMode || tbl.runningBillingMode;
+    if (restoredBillingMode === 'gst' || restoredBillingMode === 'non_gst') setBillingMode(restoredBillingMode);
 
-    if (tbl.runningPartyId && tbl.runningPartyId !== "walkin_customer") {
-      const matchedParty = parties.find(p => p.id === tbl.runningPartyId);
-      setSelectedPartyId(tbl.runningPartyId);
-      setPartySearchText(matchedParty?.name || tbl.runningPartyName || `Table ${tbl.tableNumber} (Dine-In)`);
-    } else {
-      setSelectedPartyId("walkin_customer");
-      setPartySearchText(tbl.runningPartyName || `Table ${tbl.tableNumber} (Dine-In)`);
-    }
+    const restoredPartyId = savedDraft?.selectedPartyId || tbl.runningPartyId || "walkin_customer";
+    const matchedParty = parties.find(p => p.id === restoredPartyId);
+    setSelectedPartyId(restoredPartyId);
+    setPartySearchText(savedDraft?.partySearchText || savedDraft?.partyName || matchedParty?.name || tbl.runningPartyName || `Table ${tbl.tableNumber} (Dine-In)`);
 
     const restoredItems = restoreRunningLinesFromTable(tbl, items, getEffectiveItemGstRate);
     setInvoiceLines(restoredItems);
@@ -672,7 +679,7 @@ export default function InvoicingView({
       : [];
     setExtraCharges(restoredExtras);
     setShowExtraChargesSection(restoredExtras.length > 0);
-    const restoredNotes = tbl.runningNotes || "";
+    const restoredNotes = savedDraft?.notes ?? tbl.runningNotes ?? "";
     setNotes(restoredNotes);
     setShowNotes(restoredNotes.trim().length > 0);
     setCustomPaidAmount(false);
@@ -1487,13 +1494,20 @@ export default function InvoicingView({
 
     // Determine party details
     const defaultWalkinLabel = type === "purchase" ? "Walk-in Supplier (Cash Purchase)" : "Walk-in Customer (Cash Sale)";
-    let resolvedPartyName = activeParty?.name || partySearchText.trim() || defaultWalkinLabel;
-    let resolvedPartyGstin = activeParty?.gstin || "";
+    const savedTableDraft = isRestaurantMode ? selectedTableForPOS?.currentOrderDraft : undefined;
+    const isSameSavedParty = Boolean(savedTableDraft && savedTableDraft.selectedPartyId === selectedPartyId && savedTableDraft.partySearchText === partySearchText);
+    let resolvedPartyName = activeParty?.name || (isSameSavedParty ? savedTableDraft?.partyName : undefined) || partySearchText.trim() || defaultWalkinLabel;
+    let resolvedPartyGstin = activeParty?.gstin || (isSameSavedParty ? savedTableDraft?.partyGstin : undefined) || "";
     let resolvedPartyId = effectivePartyId;
 
     if (effectivePartyId === "walkin_customer") {
       const existingCash = (relevantParties || []).find(p => (p.name || "").toLowerCase().includes("cash") || (p.name || "").toLowerCase().includes("walk-in") || (p.name || "").toLowerCase().includes("counter"));
-      if (existingCash) {
+      const typedRestaurantCustomer = isRestaurantMode && partySearchText.trim() && !/^(walk[\s-]?in|cash sale|counter sale)/i.test(partySearchText.trim());
+      if (typedRestaurantCustomer) {
+        resolvedPartyId = "walkin_customer";
+        resolvedPartyName = partySearchText.trim();
+        resolvedPartyGstin = isSameSavedParty ? (savedTableDraft?.partyGstin || "") : "";
+      } else if (existingCash) {
         resolvedPartyId = existingCash.id;
         resolvedPartyName = existingCash.name;
         resolvedPartyGstin = existingCash.gstin || "";
@@ -1559,6 +1573,7 @@ export default function InvoicingView({
             status: "cleaning",
             currentOrderId: undefined,
             currentOrderInvoiceNumber: undefined,
+            currentOrderDraft: undefined,
             currentOrderTotal: 0,
             runningItemsSummary: "Bill Settled - Ready for Cleaning",
             runningItems: [],
@@ -1645,6 +1660,27 @@ export default function InvoicingView({
       status: "occupied",
       currentOrderId: tbl.currentOrderId || `kot_${tbl.id}_${Date.now()}`,
       currentOrderInvoiceNumber: tbl.currentOrderInvoiceNumber || invoiceNumber,
+      currentOrderDraft: {
+        invoiceNumber: invoiceNumber || tbl.currentOrderInvoiceNumber || undefined,
+        invoiceDate,
+        selectedPartyId,
+        partySearchText,
+        partyName: selectedPartyId === "walkin_customer" ? (partySearchText.trim() || activeParty?.name || "") : (activeParty?.name || partySearchText || ""),
+        partyGstin: activeParty?.gstin || "",
+        notes,
+        paymentType,
+        paidAmount: paidAmt,
+        cashTendered,
+        customPaidAmount,
+        billingMode,
+        transactionType: txSubtype,
+        originalInvoiceNumber,
+        sourceChallanId,
+        sourceChallanNumber,
+        sourceQuotationId,
+        sourceQuotationNumber,
+        orderType
+      },
       currentOrderTotal: computedInvoiceDetails.grandTotal,
       runningItemsSummary: summary,
       runningItems: serializedRunningItems,
