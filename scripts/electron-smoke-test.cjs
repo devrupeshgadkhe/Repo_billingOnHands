@@ -50,6 +50,13 @@ async function writeDiagnostics(page, failed) {
       }
     });
 
+    // Capture Electron main-process output as well as renderer output so a
+    // backend boot failure is diagnosable in CI instead of appearing as a
+    // generic localhost connection timeout.
+    const mainProcess = electronApp.process();
+    mainProcess.stdout?.on("data", (chunk) => log(`Electron main stdout: ${chunk.toString().trim()}`));
+    mainProcess.stderr?.on("data", (chunk) => log(`Electron main stderr: ${chunk.toString().trim()}`));
+
     electronApp.on("console", (message) => {
       log(`Renderer console [${message.type()}]: ${message.text()}`);
     });
