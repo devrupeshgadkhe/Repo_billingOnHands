@@ -2923,15 +2923,50 @@ app.post("/api/parties", (req, res) => {
   res.json({ message: "Party saved successfully.", party: incoming });
 });
 
+// Preserve a saved running order when a stale table snapshot contains no order lines.
+// Explicitly cleared tables (available/cleaning) and new order IDs are never overridden.
+function preserveActiveRunningOrder(existing: RestaurantTable | undefined, incoming: RestaurantTable): RestaurantTable {
+  if (!existing) return incoming;
+  const sameActiveOrder =
+    existing.status === "occupied" &&
+    incoming.status === "occupied" &&
+    (!incoming.currentOrderId || incoming.currentOrderId === existing.currentOrderId);
+  const incomingHasItems = Array.isArray(incoming.runningItems) && incoming.runningItems.length > 0;
+  const existingHasItems = Array.isArray(existing.runningItems) && existing.runningItems.length > 0;
+  if (!sameActiveOrder || incomingHasItems || !existingHasItems) return incoming;
+
+  return {
+    ...incoming,
+    currentOrderId: incoming.currentOrderId || existing.currentOrderId,
+    currentOrderTotal: Number(incoming.currentOrderTotal) > 0 ? incoming.currentOrderTotal : existing.currentOrderTotal,
+    runningItemsSummary: incoming.runningItemsSummary || existing.runningItemsSummary,
+    runningItems: existing.runningItems,
+    runningExtraCharges: incoming.runningExtraCharges?.length ? incoming.runningExtraCharges : existing.runningExtraCharges,
+    runningNotes: incoming.runningNotes || existing.runningNotes || "",
+    runningBillingMode: incoming.runningBillingMode || existing.runningBillingMode,
+    runningPartyId: incoming.runningPartyId || existing.runningPartyId,
+    runningPartyName: incoming.runningPartyName || existing.runningPartyName,
+    runningOrderUpdatedAt: incoming.runningOrderUpdatedAt || existing.runningOrderUpdatedAt,
+    runningWaiterName: incoming.runningWaiterName || existing.runningWaiterName,
+    runningWaiterUsername: incoming.runningWaiterUsername || existing.runningWaiterUsername,
+    sentKotItems: incoming.sentKotItems?.length ? incoming.sentKotItems : existing.sentKotItems,
+    kotHistory: incoming.kotHistory?.length ? incoming.kotHistory : existing.kotHistory
+  };
+}
+
 // Save All Restaurant Tables (bulk replace)
 app.post("/api/tables", (req, res) => {
   try {
     const db = readDb();
     const incomingTables = Array.isArray(req.body?.tables) ? req.body.tables : [];
-    db.tables = incomingTables.map((tbl: any, idx: number) => sanitizeRestaurantTable({
-      ...tbl,
-      id: tbl?.id || `tbl_${Date.now()}_${idx}`
-    }, idx));
+    db.tables = incomingTables.map((tbl: any, idx: number) => {
+      const sanitized = sanitizeRestaurantTable({
+        ...tbl,
+        id: tbl?.id || `tbl_${Date.now()}_${idx}`
+      }, idx);
+      const existing = (db.tables || []).find((table) => table.id === sanitized.id);
+      return preserveActiveRunningOrder(existing, sanitized);
+    });
     writeDb(db);
     res.json({ success: true, tables: db.tables });
   } catch (err: any) {
@@ -2958,7 +2993,7 @@ app.post("/api/tables/item", (req, res) => {
 
     const existingIdx = db.tables.findIndex(t => t.id === sanitized.id);
     if (existingIdx >= 0) {
-      db.tables[existingIdx] = sanitized;
+      db.tables[existingIdx] = preserveActiveRunningOrder(db.tables[existingIdx], sanitized);
     } else {
       const dupNumber = db.tables.some(t => t.tableNumber.toLowerCase() === cleanNumber.toLowerCase());
       if (dupNumber) {
@@ -2968,7 +3003,7 @@ app.post("/api/tables/item", (req, res) => {
     }
 
     writeDb(db);
-    res.json({ success: true, table: sanitized, tables: db.tables });
+    res.json({ success: true, table: db.tables.find(t => t.id === sanitized.id) || sanitized, tables: db.tables });
   } catch (err: any) {
     res.status(500).json({ error: "Failed to create or update table: " + (err?.message || err) });
   }
