@@ -97,7 +97,7 @@ export function createCloudDatabasePool(
   const parsedHost = new URL(connectionString).hostname.toLowerCase();
   const isManagedSupabaseOnVercel =
     process.env.VERCEL === "1" &&
-    parsedHost.endsWith(".supabase.co") &&
+    (parsedHost.endsWith(".supabase.co") || parsedHost.endsWith(".supabase.com")) &&
     !rawUrlLower.includes("sslmode=verify-full") &&
     !rawUrlLower.includes("sslmode=verify-ca");
   const allowManagedSelfSigned =

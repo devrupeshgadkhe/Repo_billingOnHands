@@ -59,9 +59,10 @@ export function createCloudApplication(
   try {
     const parsedUrl = new URL(config.databaseUrl);
     const sslMode = (parsedUrl.searchParams.get("sslmode") || "").toLowerCase();
+    const parsedHost = parsedUrl.hostname.toLowerCase();
     const isManagedSupabaseOnVercel =
       process.env.VERCEL === "1" &&
-      parsedUrl.hostname.endsWith(".supabase.co") &&
+      (parsedHost.endsWith(".supabase.co") || parsedHost.endsWith(".supabase.com")) &&
       sslMode !== "verify-full" &&
       sslMode !== "verify-ca";
     if (process.env.CLOUD_PG_SSL_NO_VERIFY === "1" || isManagedSupabaseOnVercel) {
