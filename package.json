@@ -27,7 +27,7 @@
     "build:cloud": "esbuild src/server/cloud/cloudServerEntry.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/cloud-server.cjs",
     "cloud:start": "node dist/cloud-server.cjs",
     "test:e2e:cloud": "playwright test --config=playwright.cloud.config.ts",
-    "vercel-build": "node scripts/ensure-icons.cjs && vite build",
+    "vercel-build": "node scripts/ensure-icons.cjs && vite build && esbuild src/server/vercelEntry.ts --bundle --platform=node --format=esm --packages=external --external:vite --sourcemap --outfile=api/bundle.mjs",
     "db:migrate": "tsx scripts/migrate-supabase.ts"
   },
   "dependencies": {
@@ -45,6 +45,7 @@
     "pg": "^8.16.3",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "react-is": "^19.0.0",
     "recharts": "^3.8.1",
     "vite": "^6.2.3"
   },

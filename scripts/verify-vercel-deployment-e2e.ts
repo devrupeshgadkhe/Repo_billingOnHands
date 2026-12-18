@@ -33,9 +33,25 @@ async function main() {
   assert.ok(vercelCfg.redirects.some(r => r.source === "/enroll" && r.destination === "/cloud.html?view=enroll"));
   assert.ok(vercelCfg.rewrites.some(r => r.source === "/api/(.*)" && r.destination.includes("__boh_path=/api/$1")));
 
-  // 2. Bundle api/index.ts via esbuild to verify zero missing imports for Vercel serverless builder
+  // 2. Bundle src/server/vercelEntry.ts -> api/bundle.mjs and verify api/index.ts resolves cleanly
+  const apiBundlePath = path.resolve(process.cwd(), "api", "bundle.mjs");
   const tmpOut = path.join(os.tmpdir(), `boh-vercel-bundle-${Date.now()}.mjs`);
   try {
+    execFileSync(
+      "npx",
+      [
+        "esbuild",
+        "src/server/vercelEntry.ts",
+        "--bundle",
+        "--platform=node",
+        "--format=esm",
+        "--packages=external",
+        "--external:vite",
+        `--outfile=${apiBundlePath}`
+      ],
+      { cwd: process.cwd(), stdio: "pipe" }
+    );
+    assert.ok(fs.existsSync(apiBundlePath), "api/bundle.mjs must compile cleanly");
     execFileSync(
       "npx",
       [
