@@ -128,6 +128,7 @@
     "asar": true,
     "asarUnpack": [
       "node_modules/argon2/**/*"
-    ]
+    ],
+    "npmRebuild": false
   }
 }
