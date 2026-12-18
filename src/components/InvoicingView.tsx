@@ -1652,6 +1652,14 @@ export default function InvoicingView({
   };
 
   const buildRunningTablePayload = (tbl: RestaurantTable): RestaurantTable => {
+    const runningInvoiceNumber = String(
+      tbl.currentOrderInvoiceNumber ||
+      tbl.currentOrderDraft?.invoiceNumber ||
+      invoiceNumber ||
+      `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`
+    ).trim();
+    if (invoiceNumber !== runningInvoiceNumber) setInvoiceNumber(runningInvoiceNumber);
+
     const serializedRunningItems: TableRunningOrderItem[] = invoiceLines
       .filter(l => (l.itemId || l.itemName) && (l.quantity || 0) > 0)
       .map(l => {
@@ -1676,9 +1684,9 @@ export default function InvoicingView({
       ...tbl,
       status: "occupied",
       currentOrderId: tbl.currentOrderId || `kot_${tbl.id}_${Date.now()}`,
-      currentOrderInvoiceNumber: tbl.currentOrderInvoiceNumber || invoiceNumber,
+      currentOrderInvoiceNumber: runningInvoiceNumber,
       currentOrderDraft: {
-        invoiceNumber: invoiceNumber || tbl.currentOrderInvoiceNumber || undefined,
+        invoiceNumber: runningInvoiceNumber,
         invoiceDate,
         selectedPartyId,
         partySearchText,
