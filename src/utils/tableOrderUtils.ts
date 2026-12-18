@@ -117,6 +117,7 @@ export function sanitizeRestaurantTable(tbl: any, idx = 0): RestaurantTable {
       capacity,
       status,
       currentOrderId: undefined,
+      currentOrderInvoiceNumber: undefined,
       currentOrderTotal: 0,
       runningItemsSummary:
         status === "cleaning"
@@ -202,6 +203,7 @@ export function sanitizeRestaurantTable(tbl: any, idx = 0): RestaurantTable {
     capacity,
     status,
     currentOrderId,
+    currentOrderInvoiceNumber: tbl?.currentOrderInvoiceNumber ? String(tbl.currentOrderInvoiceNumber) : undefined,
     currentOrderTotal,
     runningItemsSummary,
     runningItems,
