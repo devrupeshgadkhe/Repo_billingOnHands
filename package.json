@@ -5,8 +5,16 @@
   "type": "module",
   "description": "Billing On Hand - Cloud API & Web ERP",
   "scripts": {
+    "dev": "tsx server.ts",
     "build": "node scripts/ensure-icons.cjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --external:vite --sourcemap --outfile=dist/server.cjs",
+    "start": "node dist/server.cjs",
+    "clean": "node clean.cjs",
     "lint": "tsc --noEmit",
+    "test:cloud": "tsx --test src/server/cloud/*.test.ts",
+    "cloud:dev": "tsx src/server/cloud/cloudServerEntry.ts",
+    "build:cloud": "esbuild src/server/cloud/cloudServerEntry.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/cloud-server.cjs",
+    "cloud:start": "node dist/cloud-server.cjs",
+    "vercel-build": "node scripts/ensure-icons.cjs && vite build",
     "db:migrate": "tsx scripts/migrate-supabase.ts"
   },
   "dependencies": {

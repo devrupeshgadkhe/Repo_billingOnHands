@@ -585,16 +585,16 @@
       "runningExtraCharges": [],
       "runningNotes": "Make it mild spicy",
       "runningPartyName": "Rupesh",
-      "runningOrderUpdatedAt": "2026-12-17T16:58:59.634Z",
+      "runningOrderUpdatedAt": "2026-12-17T17:08:21.219Z",
       "sentKotItems": [
         {
-          "key": "dish_paneer_1797526739634",
+          "key": "dish_paneer_1797527301219",
           "itemId": "dish_paneer",
           "itemName": "Paneer Butter Masala",
           "quantity": 2
         },
         {
-          "key": "dish_naan_1797526739634",
+          "key": "dish_naan_1797527301219",
           "itemId": "dish_naan",
           "itemName": "Butter Garlic Naan",
           "quantity": 3
@@ -602,8 +602,8 @@
       ],
       "kotHistory": [
         {
-          "kotNumber": "KOT-5583",
-          "printedAt": "2026-12-17T16:58:59.634Z",
+          "kotNumber": "KOT-8922",
+          "printedAt": "2026-12-17T17:08:21.219Z",
           "waiterName": "Guest (Rupesh)",
           "itemCount": 5,
           "summary": "2x Paneer Butter Masala, 3x Butter Garlic Naan"

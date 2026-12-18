@@ -27,7 +27,7 @@ async function main() {
     redirects: Array<{ source: string; destination: string }>;
     rewrites: Array<{ source: string; destination: string }>;
   };
-  assert.equal(vercelCfg.buildCommand, "npm run build");
+  assert.equal(vercelCfg.buildCommand, "npm run vercel-build");
   assert.equal(vercelCfg.outputDirectory, "dist");
   assert.ok(vercelCfg.redirects.some(r => r.source === "/dev" && r.destination === "/cloud.html?view=dev"));
   assert.ok(vercelCfg.redirects.some(r => r.source === "/enroll" && r.destination === "/cloud.html?view=enroll"));
