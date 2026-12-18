@@ -17,7 +17,7 @@ jobs:
   validate:
     name: Typecheck, build, unit and browser E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -49,8 +49,32 @@ jobs:
       - name: Build Vercel API bundle
         run: npm run vercel-build
 
+      - name: Vercel serverless handler E2E
+        run: npx tsx scripts/verify-vercel-deployment-e2e.ts
+
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+
+      - name: Customer QR ordering and guest isolation E2E
+        run: npx tsx scripts/verify-customer-table-order-e2e.ts
+
+      - name: Cloud activation and readiness E2E
+        run: npx tsx scripts/verify-cloud-readiness-e2e.ts
+
+      - name: Enrollment and cloud sync E2E
+        run: npx tsx scripts/verify-enrollment-and-sync-e2e.ts
+
+      - name: Cross-vertical sample data isolation E2E
+        run: npx tsx scripts/verify-sample-data-isolation-e2e.ts
+
+      - name: Liquor shop mode E2E
+        run: npx tsx scripts/verify-liquor-shop-e2e.ts
+
+      - name: Restaurant architecture E2E
+        run: npx tsx scripts/verify-restaurant-architecture-e2e.ts
+
+      - name: Dietary and extra charges E2E
+        run: npx tsx scripts/verify-dietary-charges-e2e.ts
 
       - name: Restaurant running bill and table workflow E2E
         run: npx tsx scripts/verify-table-and-party.ts
