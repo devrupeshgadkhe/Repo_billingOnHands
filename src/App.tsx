@@ -64,6 +64,30 @@ export default function App() {
   } | null>(null);
   const [isMunimjiOpen, setIsMunimjiOpen] = useState<boolean>(false);
   const [activeTableForPOS, setActiveTableForPOS] = useState<RestaurantTable | null>(null);
+  const [tablePOSOpenKey, setTablePOSOpenKey] = useState<number>(0);
+  const handleOpenTablePOS = async (table: RestaurantTable | null) => {
+    if (!table) {
+      setActiveTableForPOS(null);
+      return;
+    }
+    let tableToOpen = table;
+    try {
+      const latestResponse = await fetch("/api/db");
+      if (latestResponse.ok) {
+        const latestDb: DatabaseState = await latestResponse.json();
+        if (latestDb && Array.isArray(latestDb.tables)) {
+          setDbState(latestDb);
+          tableToOpen = latestDb.tables.find((candidate) => candidate.id === table.id) || table;
+        }
+      }
+    } catch (error) {
+      console.warn("Could not refresh table order before checkout; using current table data.", error);
+    }
+    setActiveTableForPOS({ ...tableToOpen });
+    setTablePOSOpenKey((current) => current + 1);
+    setActiveTab("sales");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const [isDemoVideoOpen, setIsDemoVideoOpen] = useState<boolean>(false);
 
   // Autonomous Continuous Auto-Updater Engine (Desktop Electron & Web)
@@ -1332,6 +1356,8 @@ export default function App() {
               business={dbState.business}
               tables={dbState.tables || []}
               selectedTableForPOS={activeTableForPOS}
+              onSelectTableForPOS={handleOpenTablePOS}
+              tablePOSOpenKey={tablePOSOpenKey}
               onClearTableForPOS={() => setActiveTableForPOS(null)}
               onSaveTable={handleSaveTable}
               invoiceToEdit={invoiceToEdit?.type.includes("sale") ? invoiceToEdit : null}
@@ -1410,26 +1436,7 @@ export default function App() {
               onSeedTables={handleSeedTables}
               permissions={session?.permissions?.tables}
               sessionRole={session?.role}
-              onOpenTablePOS={async (t) => {
-                // Refresh the persisted table before opening checkout. A table
-                // card can be stale after another device or waiter updates it.
-                let tableToOpen = t;
-                try {
-                  const latestResponse = await fetch("/api/db");
-                  if (latestResponse.ok) {
-                    const latestDb: DatabaseState = await latestResponse.json();
-                    if (latestDb && Array.isArray(latestDb.tables)) {
-                      setDbState(latestDb);
-                      tableToOpen = latestDb.tables.find(table => table.id === t.id) || t;
-                    }
-                  }
-                } catch (error) {
-                  console.warn("Could not refresh table order before checkout; using current table data.", error);
-                }
-                setActiveTableForPOS({ ...tableToOpen });
-                setActiveTab("sales");
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }}
+              onOpenTablePOS={handleOpenTablePOS}
             />
           )}
 
@@ -1536,6 +1543,7 @@ export default function App() {
         dbState={dbState}
         onRefreshDb={fetchState}
         onApplyBillToEditor={handleApplyMunimjiBill}
+        onOpenTablePOS={handleOpenTablePOS}
         onOpenInvoice={(inv) => setSelectedInvoice(inv)}
         onNavigateTab={(tab) => {
           const t = String(tab || "").toLowerCase().trim();
