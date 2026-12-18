@@ -648,6 +648,7 @@ export default function InvoicingView({
   const loadTableOrderIntoPOS = (incomingTable: RestaurantTable) => {
     const tbl = tables.find(t => t.id === incomingTable.id) || incomingTable;
     setSelectedTableId(tbl.id);
+    setInvoiceNumber(tbl.currentOrderInvoiceNumber || invoiceNumber);
     setOrderType('dine_in');
 
     if (tbl.runningBillingMode === 'gst' || tbl.runningBillingMode === 'non_gst') {
@@ -1557,6 +1558,7 @@ export default function InvoicingView({
             ...tbl,
             status: "cleaning",
             currentOrderId: undefined,
+            currentOrderInvoiceNumber: undefined,
             currentOrderTotal: 0,
             runningItemsSummary: "Bill Settled - Ready for Cleaning",
             runningItems: [],
@@ -1642,6 +1644,7 @@ export default function InvoicingView({
       ...tbl,
       status: "occupied",
       currentOrderId: tbl.currentOrderId || `kot_${tbl.id}_${Date.now()}`,
+      currentOrderInvoiceNumber: tbl.currentOrderInvoiceNumber || invoiceNumber,
       currentOrderTotal: computedInvoiceDetails.grandTotal,
       runningItemsSummary: summary,
       runningItems: serializedRunningItems,
