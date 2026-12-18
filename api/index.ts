@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// Keep this import extensionless so Vercel bundles the TypeScript handler
-// into the serverless function instead of leaving a runtime .ts import.
-import { vercelHandler } from "../src/server/vercelHandler";
+// The handler source is included explicitly by vercel.json includeFiles.
+// Keep the .ts extension for Node ESM module resolution at runtime.
+import { vercelHandler } from "../src/server/vercelHandler.ts";
 
 export default vercelHandler;
