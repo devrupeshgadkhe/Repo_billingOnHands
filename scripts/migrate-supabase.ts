@@ -71,18 +71,11 @@ async function main() {
       const fullPath = path.join(sqlDir, file);
       const rawSql = fs.readFileSync(fullPath, "utf8");
       // Supabase cloud Postgres manages database roles and table ownership internally;
-      // strip raw CREATE ROLE, OWNER TO, and SET ROLE statements to prevent permission errors.
+      // strip complete CREATE ROLE, ALTER ... OWNER TO, and SET ROLE statements cleanly.
       const sql = rawSql
-        .split("\n")
-        .filter(line => {
-          const upper = line.trim().toUpperCase();
-          return (
-            !upper.startsWith("CREATE ROLE ") &&
-            !upper.includes(" OWNER TO ") &&
-            !upper.startsWith("SET ROLE ")
-          );
-        })
-        .join("\n");
+        .replace(/^\s*CREATE\s+ROLE\b[^;]*;\s*$/gim, "")
+        .replace(/^\s*SET\s+ROLE\b[^;]*;\s*$/gim, "")
+        .replace(/^\s*ALTER\s+(?:FUNCTION|TABLE|SCHEMA|SEQUENCE|VIEW)\b[^;]*\bOWNER\s+TO\b[^;]*;\s*$/gim, "");
 
       console.log(`[apply] ${file}...`);
       await pool.query(sql);
