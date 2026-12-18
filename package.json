@@ -123,7 +123,17 @@
       "build/**/*",
       "public/**/*",
       "assets/**/*",
-      "release-channel.cjs"
+      "release-channel.cjs",
+      "!node_modules/electron/**/*",
+      "!node_modules/electron-builder/**/*",
+      "!node_modules/@playwright/test/**/*",
+      "!node_modules/playwright/**/*",
+      "!node_modules/playwright-core/**/*",
+      "!node_modules/tsx/**/*",
+      "!node_modules/typescript/**/*",
+      "!node_modules/@types/**/*",
+      "!node_modules/@vitejs/plugin-react/**/*",
+      "!node_modules/@tailwindcss/vite/**/*"
     ],
     "asar": true,
     "asarUnpack": [
