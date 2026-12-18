@@ -219,10 +219,16 @@ export default function InvoicingView({
   const [extraCharges, setExtraCharges] = useState<Array<{ title: string; amount: number }>>([]);
   const [showExtraChargesSection, setShowExtraChargesSection] = useState(false);
 
+  // Only percentage-labelled service charges are auto-managed. A manually
+  // entered charge named simply "Service Charge" must survive table saves,
+  // business-setting hydration, and order-type changes.
+  const isManagedServiceChargeTitle = (title: string) =>
+    /^service charge\\s*\\(\\s*\\d+(?:\\.\\d+)?%\\s*\\)$/i.test((title || "").trim());
+
   const isManagedChargeTitle = (title: string) => {
     const t = (title || "").toLowerCase().trim();
     return (
-      t.startsWith("service charge") ||
+      isManagedServiceChargeTitle(t) ||
       t.startsWith("packaging / parcel charge") ||
       t.startsWith("parcel charge") ||
       t.startsWith("home delivery charge") ||
@@ -268,7 +274,7 @@ export default function InvoicingView({
 
     if (orderType !== 'dine_in' || svcPercent <= 0) {
       setExtraCharges(prev => {
-        const filtered = prev.filter(c => !c.title.toLowerCase().trim().startsWith("service charge"));
+        const filtered = prev.filter(c => !isManagedServiceChargeTitle(c.title));
         return filtered.length === prev.length ? prev : filtered;
       });
       return;
@@ -288,7 +294,7 @@ export default function InvoicingView({
 
     if (runningSubtotal <= 0) {
       setExtraCharges(prev => {
-        const filtered = prev.filter(c => !c.title.toLowerCase().trim().startsWith("service charge"));
+        const filtered = prev.filter(c => !isManagedServiceChargeTitle(c.title));
         return filtered.length === prev.length ? prev : filtered;
       });
       return;
@@ -298,7 +304,7 @@ export default function InvoicingView({
     const expectedAmount = Math.round(((runningSubtotal * svcPercent) / 100) * 100) / 100;
 
     setExtraCharges(prev => {
-      const existingIdx = prev.findIndex(c => c.title.toLowerCase().trim().startsWith("service charge"));
+      const existingIdx = prev.findIndex(c => isManagedServiceChargeTitle(c.title));
       if (existingIdx >= 0) {
         const cur = prev[existingIdx];
         if (cur.title === expectedTitle && Math.abs((cur.amount || 0) - expectedAmount) < 0.01) {
