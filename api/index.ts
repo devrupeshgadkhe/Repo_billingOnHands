@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// The handler source is included explicitly by vercel.json includeFiles.
-// Keep the .ts extension for Node ESM module resolution at runtime.
-import { vercelHandler } from "../src/server/vercelHandler.ts";
-
-export default vercelHandler;
+// The build step bundles the complete TypeScript handler graph to JavaScript.
+// Vercel's Node runtime must not load nested .ts files directly.
+export { default } from "./bundle.mjs";
