@@ -34,6 +34,9 @@ jobs:
       - name: TypeScript validation
         run: npm run lint
 
+      - name: Stable and Beta release channel tests
+        run: npm run test:release-channel
+
       - name: Cloud foundation tests
         run: npm run test:cloud
 
