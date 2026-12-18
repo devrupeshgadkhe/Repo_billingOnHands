@@ -646,7 +646,14 @@ export default function InvoicingView({
   }, [selectedTableId]);
 
   const loadTableOrderIntoPOS = (incomingTable: RestaurantTable) => {
-    const tbl = tables.find(t => t.id === incomingTable.id) || incomingTable;
+    const tableFromCurrentState = tables.find(t => t.id === incomingTable.id);
+    const incomingUpdatedAt = Date.parse(incomingTable.runningOrderUpdatedAt || "");
+    const currentUpdatedAt = Date.parse(tableFromCurrentState?.runningOrderUpdatedAt || "");
+    // Prefer the server-refreshed selection unless the live table collection
+    // demonstrably contains a newer order snapshot.
+    const tbl = tableFromCurrentState && currentUpdatedAt > incomingUpdatedAt
+      ? tableFromCurrentState
+      : incomingTable;
     const savedDraft = tbl.currentOrderDraft;
     setSelectedTableId(tbl.id);
     setInvoiceNumber(savedDraft?.invoiceNumber || tbl.currentOrderInvoiceNumber || invoiceNumber);
