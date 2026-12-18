@@ -2933,7 +2933,12 @@ function preserveActiveRunningOrder(existing: RestaurantTable | undefined, incom
     (!incoming.currentOrderId || incoming.currentOrderId === existing.currentOrderId);
   const incomingHasItems = Array.isArray(incoming.runningItems) && incoming.runningItems.length > 0;
   const existingHasItems = Array.isArray(existing.runningItems) && existing.runningItems.length > 0;
-  if (!sameActiveOrder || incomingHasItems || !existingHasItems) return incoming;
+  if (!sameActiveOrder) return incoming;
+  if (incomingHasItems || !existingHasItems) {
+    return incoming.currentOrderInvoiceNumber || !existing.currentOrderInvoiceNumber
+      ? incoming
+      : { ...incoming, currentOrderInvoiceNumber: existing.currentOrderInvoiceNumber };
+  }
 
   return {
     ...incoming,
