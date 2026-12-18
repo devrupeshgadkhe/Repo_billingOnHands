@@ -2938,6 +2938,7 @@ function preserveActiveRunningOrder(existing: RestaurantTable | undefined, incom
   return {
     ...incoming,
     currentOrderId: incoming.currentOrderId || existing.currentOrderId,
+    currentOrderInvoiceNumber: incoming.currentOrderInvoiceNumber || existing.currentOrderInvoiceNumber,
     currentOrderTotal: Number(incoming.currentOrderTotal) > 0 ? incoming.currentOrderTotal : existing.currentOrderTotal,
     runningItemsSummary: incoming.runningItemsSummary || existing.runningItemsSummary,
     runningItems: existing.runningItems,
