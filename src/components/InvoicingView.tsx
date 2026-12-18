@@ -223,7 +223,7 @@ export default function InvoicingView({
   // entered charge named simply "Service Charge" must survive table saves,
   // business-setting hydration, and order-type changes.
   const isManagedServiceChargeTitle = (title: string) =>
-    /^service charge\\s*\\(\\s*\\d+(?:\\.\\d+)?%\\s*\\)$/i.test((title || "").trim());
+    /^service charge\s*\(\s*\d+(?:\.\d+)?%\s*\)$/i.test((title || "").trim());
 
   const isManagedChargeTitle = (title: string) => {
     const t = (title || "").toLowerCase().trim();
