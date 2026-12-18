@@ -25,6 +25,8 @@ function hasUnsettledTableOrder(table: RestaurantTable): boolean {
   return (table.runningItems?.length || 0) > 0 ||
     summaryHasItems ||
     Boolean(table.currentOrderId) ||
+    Boolean(table.currentOrderInvoiceNumber) ||
+    Boolean(table.currentOrderDraft) ||
     Number(table.currentOrderTotal || 0) > 0;
 }
 
