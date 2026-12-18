@@ -8,23 +8,50 @@ const { app, BrowserWindow, Menu, ipcMain, shell, session, systemPreferences } =
 const path = require("path");
 const net = require("net");
 const { autoUpdater } = require("electron-updater");
+const {
+  isPreProductionVersion,
+  isPreProductionApp,
+  resolveUserDataPath
+} = require("./release-channel.cjs");
 
-// Configure Auto-Updater
+// Detect Beta before the local backend starts, then isolate its user data from
+// the stable production installation. Stable users keep their existing path.
+const isPreProductionBuild =
+  isPreProductionVersion(app.getVersion()) || isPreProductionApp(app.getName());
+const productionUserDataPath = app.getPath("userData");
+const selectedUserDataPath = resolveUserDataPath(
+  app.getPath("appData"),
+  app.getVersion(),
+  productionUserDataPath,
+  app.getName()
+);
+if (selectedUserDataPath !== productionUserDataPath) {
+  app.setPath("userData", selectedUserDataPath);
+  console.log("[Electron] Pre-production data isolation enabled.");
+}
+
+// Configure the correct update channel without allowing Beta to replace stable.
 autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
-autoUpdater.allowPrerelease = false;
-autoUpdater.allowDowngrade = true;
+autoUpdater.allowPrerelease = isPreProductionBuild;
+autoUpdater.allowDowngrade = !isPreProductionBuild;
 autoUpdater.logger = console;
-// Disable differential download to avoid blockmap corruption/hangs
 autoUpdater.disableDifferentialDownload = true;
 autoUpdater.disableWebInstaller = true;
-// Explicitly set GitHub feed
 try {
-  autoUpdater.setFeedURL({
-    provider: "github",
-    owner: "devrupeshgadkhe",
-    repo: "Repo_billingOnHands"
-  });
+  if (isPreProductionBuild) {
+    autoUpdater.channel = "latest";
+    autoUpdater.setFeedURL({
+      provider: "generic",
+      url: "https://github.com/devrupeshgadkhe/Repo_billingOnHands/releases/download/beta-latest/"
+    });
+  } else {
+    autoUpdater.setFeedURL({
+      provider: "github",
+      owner: "devrupeshgadkhe",
+      repo: "Repo_billingOnHands"
+    });
+  }
 } catch {}
 // Bypass code signature check so unsigned releases install smoothly without hanging at 100%
 autoUpdater.verifyUpdateCodeSignature = () => Promise.resolve(null);
@@ -222,7 +249,7 @@ function createWindow(port) {
     height: 860,
     minWidth: 900,
     minHeight: 650,
-    title: "Billing On Hand - Offline Retail & GST ERP",
+    title: isPreProductionBuild ? "Billing On Hand Beta - Pre-Release Testing" : "Billing On Hand - Offline Retail & GST ERP",
     icon: appIcon,
     autoHideMenuBar: true,
     backgroundColor: "#0f172a", // Deep slate background matching the splash and dark theme (prevents white screen flash)
