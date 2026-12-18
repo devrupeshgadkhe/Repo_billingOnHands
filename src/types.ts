@@ -603,6 +603,8 @@ export interface RestaurantTable {
   capacity: number;
   status: 'available' | 'occupied' | 'reserved' | 'cleaning';
   currentOrderId?: string;
+  /** Stable bill number retained while this table's running order remains active. */
+  currentOrderInvoiceNumber?: string;
   currentOrderTotal?: number;
   runningItemsSummary?: string;
   runningItems?: TableRunningOrderItem[];
