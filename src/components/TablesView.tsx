@@ -167,6 +167,7 @@ export default function TablesView({
       capacity: Math.max(1, Number(capacity) || 4),
       status,
       currentOrderId: isClearedStatus ? undefined : editingTable?.currentOrderId,
+      currentOrderInvoiceNumber: isClearedStatus ? undefined : editingTable?.currentOrderInvoiceNumber,
       currentOrderTotal: isClearedStatus ? 0 : (editingTable?.currentOrderTotal || 0),
       runningItemsSummary: isClearedStatus ? "" : (editingTable?.runningItemsSummary || ""),
       runningItems: isClearedStatus ? [] : (editingTable?.runningItems || []),
