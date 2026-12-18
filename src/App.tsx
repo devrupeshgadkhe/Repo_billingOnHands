@@ -432,11 +432,11 @@ export default function App() {
     if (!res.ok) {
       throw new Error(data.error || "Failed to save restaurant table.");
     }
-    // Use the server-normalized snapshot for the active POS session so the next
-    // save cannot overwrite a newer running order with stale client state.
-    if (activeTableForPOS?.id === table.id && data.table) {
-      setActiveTableForPOS(data.table as RestaurantTable);
-    }
+    // Refresh the table collection from the server, but do not replace the
+    // active POS selection object here: doing so would reinitialize the form
+    // immediately after Save to Table and could reset unsaved charge controls.
+    // Subsequent saves use the refreshed table collection; reopening a table
+    // fetches its latest persisted snapshot before POS initialization.
     await fetchState(true);
   };
 
