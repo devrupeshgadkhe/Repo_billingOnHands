@@ -1702,6 +1702,7 @@ export default function InvoicingView({
   };
 
   const handleOpenKOTModal = async () => {
+    if (!isRestaurantMode) return;
     if (invoiceLines.length === 0) {
       setErrorText("Please add at least 1 food item to generate a Kitchen Order Ticket (KOT).");
       return;
@@ -1712,13 +1713,17 @@ export default function InvoicingView({
       if (tbl) {
         try {
           await onSaveTable(buildRunningTablePayload(tbl));
-        } catch {}
+        } catch (err: any) {
+          setErrorText(err?.message || "The running table order could not be saved. Please retry before generating the KOT.");
+          return;
+        }
       }
     }
     setIsKotModalOpen(true);
   };
 
   const handleSaveRunningTableKOT = async () => {
+    if (!isRestaurantMode) return;
     if (!selectedTableId) {
       setErrorText("Please select a dining table to attach this running kitchen order.");
       return;
@@ -1729,10 +1734,14 @@ export default function InvoicingView({
     }
     const tbl = tables.find(t => t.id === selectedTableId);
     if (!tbl || !onSaveTable) return;
-    await onSaveTable(buildRunningTablePayload(tbl));
-    playPOSSound('success');
-    setQuickNotification(`Table ${tbl.tableNumber} is now marked Occupied with ₹${computedInvoiceDetails.grandTotal.toFixed(2)} running kitchen order!`);
-    setTimeout(() => setQuickNotification(""), 3500);
+    try {
+      await onSaveTable(buildRunningTablePayload(tbl));
+      playPOSSound('success');
+      setQuickNotification(`Table ${tbl.tableNumber} is now marked Occupied with ₹${computedInvoiceDetails.grandTotal.toFixed(2)} running kitchen order!`);
+      setTimeout(() => setQuickNotification(""), 3500);
+    } catch (err: any) {
+      setErrorText(err?.message || "Failed to save the running table order. Please retry.");
+    }
   };
 
   // Safe check if catalog registry is blank (parties can default to Walk-in Cash)
