@@ -124,9 +124,14 @@ jobs:
         run: |
           $betaDir = Join-Path $PWD "dist-desktop-beta"
           if (!(Test-Path $betaDir)) { throw "Beta output directory was not created." }
-          $installer = Get-ChildItem -Path $betaDir -Filter "*.exe" -Recurse | Select-Object -First 1
-          if (!$installer) { throw "Beta Windows installer was not produced." }
+          $installer = Get-ChildItem -Path $betaDir -Filter "*.exe" -Recurse | Where-Object { $_.FullName -notlike "*\\uninstaller.exe" } | Select-Object -First 1
+          if (!$installer) { throw "Beta Windows installer or app executable was not produced." }
+          $nativeDir = Join-Path $betaDir "win-unpacked\\resources\\app.asar.unpacked\\node_modules\\argon2"
+          if (!(Test-Path $nativeDir)) { throw "Argon2 native module was not unpacked from the Beta ASAR." }
+          $nativeBinary = Get-ChildItem -Path $nativeDir -Filter "*.node" -Recurse | Select-Object -First 1
+          if (!$nativeBinary) { throw "Argon2 native binding is missing from the Beta package." }
           if (Test-Path (Join-Path $PWD "dist-desktop")) { throw "Beta build unexpectedly wrote to the stable installer output directory." }
-          Write-Host "Verified Beta installer: $($installer.FullName)"
+          Write-Host "Verified Beta installer/app: $($installer.FullName)"
+          Write-Host "Verified native binding: $($nativeBinary.FullName)"
         env:
           CI: "true"
