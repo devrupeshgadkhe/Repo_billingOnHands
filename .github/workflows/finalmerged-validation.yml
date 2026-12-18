@@ -111,9 +111,6 @@ jobs:
       - name: Verify bundled desktop server starts
         run: node scripts/verify-desktop-server-bundle.cjs
 
-      - name: Install Playwright for Electron smoke test
-        run: npm install --no-save --no-package-lock playwright@1.58.2
-
       - name: Electron desktop smoke test
         run: npm run test:electron
         env:
