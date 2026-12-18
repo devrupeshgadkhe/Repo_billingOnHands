@@ -91,7 +91,7 @@ async function run() {
     await page.goto(baseUrl, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: /Restaurant/i }).first().click();
     await page.locator('input[placeholder*="Restaurant"]').fill("Spice Garden Bistro");
-    await page.locator("label", { hasText: /Load Sample Industry Items/i }).click();
+    await page.locator("label", { hasText: /Load Sample Data/i }).click();
     await page.locator("label", { hasText: /I understand & confirm/i }).locator('input[type="checkbox"]').check();
     await page.getByRole("button", { name: /Confirm & Lock Business Mode/i }).click();
 
