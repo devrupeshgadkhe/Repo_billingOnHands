@@ -39,7 +39,7 @@ assert.equal(betaConfig.appId, "com.billingonhand.beta");
 assert.equal(betaConfig.productName, "BillingOnHand-Beta");
 assert.equal(betaConfig.directories.output, "dist-desktop-beta");
 assert.equal(betaConfig.publish.provider, "generic");
-assert.match(betaConfig.publish.url, /releases\\/download\\/beta-latest\\/$/);
+assert.match(betaConfig.publish.url, /releases\/download\/beta-latest\/$/);
 assert.equal(betaConfig.detectUpdateChannel, false);
 assert.equal(betaConfig.nsis.shortcutName, "Billing On Hand Beta");
 assert.equal(betaConfig.nsis.uninstallDisplayName, "Billing On Hand Beta");
