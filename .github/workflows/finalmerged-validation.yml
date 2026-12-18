@@ -81,5 +81,52 @@ jobs:
 
       - name: Cloud browser end-to-end tests
         run: npm run test:e2e:cloud
+
+  beta-installer:
+    name: Beta installer and Electron smoke test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Set isolated pre-production version
+        run: node scripts/set-preproduction-version.cjs ${{ github.run_number }}
+
+      - name: Validate stable and Beta channel configuration
+        run: npm run test:release-channel
+
+      - name: Build application
+        run: npm run build
+
+      - name: Install Playwright for Electron smoke test
+        run: npm install --no-save --no-package-lock playwright@1.58.2
+
+      - name: Electron desktop smoke test
+        run: npm run test:electron
+        env:
+          CI: "true"
+
+      - name: Build isolated Beta Windows installer without publishing
+        run: npx electron-builder --config electron-builder.beta.cjs --win --x64 --publish never
+
+      - name: Verify Beta installer output and stable isolation
+        shell: pwsh
+        run: |
+          $betaDir = Join-Path $PWD "dist-desktop-beta"
+          if (!(Test-Path $betaDir)) { throw "Beta output directory was not created." }
+          $installer = Get-ChildItem -Path $betaDir -Filter "*.exe" -Recurse | Select-Object -First 1
+          if (!$installer) { throw "Beta Windows installer was not produced." }
+          if (Test-Path (Join-Path $PWD "dist-desktop")) { throw "Beta build unexpectedly wrote to the stable installer output directory." }
+          Write-Host "Verified Beta installer: $($installer.FullName)"
         env:
           CI: "true"
