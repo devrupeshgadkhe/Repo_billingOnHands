@@ -3014,7 +3014,34 @@ app.post("/api/tables/item", (req, res) => {
     }
 
     writeDb(db);
-    res.json({ success: true, table: db.tables.find(t => t.id === sanitized.id) || sanitized, tables: db.tables });
+
+    // writeDb intentionally keeps legacy callers non-throwing. Verify the
+    // restaurant order snapshot from disk before reporting a successful save.
+    const persistedDb = readDb();
+    const persistedTable = persistedDb.tables?.find(table => table.id === sanitized.id);
+    const savedTable = db.tables.find(table => table.id === sanitized.id) || sanitized;
+    const snapshotMatches = Boolean(
+      persistedTable &&
+      persistedTable.status === savedTable.status &&
+      persistedTable.currentOrderId === savedTable.currentOrderId &&
+      persistedTable.currentOrderInvoiceNumber === savedTable.currentOrderInvoiceNumber &&
+      Number(persistedTable.currentOrderTotal || 0) === Number(savedTable.currentOrderTotal || 0) &&
+      (persistedTable.runningItemsSummary || "") === (savedTable.runningItemsSummary || "") &&
+      JSON.stringify(persistedTable.runningItems || []) === JSON.stringify(savedTable.runningItems || []) &&
+      JSON.stringify(persistedTable.runningExtraCharges || []) === JSON.stringify(savedTable.runningExtraCharges || []) &&
+      JSON.stringify(persistedTable.currentOrderDraft || {}) === JSON.stringify(savedTable.currentOrderDraft || {}) &&
+      (persistedTable.runningNotes || "") === (savedTable.runningNotes || "") &&
+      persistedTable.runningBillingMode === savedTable.runningBillingMode &&
+      persistedTable.runningPartyId === savedTable.runningPartyId &&
+      persistedTable.runningPartyName === savedTable.runningPartyName
+    );
+    if (!snapshotMatches) {
+      return res.status(500).json({
+        error: "Restaurant table order could not be verified after saving. The running bill has not been confirmed as persisted."
+      });
+    }
+
+    res.json({ success: true, table: persistedTable, tables: persistedDb.tables || [] });
   } catch (err: any) {
     res.status(500).json({ error: "Failed to create or update table: " + (err?.message || err) });
   }
