@@ -432,6 +432,11 @@ export default function App() {
     if (!res.ok) {
       throw new Error(data.error || "Failed to save restaurant table.");
     }
+    // Use the server-normalized snapshot for the active POS session so the next
+    // save cannot overwrite a newer running order with stale client state.
+    if (activeTableForPOS?.id === table.id && data.table) {
+      setActiveTableForPOS(data.table as RestaurantTable);
+    }
     await fetchState(true);
   };
 
@@ -1405,8 +1410,23 @@ export default function App() {
               onSeedTables={handleSeedTables}
               permissions={session?.permissions?.tables}
               sessionRole={session?.role}
-              onOpenTablePOS={(t) => {
-                setActiveTableForPOS({ ...t });
+              onOpenTablePOS={async (t) => {
+                // Refresh the persisted table before opening checkout. A table
+                // card can be stale after another device or waiter updates it.
+                let tableToOpen = t;
+                try {
+                  const latestResponse = await fetch("/api/db");
+                  if (latestResponse.ok) {
+                    const latestDb: DatabaseState = await latestResponse.json();
+                    if (latestDb && Array.isArray(latestDb.tables)) {
+                      setDbState(latestDb);
+                      tableToOpen = latestDb.tables.find(table => table.id === t.id) || t;
+                    }
+                  }
+                } catch (error) {
+                  console.warn("Could not refresh table order before checkout; using current table data.", error);
+                }
+                setActiveTableForPOS({ ...tableToOpen });
                 setActiveTab("sales");
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}
