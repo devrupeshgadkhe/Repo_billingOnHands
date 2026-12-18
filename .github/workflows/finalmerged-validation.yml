@@ -43,6 +43,9 @@ jobs:
       - name: Build web application and backend
         run: npm run build
 
+      - name: Build Vercel API bundle
+        run: npm run vercel-build
+
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
