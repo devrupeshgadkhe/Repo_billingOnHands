@@ -2935,15 +2935,20 @@ function preserveActiveRunningOrder(existing: RestaurantTable | undefined, incom
   const existingHasItems = Array.isArray(existing.runningItems) && existing.runningItems.length > 0;
   if (!sameActiveOrder) return incoming;
   if (incomingHasItems || !existingHasItems) {
-    return incoming.currentOrderInvoiceNumber || !existing.currentOrderInvoiceNumber
-      ? incoming
-      : { ...incoming, currentOrderInvoiceNumber: existing.currentOrderInvoiceNumber };
+    return (incoming.currentOrderInvoiceNumber || existing.currentOrderInvoiceNumber) && (!incoming.currentOrderInvoiceNumber || !incoming.currentOrderDraft)
+      ? {
+          ...incoming,
+          currentOrderInvoiceNumber: incoming.currentOrderInvoiceNumber || existing.currentOrderInvoiceNumber,
+          currentOrderDraft: incoming.currentOrderDraft || existing.currentOrderDraft
+        }
+      : incoming;
   }
 
   return {
     ...incoming,
     currentOrderId: incoming.currentOrderId || existing.currentOrderId,
     currentOrderInvoiceNumber: incoming.currentOrderInvoiceNumber || existing.currentOrderInvoiceNumber,
+    currentOrderDraft: incoming.currentOrderDraft || existing.currentOrderDraft,
     currentOrderTotal: Number(incoming.currentOrderTotal) > 0 ? incoming.currentOrderTotal : existing.currentOrderTotal,
     runningItemsSummary: incoming.runningItemsSummary || existing.runningItemsSummary,
     runningItems: existing.runningItems,
