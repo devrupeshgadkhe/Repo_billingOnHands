@@ -830,15 +830,19 @@ export default function InvoicingView({
     }
   }, [type, invoiceToEdit, isReturnMode, parties, relevantParties, selectedTableForPOS]);
 
-  // Synchronize incoming table selection from TablesView and restore its running order
+  // Restore a table only after the item catalog is ready. This avoids marking
+  // an early, partially hydrated snapshot as loaded and losing catalog recovery.
   useEffect(() => {
-    if (selectedTableForPOS && selectedTableForPOS !== lastLoadedTablePosRef.current) {
+    if (!selectedTableForPOS) {
+      lastLoadedTablePosRef.current = null;
+      return;
+    }
+    if (items.length === 0) return;
+    if (selectedTableForPOS !== lastLoadedTablePosRef.current) {
       lastLoadedTablePosRef.current = selectedTableForPOS;
       loadTableOrderIntoPOS(selectedTableForPOS);
-    } else if (!selectedTableForPOS) {
-      lastLoadedTablePosRef.current = null;
     }
-  }, [selectedTableForPOS]);
+  }, [selectedTableForPOS, items]);
 
   // Subtype toggle handler
   const handleToggleSubtype = (newSub: 'sale' | 'purchase' | 'sale_return' | 'purchase_return') => {
