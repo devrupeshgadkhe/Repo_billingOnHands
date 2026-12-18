@@ -23,6 +23,7 @@
     "electron:pack": "npm run clean && npm run build && node pack.cjs",
     "electron:build": "npm run clean && npm run build && electron-builder --win --x64",
     "test:release-channel": "node scripts/test-release-channel.cjs",
+    "test:table-orders": "tsx --test src/utils/tableOrderUtils.test.ts",
     "test:electron": "node scripts/electron-smoke-test.cjs",
     "test:cloud": "tsx --test src/server/cloud/*.test.ts",
     "cloud:dev": "tsx src/server/cloud/cloudServerEntry.ts",
