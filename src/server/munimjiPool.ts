@@ -1334,7 +1334,7 @@ export function enrichMunimjiResponseWithStoreData(
   const actUpper = String(response.actionPayload?.action || "").toUpperCase();
   const sourceText = [spokenQuery, response.userTranscript].filter(Boolean).join(" ").trim();
   const tableMentioned = /(?:टेबल|table)/i.test(query);
-  const tableCreateCommand = tableMentioned &&
+  const tableCreateCommand = tableMentioned && intentStr !== "TABLE_ORDER" &&
     (/(?:create|new|क्रिएट|क्रियेट|तयार|बनव)/i.test(query) ||
       /(?:add|जोड|ॲड|अॅड|एड)\s+(?:a\s+|new\s+)?(?:tables?|टेबल)/i.test(query)) &&
     !/(?:order|ऑर्डर|bill|बिल)/i.test(query);
