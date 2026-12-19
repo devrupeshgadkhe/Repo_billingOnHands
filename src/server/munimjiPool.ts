@@ -1034,7 +1034,7 @@ function parseSpokenTableCount(text: string): number | null {
   }
   // Marathi/Hindi/English word count BEFORE "table/टेबल" (e.g. "चार टेबल क्रिएट कर", "four tables")
   const wordKeys = Object.keys(SPOKEN_TABLE_COUNT_WORDS).join("|");
-  const wordRegex = new RegExp(`(?:^|[\\s,])(\${wordKeys})\\s*(?:नवीन|नवे|नए|अजून|और|new|more|extra|additional|ac|vip|family|garden|terrace|main)?\\s*(?:tables|table|टेबल्स|टेबले|टेबल)(?=$|[\\s,.;:!?])`, "i");
+  const wordRegex = new RegExp(`(?:^|[\\s,])(${wordKeys})\\s*(?:नवीन|नवे|नए|अजून|और|new|more|extra|additional|ac|vip|family|garden|terrace|main)?\\s*(?:tables|table|टेबल्स|टेबले|टेबल)(?=$|[\\s,.;:!?])`, "i");
   const wordMatch = stripped.match(wordRegex);
   if (wordMatch && wordMatch[1]) {
     const n = SPOKEN_TABLE_COUNT_WORDS[wordMatch[1].toLowerCase()];
