@@ -1333,11 +1333,12 @@ export function enrichMunimjiResponseWithStoreData(
 
   const actUpper = String(response.actionPayload?.action || "").toUpperCase();
   const sourceText = [spokenQuery, response.userTranscript].filter(Boolean).join(" ").trim();
-  const tableMentioned = /(?:टेबल|table)/i.test(query);
-  const tableCreateCommand = tableMentioned && intentStr !== "TABLE_ORDER" &&
-    (/(?:create|new|क्रिएट|क्रियेट|तयार|बनव)/i.test(query) ||
-      /(?:add|जोड|ॲड|अॅड|एड)\s+(?:a\s+|new\s+)?(?:tables?|टेबल)/i.test(query)) &&
-    !/(?:order|ऑर्डर|bill|बिल)/i.test(query);
+  const sourceTextLower = sourceText.toLowerCase();
+  const tableMentioned = /(?:टेबल|table)/i.test(sourceTextLower);
+  const tableCreateCommand = tableMentioned &&
+    (/(?:create|new|क्रिएट|क्रियेट|तयार|बनव)/i.test(sourceTextLower) ||
+      /(?:add|जोड|ॲड|अॅड|एड)\s+(?:a\s+|new\s+)?(?:tables?|टेबल)/i.test(sourceTextLower)) &&
+    !/(?:order|ऑर्डर|bill|बिल)/i.test(sourceTextLower);
   const isTableCreateAction =
     (intentStr === "TABLE_CREATE" || actUpper.includes("ADD_TABLE") || actUpper.includes("CREATE_TABLE") || tableCreateCommand) &&
     !actUpper.includes("SEED_TABLES");
@@ -1355,8 +1356,8 @@ export function enrichMunimjiResponseWithStoreData(
   }
 
   const tableDeleteCommand = tableMentioned &&
-    (/(?:delete|remove)\s+(?:the\s+)?tables?/i.test(query) ||
-      /टेबल.*(?:डिलीट|काढून|हटव)/i.test(query));
+    (/(?:delete|remove)\s+(?:the\s+)?tables?/i.test(sourceTextLower) ||
+      /टेबल.*(?:डिलीट|काढून|हटव)/i.test(sourceTextLower));
   const isTableDeleteAction = intentStr === "TABLE_DELETE" || actUpper.includes("DELETE_TABLE") || tableDeleteCommand;
   if (isTableDeleteAction && dbState) {
     const existingTables = Array.isArray(dbState.tables) ? dbState.tables : [];
@@ -1370,7 +1371,7 @@ export function enrichMunimjiResponseWithStoreData(
   }
 
   const tableListCommand = tableMentioned &&
-    /(?:show|list|status|display|दाखव|दाखवा|स्थिती|लिस्ट|यादी)/i.test(query);
+    /(?:show|list|status|display|दाखव|दाखवा|स्थिती|लिस्ट|यादी)/i.test(sourceTextLower);
   if (!isTableCreateAction && !isTableDeleteAction && tableListCommand) {
     response.intent = "TABLE_LIST";
   }
