@@ -1332,13 +1332,17 @@ export function enrichMunimjiResponseWithStoreData(
   }
 
   const actUpper = String(response.actionPayload?.action || "").toUpperCase();
+  const sourceText = [spokenQuery, response.userTranscript].filter(Boolean).join(" ").trim();
+  const tableMentioned = /(?:टेबल|table)/i.test(query);
+  const tableCreateCommand = tableMentioned &&
+    /(?:create|add|new|क्रिएट|क्रियेट|तयार|बनव|जोड|ॲड|अॅड|एड)/i.test(query) &&
+    !/(?:order|ऑर्डर|bill|बिल)/i.test(query);
   const isTableCreateAction =
-    (intentStr === "TABLE_CREATE" || actUpper.includes("ADD_TABLE") || actUpper.includes("CREATE_TABLE")) &&
+    (intentStr === "TABLE_CREATE" || actUpper.includes("ADD_TABLE") || actUpper.includes("CREATE_TABLE") || tableCreateCommand) &&
     !actUpper.includes("SEED_TABLES");
 
   if (isTableCreateAction && dbState) {
     const existingTables = Array.isArray(dbState.tables) ? dbState.tables : [];
-    const sourceText = [spokenQuery, response.userTranscript].filter(Boolean).join(" ").trim();
     const expandedTables = expandMultiTableCreatePayload(sourceText, response.actionPayload || {}, existingTables);
     response.intent = "TABLE_CREATE";
     response.actionPayload = expandedTables.length > 1
@@ -1349,10 +1353,31 @@ export function enrichMunimjiResponseWithStoreData(
     }
   }
 
+  const tableDeleteCommand = tableMentioned &&
+    /(?:delete|remove|डिलीट|काढून|हटव)/i.test(query);
+  const isTableDeleteAction = intentStr === "TABLE_DELETE" || actUpper.includes("DELETE_TABLE") || tableDeleteCommand;
+  if (isTableDeleteAction && dbState) {
+    const existingTables = Array.isArray(dbState.tables) ? dbState.tables : [];
+    const targets = expandMultiTableDeleteTargets(sourceText, response.actionPayload || {}, existingTables);
+    response.intent = "TABLE_DELETE";
+    response.actionPayload = targets.length > 1
+      ? { action: "DELETE_TABLE", tableNumbers: targets.map(t => t.tableNumber) }
+      : targets.length === 1
+        ? { action: "DELETE_TABLE", tableId: targets[0].id, tableNumber: targets[0].tableNumber }
+        : { action: "DELETE_TABLE", ...(response.actionPayload || {}) };
+  }
+
+  const tableListCommand = tableMentioned &&
+    /(?:show|list|status|display|दाखव|दाखवा|स्थिती|लिस्ट|यादी)/i.test(query);
+  if (!isTableCreateAction && !isTableDeleteAction && tableListCommand) {
+    response.intent = "TABLE_LIST";
+  }
+
   const isTableIntent =
-    intentStr === "TABLE_LIST" || intentStr === "TABLE_CREATE" ||
-    intentStr === "TABLE_UPDATE" || intentStr === "TABLE_DELETE" ||
-    (intentStr === "TABLE_ORDER" && response.actionPayload?.action !== "OPEN_TABLE_POS");
+    isTableCreateAction || isTableDeleteAction ||
+    response.intent === "TABLE_LIST" || response.intent === "TABLE_CREATE" ||
+    response.intent === "TABLE_UPDATE" || response.intent === "TABLE_DELETE" ||
+    (response.intent === "TABLE_ORDER" && response.actionPayload?.action !== "OPEN_TABLE_POS");
 
   if (isTableIntent && dbState && Array.isArray(dbState.tables)) {
     const tables = dbState.tables.map((t: any) => ({
