@@ -4906,9 +4906,9 @@ app.post("/api/munimji/process", async (req, res) => {
         : { action: "ADD_TABLE", ...expandedTables[0] };
     }
 
-    const tableRefMatch = rawUserCommand.match(/\\btable\\s*(?:no\\.?\\s*)?(T\\s*-?\\s*\\d+|\\d+)\\b/i);
+    const tableRefMatch = rawUserCommand.match(/\btable\s*(?:no\.?\s*)?(T\s*-?\s*\d+|\d+)\b/i);
     const tableNumber = tableRefMatch
-      ? (tableRefMatch[1].toUpperCase().startsWith("T") ? tableRefMatch[1].toUpperCase().replace(/\\s+/g, "") : `T-${tableRefMatch[1]}`)
+      ? (tableRefMatch[1].toUpperCase().startsWith("T") ? tableRefMatch[1].toUpperCase().replace(/\s+/g, "") : `T-${tableRefMatch[1]}`)
       : "";
     const isTableSettleCommand =
       /(?:settle|close|checkout|pay|finalize)/i.test(normalizedTableCommand) &&
@@ -4916,20 +4916,20 @@ app.post("/api/munimji/process", async (req, res) => {
       /(?:bill|invoice|amount|बिल|हिशोब)/i.test(normalizedTableCommand);
     const isTableOrderCommand =
       !explicitTableCreate && !isTableSettleCommand &&
-      /(?:add|put|send|order)\\b.*\\b(?:to|on)\\s+(?:the\\s+)?table\\s*(?:T\\s*-?\\s*\\d+|\\d+)/i.test(rawUserCommand);
+      /(?:add|put|send|order)\b.*\b(?:to|on)\s+(?:the\s+)?table\s*(?:T\s*-?\s*\d+|\d+)/i.test(rawUserCommand);
 
     if (isTableSettleCommand && tableNumber) {
-      const paymentMethod = /\\b(?:cash|नगद)/i.test(rawUserCommand) ? "cash"
-        : /\\b(?:card|कार्ड)/i.test(rawUserCommand) ? "card"
-        : /\\b(?:upi|gpay|phonepe)/i.test(rawUserCommand) ? "upi" : "cash";
+      const paymentMethod = /\b(?:cash|नगद)/i.test(rawUserCommand) ? "cash"
+        : /\b(?:card|कार्ड)/i.test(rawUserCommand) ? "card"
+        : /\b(?:upi|gpay|phonepe)/i.test(rawUserCommand) ? "upi" : "cash";
       response.intent = "TABLE_ORDER";
       response.actionPayload = { action: "SETTLE_TABLE_BILL", tableNumber, paymentMethod };
     } else if (isTableOrderCommand && tableNumber) {
-      const quantityMatch = rawUserCommand.match(/(?:add|put|send|order)\\s+(\\d+(?:\\.\\d+)?)/i);
+      const quantityMatch = rawUserCommand.match(/(?:add|put|send|order)\s+(\d+(?:\.\d+)?)/i);
       const itemStart = quantityMatch ? (quantityMatch.index || 0) + quantityMatch[0].length : 0;
       const itemEnd = tableRefMatch?.index ?? rawUserCommand.length;
       const rawItemName = rawUserCommand.slice(itemStart, itemEnd)
-        .replace(/\\b(?:to|on)\\s*$/i, "").trim();
+        .replace(/\b(?:to|on)\s*$/i, "").trim();
       const catalogItem = (Array.isArray(currentDb.items) ? currentDb.items : []).find((item: any) =>
         rawItemName && (
           String(item.name || "").toLowerCase() === rawItemName.toLowerCase() ||
