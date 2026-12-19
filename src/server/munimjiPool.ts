@@ -1026,19 +1026,22 @@ function stripCapacityPhrases(text: string): string {
 
 function parseSpokenTableCount(text: string): number | null {
   const stripped = stripCapacityPhrases(text).toLowerCase();
-  // Digit count BEFORE "table/टेबल" (e.g. "4 tables", "4 नवीन टेबल्स", "4 ac tables")
-  const digitCountMatch = stripped.match(/(?:^|[\s,])(\d{1,2})\s*(?:नवीन|नवे|नए|अजून|और|new|more|extra|additional|ac|vip|family|garden|terrace|main)?\s*(?:tables|table|टेबल्स|टेबले|टेबल)(?=$|[\s,.;:!?])/i);
-  if (digitCountMatch && digitCountMatch[1]) {
-    const n = parseInt(digitCountMatch[1], 10);
-    if (n >= 2 && n <= 50) return n;
-  }
-  // Marathi/Hindi/English word count BEFORE "table/टेबल" (e.g. "चार टेबल क्रिएट कर", "four tables")
-  const wordKeys = Object.keys(SPOKEN_TABLE_COUNT_WORDS).join("|");
-  const wordRegex = new RegExp(`(?:^|[\\s,])(${wordKeys})\\s*(?:नवीन|नवे|नए|अजून|और|new|more|extra|additional|ac|vip|family|garden|terrace|main)?\\s*(?:tables|table|टेबल्स|टेबले|टेबल)(?=$|[\\s,.;:!?])`, "i");
-  const wordMatch = stripped.match(wordRegex);
-  if (wordMatch && wordMatch[1]) {
-    const n = SPOKEN_TABLE_COUNT_WORDS[wordMatch[1].toLowerCase()];
-    if (n && n >= 2 && n <= 50) return n;
+  const tokens = stripped.split(/[\\s,.;:!?]+/).filter(Boolean);
+  const tableIndex = tokens.findIndex(token =>
+    ["table", "tables", "टेबल", "टेबल्स", "टेबले"].includes(token)
+  );
+  if (tableIndex < 0) return null;
+
+  // Find the closest spoken or numeric count before the table token.
+  for (let i = tableIndex - 1; i >= 0; i--) {
+    const token = tokens[i].replace(/^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$/gu, "");
+    if (!token) continue;
+    const numeric = Number(token);
+    if (Number.isInteger(numeric) && numeric >= 2 && numeric <= 50) return numeric;
+    const spoken = SPOKEN_TABLE_COUNT_WORDS[token];
+    if (spoken && spoken >= 2 && spoken <= 50) return spoken;
+    // Do not scan through a table identifier or an unrelated sentence.
+    if (/^t-?\\d+$/i.test(token) || /[.!?;]/.test(token)) break;
   }
   return null;
 }
