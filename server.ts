@@ -4869,6 +4869,27 @@ app.post("/api/munimji/process", async (req, res) => {
       currentDb
     );
 
+    // Deterministic safety net: explicit table-create speech must not depend
+    // on the model choosing the correct intent or action payload.
+    const rawUserCommand = String(text || response.userTranscript || "").trim();
+    const normalizedTableCommand = rawUserCommand.toLowerCase();
+    const explicitTableCreate =
+      /(?:टेबल|table)/i.test(normalizedTableCommand) &&
+      (/(?:create|new|क्रिएट|क्रियेट|तयार|बनव)/i.test(normalizedTableCommand) ||
+        /(?:add|जोड|ॲड|अॅड|एड)\s+(?:a\s+|new\s+)?(?:tables?|टेबल)/i.test(normalizedTableCommand)) &&
+      !/(?:order|ऑर्डर|bill|बिल|seed|sample|populate|नमुना)/i.test(normalizedTableCommand);
+    if (explicitTableCreate) {
+      const expandedTables = expandMultiTableCreatePayload(
+        rawUserCommand,
+        response.actionPayload || {},
+        Array.isArray(currentDb.tables) ? currentDb.tables : []
+      );
+      response.intent = "TABLE_CREATE";
+      response.actionPayload = expandedTables.length > 1
+        ? { action: "ADD_TABLES", tables: expandedTables }
+        : { action: "ADD_TABLE", ...expandedTables[0] };
+    }
+
     // Auto-commit any CRUD operation (Items, Stock, Price, Parties, Expenses, Quotes, Challans, Bills) directly to the persistent database
     const crudResult = executeMunimjiUniversalCrud(
       response.actionPayload?.action || response.intent || "",
