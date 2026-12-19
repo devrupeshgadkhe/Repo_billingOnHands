@@ -1026,7 +1026,7 @@ function stripCapacityPhrases(text: string): string {
 
 function parseSpokenTableCount(text: string): number | null {
   const stripped = stripCapacityPhrases(text).toLowerCase();
-  const tokens = stripped.split(/[\\s,.;:!?]+/).filter(Boolean);
+  const tokens = stripped.split(/[\s,.;:!?]+/).filter(Boolean);
   const tableIndex = tokens.findIndex(token =>
     ["table", "tables", "टेबल", "टेबल्स", "टेबले"].includes(token)
   );
@@ -1034,14 +1034,14 @@ function parseSpokenTableCount(text: string): number | null {
 
   // Find the closest spoken or numeric count before the table token.
   for (let i = tableIndex - 1; i >= 0; i--) {
-    const token = tokens[i].replace(/^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$/gu, "");
+    const token = tokens[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
     if (!token) continue;
     const numeric = Number(token);
     if (Number.isInteger(numeric) && numeric >= 2 && numeric <= 50) return numeric;
     const spoken = SPOKEN_TABLE_COUNT_WORDS[token];
     if (spoken && spoken >= 2 && spoken <= 50) return spoken;
     // Do not scan through a table identifier or an unrelated sentence.
-    if (/^t-?\\d+$/i.test(token) || /[.!?;]/.test(token)) break;
+    if (/^t-?\d+$/i.test(token) || /[.!?;]/.test(token)) break;
   }
   return null;
 }
