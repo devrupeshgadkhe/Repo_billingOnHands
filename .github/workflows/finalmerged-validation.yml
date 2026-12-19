@@ -79,6 +79,35 @@ jobs:
       - name: Restaurant running bill and table workflow E2E
         run: npx tsx scripts/verify-table-and-party.ts
 
+      - name: Start local server for Digital Munimji E2E
+        shell: bash
+        run: |
+          nohup npm run dev >/tmp/boh-munimji-server.log 2>&1 &
+          echo $! >/tmp/boh-munimji-server.pid
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/api/health >/dev/null; then
+              echo "Local Billing On Hand server is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/boh-munimji-server.log
+          exit 1
+
+      - name: Digital Munimji restaurant table CRUD and POS E2E
+        run: node scripts/test-munimji-restaurant.cjs
+        env:
+          TEST_BASE_URL: http://127.0.0.1:3000
+          CI: "true"
+
+      - name: Stop local Munimji E2E server
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/boh-munimji-server.pid ]; then
+            kill "$(cat /tmp/boh-munimji-server.pid)" 2>/dev/null || true
+          fi
+
       - name: Cloud browser end-to-end tests
         run: npm run test:e2e:cloud
 
