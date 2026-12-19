@@ -42,7 +42,14 @@ export function readCloudServerConfig(
   }
 
   const rawOrigins = requiredEnvironmentValue(env, "CLOUD_ALLOWED_ORIGINS");
-  const allowedOrigins = [...new Set(rawOrigins.split(",").map(value => value.trim()).filter(Boolean))];
+  const configuredOrigins = rawOrigins.split(",").map(value => value.trim()).filter(Boolean);
+  // Vercel exposes the exact Preview and production hostnames. Add only these
+  // exact HTTPS origins; never widen CORS with a wildcard.
+  const vercelOrigins = [env.VERCEL_URL, env.VERCEL_PROJECT_PRODUCTION_URL]
+    .map(value => value?.trim())
+    .filter((value): value is string => Boolean(value))
+    .map(host => `https://${host}`);
+  const allowedOrigins = [...new Set([...configuredOrigins, ...vercelOrigins])];
   if (allowedOrigins.length === 0) {
     throw new Error("CLOUD_ALLOWED_ORIGINS must contain at least one trusted HTTPS origin.");
   }
