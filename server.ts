@@ -4879,9 +4879,25 @@ app.post("/api/munimji/process", async (req, res) => {
         /(?:add|जोड|ॲड|अॅड|एड)\s+(?:a\s+|new\s+)?(?:tables?|टेबल)/i.test(normalizedTableCommand)) &&
       !/(?:order|ऑर्डर|bill|बिल|seed|sample|populate|नमुना)/i.test(normalizedTableCommand);
     if (explicitTableCreate) {
+      const countText = rawUserCommand
+        .replace(/\\b\\d+\\s*(?:seater|seat|seats|capacity|सीटर|लोक|खुर्च्या|खुरच्या)\\b/gi, " ");
+      const countMatch = countText.match(/(?:^|[\\s,])(\\d{1,2}|एक|दोन|दो|तीन|चार|पाच|पांच|सहा|सात|आठ|नऊ|नौ|दहा|दस|one|two|three|four|five|six|seven|eight|nine|ten)\\s*(?:(?:नवीन|नवे|नए|अजून|और|new|more|extra|additional|ac|vip|family|garden|terrace|main|dining|section)\\s*)*(?:tables|table|टेबल्स|टेबले|टेबल)(?=$|[\\s,.;:!?])/i);
+      const countWords: Record<string, number> = {
+        "एक": 1, "दोन": 2, "दो": 2, "तीन": 3, "चार": 4, "पाच": 5, "पांच": 5,
+        "सहा": 6, "सात": 7, "आठ": 8, "नऊ": 9, "नौ": 9, "दहा": 10, "दस": 10,
+        "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+        "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10
+      };
+      const countToken = countMatch?.[1]?.toLowerCase();
+      const requestedCount = countToken
+        ? (/^\\d+$/.test(countToken) ? Number(countToken) : countWords[countToken])
+        : null;
+      const payloadForExpansion = requestedCount && requestedCount > 1
+        ? { ...(response.actionPayload || {}), tables: undefined, tableNumber: undefined, count: requestedCount }
+        : (response.actionPayload || {});
       const expandedTables = expandMultiTableCreatePayload(
         rawUserCommand,
-        response.actionPayload || {},
+        payloadForExpansion,
         Array.isArray(currentDb.tables) ? currentDb.tables : []
       );
       response.intent = "TABLE_CREATE";
