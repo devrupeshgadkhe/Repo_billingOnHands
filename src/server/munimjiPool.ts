@@ -1034,7 +1034,7 @@ function parseSpokenTableCount(text: string): number | null {
   }
   // Marathi/Hindi/English word count BEFORE "table/टेबल" (e.g. "चार टेबल क्रिएट कर", "four tables")
   const wordKeys = Object.keys(SPOKEN_TABLE_COUNT_WORDS).join("|");
-  const wordRegex = new RegExp(`(?:^|[\\s,])(${wordKeys})\\s*(?:नवीन|नवे|नए|अजून|और|new|more|extra|additional|ac|vip|family|garden|terrace|main)?\\s*(?:tables|table|टेबल्स|टेबले|टेबल)(?=$|[\\s,.;:!?])`, "i");
+  const wordRegex = new RegExp(`(?:^|[\s,])(${wordKeys})\s*(?:नवीन|नवे|नए|अजून|और|new|more|extra|additional|ac|vip|family|garden|terrace|main)?\s*(?:tables|table|टेबल्स|टेबले|टेबल)(?=$|[\s,.;:!?])`, "i");
   const wordMatch = stripped.match(wordRegex);
   if (wordMatch && wordMatch[1]) {
     const n = SPOKEN_TABLE_COUNT_WORDS[wordMatch[1].toLowerCase()];
@@ -1336,7 +1336,7 @@ export function enrichMunimjiResponseWithStoreData(
   const tableMentioned = /(?:टेबल|table)/i.test(query);
   const tableCreateCommand = tableMentioned &&
     (/(?:create|new|क्रिएट|क्रियेट|तयार|बनव)/i.test(query) ||
-      /(?:add|जोड|ॲड|अॅड|एड)\\s+(?:a\\s+|new\\s+)?(?:tables?|टेबल)/i.test(query)) &&
+      /(?:add|जोड|ॲड|अॅड|एड)\s+(?:a\s+|new\s+)?(?:tables?|टेबल)/i.test(query)) &&
     !/(?:order|ऑर्डर|bill|बिल)/i.test(query);
   const isTableCreateAction =
     (intentStr === "TABLE_CREATE" || actUpper.includes("ADD_TABLE") || actUpper.includes("CREATE_TABLE") || tableCreateCommand) &&
@@ -1355,7 +1355,7 @@ export function enrichMunimjiResponseWithStoreData(
   }
 
   const tableDeleteCommand = tableMentioned &&
-    (/(?:delete|remove)\\s+(?:the\\s+)?tables?/i.test(query) ||
+    (/(?:delete|remove)\s+(?:the\s+)?tables?/i.test(query) ||
       /टेबल.*(?:डिलीट|काढून|हटव)/i.test(query));
   const isTableDeleteAction = intentStr === "TABLE_DELETE" || actUpper.includes("DELETE_TABLE") || tableDeleteCommand;
   if (isTableDeleteAction && dbState) {
@@ -2547,7 +2547,7 @@ function fallbackLocalMunimjiProcessor(req: MunimjiCommandRequest, db: DatabaseS
       // Build bill with matched items
       const billLines = candidateItems.map(it => {
         let q = 1;
-        const qRe = new RegExp(`(\\d+)\\s*(?:किलो|लिटर|नग|units?|box|pcs|kg|ltr)?\\s*${it.name.toLowerCase()}|${it.name.toLowerCase()}\\s*(\\d+)`, 'i');
+        const qRe = new RegExp(`(\\d+)\s*(?:किलो|लिटर|नग|units?|box|pcs|kg|ltr)?\s*${it.name.toLowerCase()}|${it.name.toLowerCase()}\s*(\\d+)`, 'i');
         const qm = normQuery.match(qRe);
         if (qm) q = parseInt(qm[1] || qm[2], 10) || 1;
         const tot = q * it.salePrice;
