@@ -1339,9 +1339,10 @@ export function enrichMunimjiResponseWithStoreData(
     (/(?:create|new|क्रिएट|क्रियेट|तयार|बनव)/i.test(sourceTextLower) ||
       /(?:add|जोड|ॲड|अॅड|एड)\s+(?:a\s+|new\s+)?(?:tables?|टेबल)/i.test(sourceTextLower)) &&
     !/(?:order|ऑर्डर|bill|बिल)/i.test(sourceTextLower);
+  const isSeedTableCommand = /(?:seed|sample|populate|नमुना|सॅम्पल)/i.test(sourceTextLower);
   const isTableCreateAction =
     (intentStr === "TABLE_CREATE" || actUpper.includes("ADD_TABLE") || actUpper.includes("CREATE_TABLE") || tableCreateCommand) &&
-    !actUpper.includes("SEED_TABLES");
+    !(actUpper.includes("SEED_TABLES") && isSeedTableCommand);
 
   if (isTableCreateAction && dbState) {
     const existingTables = Array.isArray(dbState.tables) ? dbState.tables : [];
