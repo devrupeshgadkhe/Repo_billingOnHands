@@ -4906,6 +4906,74 @@ app.post("/api/munimji/process", async (req, res) => {
         : { action: "ADD_TABLE", ...expandedTables[0] };
     }
 
+    const tableRefMatch = rawUserCommand.match(/\\btable\\s*(?:no\\.?\\s*)?(T\\s*-?\\s*\\d+|\\d+)\\b/i);
+    const tableNumber = tableRefMatch
+      ? (tableRefMatch[1].toUpperCase().startsWith("T") ? tableRefMatch[1].toUpperCase().replace(/\\s+/g, "") : `T-${tableRefMatch[1]}`)
+      : "";
+    const isTableSettleCommand =
+      /(?:settle|close|checkout|pay|finalize)/i.test(normalizedTableCommand) &&
+      /(?:table|टेबल)/i.test(normalizedTableCommand) &&
+      /(?:bill|invoice|amount|बिल|हिशोब)/i.test(normalizedTableCommand);
+    const isTableOrderCommand =
+      !explicitTableCreate && !isTableSettleCommand &&
+      /(?:add|put|send|order)\\b.*\\b(?:to|on)\\s+(?:the\\s+)?table\\s*(?:T\\s*-?\\s*\\d+|\\d+)/i.test(rawUserCommand);
+
+    if (isTableSettleCommand && tableNumber) {
+      const paymentMethod = /\\b(?:cash|नगद)/i.test(rawUserCommand) ? "cash"
+        : /\\b(?:card|कार्ड)/i.test(rawUserCommand) ? "card"
+        : /\\b(?:upi|gpay|phonepe)/i.test(rawUserCommand) ? "upi" : "cash";
+      response.intent = "TABLE_ORDER";
+      response.actionPayload = { action: "SETTLE_TABLE_BILL", tableNumber, paymentMethod };
+    } else if (isTableOrderCommand && tableNumber) {
+      const quantityMatch = rawUserCommand.match(/(?:add|put|send|order)\\s+(\\d+(?:\\.\\d+)?)/i);
+      const itemStart = quantityMatch ? (quantityMatch.index || 0) + quantityMatch[0].length : 0;
+      const itemEnd = tableRefMatch?.index ?? rawUserCommand.length;
+      const rawItemName = rawUserCommand.slice(itemStart, itemEnd)
+        .replace(/\\b(?:to|on)\\s*$/i, "").trim();
+      const catalogItem = (Array.isArray(currentDb.items) ? currentDb.items : []).find((item: any) =>
+        rawItemName && (
+          String(item.name || "").toLowerCase() === rawItemName.toLowerCase() ||
+          String(item.name || "").toLowerCase().includes(rawItemName.toLowerCase()) ||
+          rawItemName.toLowerCase().includes(String(item.name || "").toLowerCase())
+        )
+      );
+      const quantity = quantityMatch ? Number(quantityMatch[1]) : 1;
+      response.intent = "TABLE_ORDER";
+      response.actionPayload = {
+        action: "SAVE_TABLE_ORDER",
+        tableNumber,
+        items: [{
+          ...(catalogItem?.id ? { itemId: catalogItem.id } : {}),
+          itemName: catalogItem?.name || rawItemName,
+          quantity: quantity > 0 ? quantity : 1
+        }]
+      };
+    } else if (!explicitTableCreate && /(?:show|list|display|दाखव|दाखवा|लिस्ट|यादी)/i.test(normalizedTableCommand) &&
+      /(?:table|टेबल)/i.test(normalizedTableCommand)) {
+      response.intent = "TABLE_LIST";
+      const liveTables = (Array.isArray(currentDb.tables) ? currentDb.tables : []).map((t: any) => ({
+        id: t.id, tableNumber: t.tableNumber, section: t.section || "Main Dining",
+        capacity: Number(t.capacity || 4), status: t.status || "available",
+        currentOrderInvoiceNumber: t.currentOrderInvoiceNumber || undefined,
+        currentOrderTotal: Number(t.currentOrderTotal || 0),
+        runningItemsSummary: t.runningItemsSummary || "",
+        itemCount: Array.isArray(t.currentOrderItems) ? t.currentOrderItems.length : 0,
+        customerName: t.currentOrderDraft?.partyName || ""
+      }));
+      response.displayCards = (response.displayCards || []).filter((card: any) => card.type !== "table_list");
+      response.displayCards.unshift({
+        type: "table_list", title: "Live Restaurant Tables",
+        data: {
+          totalCount: liveTables.length,
+          availableCount: liveTables.filter((t: any) => t.status === "available").length,
+          occupiedCount: liveTables.filter((t: any) => t.status === "occupied").length,
+          cleaningCount: liveTables.filter((t: any) => t.status === "cleaning").length,
+          reservedCount: liveTables.filter((t: any) => t.status === "reserved").length,
+          tables: liveTables
+        }
+      });
+    }
+
     // Auto-commit any CRUD operation (Items, Stock, Price, Parties, Expenses, Quotes, Challans, Bills) directly to the persistent database
     const crudResult = executeMunimjiUniversalCrud(
       response.actionPayload?.action || response.intent || "",
