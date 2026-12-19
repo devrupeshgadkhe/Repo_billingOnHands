@@ -1032,7 +1032,12 @@ function parseSpokenTableCount(text: string): number | null {
   );
   if (tableIndex < 0) return null;
 
-  // Find the closest spoken or numeric count before the table token.
+  // Only skip harmless descriptors between the count and "table"; never
+  // interpret an order quantity (e.g. "add 2 dosa to table") as table count.
+  const allowedCountModifiers = new Set([
+    "new", "more", "extra", "additional", "नवीन", "नवे", "नए", "अजून", "और",
+    "ac", "vip", "family", "garden", "terrace", "main", "dining", "section"
+  ]);
   for (let i = tableIndex - 1; i >= 0; i--) {
     const token = tokens[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
     if (!token) continue;
@@ -1040,8 +1045,8 @@ function parseSpokenTableCount(text: string): number | null {
     if (Number.isInteger(numeric) && numeric >= 2 && numeric <= 50) return numeric;
     const spoken = SPOKEN_TABLE_COUNT_WORDS[token];
     if (spoken && spoken >= 2 && spoken <= 50) return spoken;
-    // Do not scan through a table identifier or an unrelated sentence.
-    if (/^t-?\d+$/i.test(token) || /[.!?;]/.test(token)) break;
+    if (allowedCountModifiers.has(token)) continue;
+    break;
   }
   return null;
 }
