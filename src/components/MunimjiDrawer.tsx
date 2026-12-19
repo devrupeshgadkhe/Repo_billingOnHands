@@ -501,7 +501,8 @@ export default function MunimjiDrawer({
   onRefreshDb,
   onApplyBillToEditor,
   onOpenInvoice,
-  onNavigateTab
+  onNavigateTab,
+  onOpenTablePOS
 }: MunimjiDrawerProps) {
   // Sizing mode (Normal wide vs Maximized Full Screen)
   const [isMaximized, setIsMaximized] = useState<boolean>(() => {
