@@ -71,6 +71,8 @@ interface InvoicingViewProps {
   permissions?: any;
   tables?: RestaurantTable[];
   selectedTableForPOS?: RestaurantTable | null;
+  tablePOSOpenKey?: number;
+  onSelectTableForPOS?: (table: RestaurantTable | null) => void;
   onClearTableForPOS?: () => void;
   onSaveTable?: (table: RestaurantTable) => Promise<void>;
   sessionRole?: string;
@@ -147,6 +149,8 @@ export default function InvoicingView({
   permissions,
   tables = [],
   selectedTableForPOS = null,
+  tablePOSOpenKey = 0,
+  onSelectTableForPOS,
   onClearTableForPOS,
   onSaveTable,
   sessionRole,
@@ -645,7 +649,7 @@ export default function InvoicingView({
 
   // Track initialization & active table loads so background state refreshes never wipe the cart
   const initSignatureRef = useRef<string>("");
-  const lastLoadedTablePosRef = useRef<RestaurantTable | null>(null);
+  const lastLoadedTablePosRef = useRef<string>("");
   const selectedTableIdRef = useRef<string>(selectedTableId);
   useEffect(() => {
     selectedTableIdRef.current = selectedTableId;
@@ -847,15 +851,16 @@ export default function InvoicingView({
   // an early, partially hydrated snapshot as loaded and losing catalog recovery.
   useEffect(() => {
     if (!selectedTableForPOS) {
-      lastLoadedTablePosRef.current = null;
+      lastLoadedTablePosRef.current = "";
       return;
     }
     if (items.length === 0) return;
-    if (selectedTableForPOS !== lastLoadedTablePosRef.current) {
-      lastLoadedTablePosRef.current = selectedTableForPOS;
+    const restoreKey = selectedTableForPOS.id + "::" + tablePOSOpenKey;
+    if (restoreKey !== lastLoadedTablePosRef.current) {
+      lastLoadedTablePosRef.current = restoreKey;
       loadTableOrderIntoPOS(selectedTableForPOS);
     }
-  }, [selectedTableForPOS, items]);
+  }, [selectedTableForPOS, items, tablePOSOpenKey]);
 
   // Subtype toggle handler
   const handleToggleSubtype = (newSub: 'sale' | 'purchase' | 'sale_return' | 'purchase_return') => {
@@ -1607,7 +1612,8 @@ export default function InvoicingView({
           });
         }
         setSelectedTableId("");
-        if (onClearTableForPOS) onClearTableForPOS();
+        if (onSelectTableForPOS) onSelectTableForPOS(null);
+                         else if (onClearTableForPOS) onClearTableForPOS();
       }
 
       // If we were editing, return to previous view
@@ -2058,9 +2064,20 @@ export default function InvoicingView({
                           Boolean(found.runningItemsSummary);
                         const isSwitchingTables = Boolean(selectedTableId && selectedTableId !== found.id);
                         if (hasRunningOrder || isSwitchingTables) {
+                          const currentLines = invoiceLines.filter(line => Number(line.quantity) > 0);
+                          const currentTable = tables.find(t => t.id === selectedTableId);
+                          const currentHasSavedOrder = Boolean(currentTable && (currentTable.status === "occupied" || Number(currentTable.currentOrderTotal || 0) > 0 || currentTable.currentOrderItems?.length));
+                          if (isSwitchingTables && currentLines.length > 0 && !currentHasSavedOrder) {
+                            setErrorText("Save the current cart before switching tables to avoid losing the order.");
+                            return;
+                          }
+                          lastLoadedTablePosRef.current = found.id + "::" + tablePOSOpenKey;
                           loadTableOrderIntoPOS(found);
+                          if (onSelectTableForPOS) onSelectTableForPOS(found);
                         } else {
                           setSelectedTableId(val);
+                          lastLoadedTablePosRef.current = found.id + "::" + tablePOSOpenKey;
+                          if (onSelectTableForPOS) onSelectTableForPOS(found);
                           setOrderType('dine_in');
                           setPartySearchText(`Table ${found.tableNumber} (Dine-In)`);
                           setSelectedPartyId("walkin_customer");
@@ -2084,6 +2101,29 @@ export default function InvoicingView({
                   >
                     View Tables
                   </button>
+                </div>
+              )}
+              {orderType === 'dine_in' && tables.some(t => t.status === "occupied" || (Array.isArray(t.currentOrderItems) && t.currentOrderItems.some(line => Number(line.quantity ?? (line as any)?.qty) > 0)) || Number(t.currentOrderTotal || 0) > 0) && (
+                <div id="pos-running-tables-bar" className="w-full flex flex-wrap items-center gap-1.5 pt-2 border-t border-amber-200/70">
+                  <span className="text-[11px] font-bold text-amber-900 mr-1">Running Tables:</span>
+                  {tables.filter(t => t.status === "occupied" || (Array.isArray(t.currentOrderItems) && t.currentOrderItems.some(line => Number(line.quantity ?? (line as any)?.qty) > 0)) || Number(t.currentOrderTotal || 0) > 0).map(rt => {
+                    const isCurrent = selectedTableId === rt.id;
+                    return (
+                      <button key={rt.id} type="button" data-running-table-id={rt.id} onClick={() => {
+                        const currentLines = invoiceLines.filter(line => Number(line.quantity) > 0);
+                        const currentTable = tables.find(t => t.id === selectedTableId);
+                        const currentHasSavedOrder = Boolean(currentTable && (currentTable.status === "occupied" || Number(currentTable.currentOrderTotal || 0) > 0 || currentTable.currentOrderItems?.length));
+                        if (selectedTableId && selectedTableId !== rt.id && currentLines.length > 0 && !currentHasSavedOrder) { setErrorText("Save the current cart before switching tables to avoid losing the order."); return; }
+                        lastLoadedTablePosRef.current = rt.id + "::" + tablePOSOpenKey;
+                        loadTableOrderIntoPOS(rt);
+                        if (onSelectTableForPOS) onSelectTableForPOS(rt);
+                      }} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer flex items-center gap-1.5 ${isCurrent ? "bg-amber-800 text-white border-amber-900 shadow-xs" : "bg-white hover:bg-amber-100 text-amber-950 border-amber-300"}`}>
+                        <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />
+                        <span>{rt.tableNumber}</span>
+                        <span>· ₹{(Number(rt.currentOrderTotal) || 0).toFixed(0)}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
