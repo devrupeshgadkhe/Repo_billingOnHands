@@ -124,7 +124,7 @@ test("shop profile update denies a viewer before idempotency or profile writes",
 });
 
 test("manager profile update commits profile, audit event and idempotency response together", async () => {
-  const result = await patchProfile("manager");
+  const result = await patchProfile("shop_owner");
   assert.equal(result.status, 200);
   assert.equal((result.body as { profile: { legalName: string } }).profile.legalName, savedProfile.legal_name);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.business_profiles")), true);
@@ -135,7 +135,7 @@ test("manager profile update commits profile, audit event and idempotency respon
 });
 
 test("shop profile update rolls back when audit persistence fails", async () => {
-  const result = await patchProfile("manager", { failOnAudit: true });
+  const result = await patchProfile("shop_owner", { failOnAudit: true });
   assert.equal(result.status, 500);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.business_profiles")), true);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.audit_logs")), true);
@@ -145,7 +145,7 @@ test("shop profile update rolls back when audit persistence fails", async () => 
 });
 
 test("shop profile update rejects reuse of an idempotency key for a different request", async () => {
-  const result = await patchProfile("manager", {
+  const result = await patchProfile("shop_owner", {
     existingIdempotency: {
       request_hash: "different-request-hash",
       response_status: 200,
@@ -160,7 +160,7 @@ test("shop profile update rejects reuse of an idempotency key for a different re
 });
 
 test("shop profile update rejects malformed tenant IDs before opening a transaction", async () => {
-  const result = await patchProfile("manager", { tenant: "not-a-uuid" });
+  const result = await patchProfile("shop_owner", { tenant: "not-a-uuid" });
   assert.equal(result.status, 400);
   assert.equal(result.pool.client.calls.length, 0);
   assert.equal(result.pool.client.released, false);
