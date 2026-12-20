@@ -341,34 +341,6 @@ export async function executeBootstrapInTransaction(
     return { status: 403, body: { error: "Client ID does not match the authorized tenant." } };
   }
 
-  await client.query(
-    "DELETE FROM public.idempotency_keys WHERE tenant_id = $1 AND shop_id = $2 AND idempotency_key = $3 AND expires_at <= clock_timestamp()",
-    [context.tenantId, context.shopId, context.idempotencyKey]
-  );
-
-  const reserved = await client.query<{ id: string }>(
-    "INSERT INTO public.idempotency_keys (tenant_id, shop_id, idempotency_key, request_hash, expires_at) " +
-      "VALUES ($1, $2, $3, $4, clock_timestamp() + interval '24 hours') ON CONFLICT DO NOTHING RETURNING id",
-    [context.tenantId, context.shopId, context.idempotencyKey, canonicalHash]
-  );
-
-  if (!reserved.rows[0]) {
-    const prior = await client.query<{
-      request_hash: string;
-      response_status: number | null;
-      response_body: Record<string, unknown> | null;
-    }>(
-      "SELECT request_hash, response_status, response_body FROM public.idempotency_keys " +
-        "WHERE tenant_id = $1 AND shop_id = $2 AND idempotency_key = $3 FOR UPDATE",
-      [context.tenantId, context.shopId, context.idempotencyKey]
-    );
-    const existing = prior.rows[0];
-    if (existing?.request_hash === canonicalHash && existing.response_status && existing.response_body) {
-      return { status: existing.response_status, body: existing.response_body };
-    }
-    return { status: 409, body: { error: "Idempotency key is already used or in progress." } };
-  }
-
   const counts = computeSnapshotEntityCounts(input.snapshot);
   if (input.expectedCounts) {
     for (const [key, expected] of Object.entries(input.expectedCounts)) {
@@ -405,6 +377,36 @@ export async function executeBootstrapInTransaction(
   if (deviceResult.status !== 200) {
     return deviceResult;
   }
+
+  await client.query(
+    "DELETE FROM public.idempotency_keys WHERE tenant_id = $1 AND shop_id = $2 AND idempotency_key = $3 AND expires_at <= clock_timestamp()",
+    [context.tenantId, context.shopId, context.idempotencyKey]
+  );
+
+  const reserved = await client.query<{ id: string }>(
+    "INSERT INTO public.idempotency_keys (tenant_id, shop_id, idempotency_key, request_hash, expires_at) " +
+      "VALUES ($1, $2, $3, $4, clock_timestamp() + interval '24 hours') ON CONFLICT DO NOTHING RETURNING id",
+    [context.tenantId, context.shopId, context.idempotencyKey, canonicalHash]
+  );
+
+  if (!reserved.rows[0]) {
+    const prior = await client.query<{
+      request_hash: string;
+      response_status: number | null;
+      response_body: Record<string, unknown> | null;
+    }>(
+      "SELECT request_hash, response_status, response_body FROM public.idempotency_keys " +
+        "WHERE tenant_id = $1 AND shop_id = $2 AND idempotency_key = $3 FOR UPDATE",
+      [context.tenantId, context.shopId, context.idempotencyKey]
+    );
+    const existing = prior.rows[0];
+    if (existing?.request_hash === canonicalHash && existing.response_status && existing.response_body) {
+      return { status: existing.response_status, body: existing.response_body };
+    }
+    return { status: 409, body: { error: "Idempotency key is already used or in progress." } };
+  }
+
+
 
   const runInsert = await client.query<{ id: string }>(
     "INSERT INTO public.migration_runs (tenant_id, shop_id, source_system, status, source_backup_reference, started_at, summary) " +
