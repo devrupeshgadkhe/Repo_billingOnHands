@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
@@ -74,9 +74,9 @@ async function assertWineShop(client: { query<T>(sql: string, values?: readonly 
   }
 }
 
-export function createLiquorRouter(pool: CloudPgPool) {
+export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: RequestHandler = createCloudSessionMiddleware(pool)) {
   const router = Router();
-  router.use(createCloudSessionMiddleware(pool));
+  router.use(sessionMiddleware);
 
   router.get("/tenants/:tenantId/shops/:shopId/liquor/products", async (req, res, next) => {
     try {

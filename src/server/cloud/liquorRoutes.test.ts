@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import express, { type RequestHandler } from "express";
+import type { AddressInfo } from "node:net";
+import { createLiquorRouter } from "./liquorRoutes.ts";
+import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
+
+const tenantId = "10000000-0000-4000-8000-000000000001";
+const shopId = "20000000-0000-4000-8000-000000000001";
+const userId = "30000000-0000-4000-8000-000000000001";
+
+class LiquorRouteClient implements CloudPgClient {
+  readonly calls: string[] = [];
+  released = false;
+
+  async query<Row = unknown>(sql: string): Promise<CloudQueryResult<Row>> {
+    this.calls.push(sql);
+    let rows: unknown[] = [];
+    if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
+    else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
+    else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: "viewer", permissions: {} }];
+    return { rows: rows as Row[], rowCount: rows.length };
+  }
+
+  release() { this.released = true; }
+}
+
+class LiquorRoutePool implements CloudPgPool {
+  readonly client = new LiquorRouteClient();
+  connections = 0;
+  async connect() { this.connections += 1; return this.client; }
+}
+
+async function postLiquorProduct(body: unknown) {
+  const pool = new LiquorRoutePool();
+  const app = express();
+  app.use(express.json());
+  const testSession: RequestHandler = (_req, res, next) => {
+    res.locals.cloudUserId = userId;
+    next();
+  };
+  app.use(createLiquorRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error instanceof Error && error.name === "CloudAuthorizationError" ? 403 : 500)
+      .json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/liquor/products`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "liquor-route-test-000001" },
+      body: JSON.stringify(body)
+    });
+    return { status: response.status, body: await response.json(), pool };
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+test("liquor product creation denies a viewer before idempotency or catalogue writes", async () => {
+  const result = await postLiquorProduct({
+    name: "Test Spirit",
+    brand: "Test Brand",
+    volumeMl: 750,
+    bottlesPerCase: 12,
+    purchasePrice: "100",
+    salePrice: "120"
+  });
+
+  assert.equal(result.status, 403);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.idempotency_keys")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.items")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.liquor_item_profiles")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.audit_logs")), false);
+  assert.equal(result.pool.client.calls.at(-1), "ROLLBACK");
+  assert.equal(result.pool.client.released, true);
+});
+
+test("liquor product creation rejects malformed payloads before opening a database transaction", async () => {
+  const result = await postLiquorProduct([]);
+
+  assert.equal(result.status, 400);
+  assert.equal(result.pool.connections, 0);
+  assert.equal(result.pool.client.calls.length, 0);
+});
