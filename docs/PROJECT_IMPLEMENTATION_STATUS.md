@@ -773,3 +773,46 @@ This addendum supersedes earlier statements in this document that described Phas
 - Backups, restore drills, operational monitoring, quotas, audit retention, support procedures and production data export/deletion remain production gates.
 - The original Electron offline JSON persistence and installed-customer data must remain supported. Cloud migration must not silently convert local-only installs or move customer data.
 - Do not claim the cloud SaaS is production-ready or deployed until a real managed database, runtime role, secrets, deployment, readiness checks, backup/restore and pilot acceptance are verified.
+
+## Current implementation checkpoint — 2026-12-20 (verified follow-up)
+
+This section supersedes the earlier production-provider statements above where they conflict with the verified provider state below.
+
+### Existing Supabase project
+
+- Reuse the existing Supabase project `nnnjhfdjwkdzwwqnzjiq`; do not create another project.
+- Provider API reports the project as `ACTIVE_HEALTHY`, PostgreSQL 17.12, region `ap-south-1` (Mumbai).
+- Prior live catalog checks recorded 74 public tables with RLS enabled, 69 public RLS policies, and six rows in `public._boh_schema_migrations`.
+- Migrations 022 and 023 were applied and verified: anon/authenticated cannot execute `public.rls_auto_enable()`; internal control tables have direct privileges revoked from PUBLIC, anon and authenticated.
+- Important: active project + schema/migrations does not mean the application runtime is connected. Runtime credentials, role grants, Vercel environment configuration and a real API/readiness test remain outstanding.
+
+### Existing Vercel project access
+
+- Reuse the existing Vercel project; do not create another project.
+- Current connector access lists only the personal team `rpgadkhe123-2119`. The expected `pradipayan` team is not present in the accessible team list.
+- The target repository is not linked to a project visible in the accessible personal team. Previous requests against the expected team scope returned access/not-found errors.
+- Deployment and environment-variable verification are blocked until the existing Vercel team/project is accessible through the connected account. Do not deploy a duplicate project as a workaround.
+
+### Latest mainline verification
+
+- Main commit: `41841672cf6f959464ede9f2f5286691a44c1ee3`.
+- Cloud Authentication PostgreSQL Integration run `50651287125`: success.
+- Windows Electron Build & Release run `50651287134`: success; GitHub Release `v1.1.59` published with `BillingOnHand-Setup-1.1.59.exe`.
+- The CI PostgreSQL databases are disposable PostgreSQL 15/16 fixtures; they are not the existing Supabase project.
+- Browser cloud E2E uses mocked API routes; it verifies UI workflows, not live Supabase behavior.
+
+### Offline/device sync truth
+
+- Bootstrap cursor handling is fixed and covered by tests.
+- Cloud sync API has device registration, bootstrap, push, pull, idempotency, quota and conflict checks.
+- The desktop `/sync-now` path currently registers the device, performs initial bootstrap and pushes the local outbox. It does not yet pull remote deltas and apply them safely to local JSON.
+- The current local outbox entry is a `store_state_delta` containing metadata/counts/checksum rather than complete entity-level mutations. Therefore real two-device data synchronization is not complete and must not be described as working.
+- Next implementation gate: define entity-level change capture for all supported local collections, safe remote delta application with pending-local-write protection and conflict handling, then add two-device integration tests. Do not implement unsafe whole-database overwrite/merge.
+
+### Next execution order
+
+1. Complete and test entity-level local change capture and remote pull/apply without losing pending local writes.
+2. Verify the existing Supabase runtime role/connection and wire the current cloud API to the existing project using server-only secrets.
+3. Restore access to the existing Vercel team/project, configure its environment and deploy the current repository there.
+4. Run real health/readiness, enrollment/login, bootstrap, two-device sync, backup/restore and tenant-isolation acceptance tests.
+5. Only then assess production readiness. Until then, the desktop installer can be released, but live cloud multi-device sync is not production-verified.
