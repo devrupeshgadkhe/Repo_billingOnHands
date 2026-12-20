@@ -16,6 +16,8 @@ on:
   pull_request:
     paths:
       - "src/server/cloud/**"
+      - "src/server/localSyncReadiness.ts"
+      - "src/server/localSyncReadiness.test.ts"
       - "docs/sql/**"
       - "package.json"
       - "package-lock.json"
