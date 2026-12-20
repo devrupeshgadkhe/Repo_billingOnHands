@@ -617,7 +617,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
           updated_at: string;
         }>(
           "SELECT client_id, tenant_id, shop_id, license_key, customer_name, tenant_slug, shop_name, shop_code, " +
-            "business_type, operation_mode, plan_tier, status, owner_name, owner_email, owner_password_hash, " +
+            "business_type, operation_mode, plan_tier, status, owner_name, owner_email, owner_username, owner_password_hash, " +
             "max_shops, max_devices, cloud_provisioned, provisioning_note, expires_at::text, created_at::text, updated_at::text " +
             "FROM public.developer_enrollments_registry ORDER BY created_at DESC"
         );
@@ -860,7 +860,8 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
           plan_tier: EnrollmentPlanTier;
           status: EnrollmentStatus;
           owner_name: string;
-          owner_email: string;
+          owner_email: string | null;
+          owner_username: string | null;
           owner_password_hash: string;
           max_shops: number;
           max_devices: number;
@@ -871,7 +872,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
           updated_at: string;
         }>(
           "SELECT client_id, tenant_id, shop_id, license_key, customer_name, tenant_slug, shop_name, shop_code, " +
-            "business_type, operation_mode, plan_tier, status, owner_name, owner_email, owner_password_hash, " +
+            "business_type, operation_mode, plan_tier, status, owner_name, owner_email, owner_username, owner_password_hash, " +
             "max_shops, max_devices, cloud_provisioned, provisioning_note, expires_at::text, created_at::text, updated_at::text " +
             "FROM public.developer_enrollments_registry WHERE lower(client_id) = lower($1) LIMIT 1",
           [targetClientId]
@@ -892,7 +893,8 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
             planTier: r.plan_tier,
             status: r.status,
             ownerName: r.owner_name,
-            ownerEmail: r.owner_email,
+            ownerEmail: r.owner_email || "",
+            ownerUsername: r.owner_username || undefined,
             ownerPasswordHash: r.owner_password_hash,
             maxShops: r.max_shops,
             maxDevices: r.max_devices,
@@ -958,11 +960,11 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
         } else if (nextPlanTier === "remote" || nextPlanTier === "remote_enterprise") {
           // Upgrade local -> remote subscriber in Cloud PostgreSQL
           const userResult = await pgPool.query<{ id: string }>(
-            "INSERT INTO public.app_users(email, password_hash, display_name, status) " +
-              "VALUES ($1, $2, $3, 'active') " +
-              "ON CONFLICT (email) DO UPDATE SET display_name = EXCLUDED.display_name, status = 'active' " +
+            "INSERT INTO public.app_users(email, username, password_hash, display_name, status) " +
+              "VALUES ($1, $2, $3, $4, 'active') " +
+              "ON CONFLICT (username_normalized) DO UPDATE SET display_name = EXCLUDED.display_name, status = 'active' " +
               "RETURNING id",
-            [current.ownerEmail, await hashCloudPassword(randomBytes(16).toString("hex")), current.ownerName]
+            [current.ownerEmail || null, current.ownerUsername, await hashCloudPassword(randomBytes(16).toString("hex")), current.ownerName]
           );
           const ownerUserId = userResult.rows[0]?.id;
           if (ownerUserId) {
