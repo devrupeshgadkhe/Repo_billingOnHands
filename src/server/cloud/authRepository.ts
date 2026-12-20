@@ -28,7 +28,7 @@ export async function lookupAuthUser(
   }>(
     "SELECT user_id, password_hash, account_status " +
       "FROM app_private.lookup_auth_user($1)",
-    [email]
+    [identifier]
   );
 
   const row = firstRow(result.rows);
