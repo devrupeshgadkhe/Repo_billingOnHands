@@ -80,6 +80,23 @@ export interface CloudMigrationValidationResult {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Resolve the initial delta-pull cursor from the bootstrap API response.
+ * Only the nested bootstrap.syncSeq is authoritative; a push acknowledgement
+ * must never advance this cursor because other devices' changes may be earlier.
+ */
+export function resolveBootstrapSyncCursor(
+  currentSeq: number,
+  response: { bootstrap?: { syncSeq?: unknown } } | null | undefined
+): number {
+  const safeCurrent = Number.isSafeInteger(currentSeq) && currentSeq >= 0 ? currentSeq : 0;
+  const bootstrapSeq = response?.bootstrap?.syncSeq;
+  if (typeof bootstrapSeq !== "number" || !Number.isSafeInteger(bootstrapSeq) || bootstrapSeq < 0) {
+    return safeCurrent;
+  }
+  return Math.max(safeCurrent, bootstrapSeq);
+}
+
 function resolveWithinDir(baseDir: string, fileName: string): string {
   const resolvedBase = path.resolve(baseDir);
   const resolvedTarget = path.resolve(resolvedBase, fileName);
@@ -1083,11 +1100,7 @@ export function createLocalSyncReadinessRouter(
         }
         bootstrapped = true;
         bootstrapAt = new Date().toISOString();
-        // The bootstrap response nests its baseline sequence under "bootstrap".
-        // This is the only safe initial pull cursor; push acknowledgements are not pull cursors.
-        if (typeof bootJson.bootstrap?.syncSeq === "number" && bootJson.bootstrap.syncSeq > nextSeq) {
-          nextSeq = bootJson.bootstrap.syncSeq;
-        }
+        nextSeq = resolveBootstrapSyncCursor(nextSeq, bootJson);
       }
 
       // 5. Push pending outbox batches
