@@ -39,7 +39,7 @@ async function postFinanceTransaction(role:string,failOnAudit=false){
   const testSession:RequestHandler=(_req,res,next)=>{res.locals.cloudUserId=userId;next();};
   app.use(createFinanceRouter(pool,testSession));
   app.use((error:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{
-    res.status(error instanceof CloudAuthorizationError?403:500).json({error:error instanceof Error?error.message:"unexpected error"});
+    res.status(error instanceof Error && error.name==="CloudAuthorizationError"?403:500).json({error:error instanceof Error?error.message:"unexpected error"});
   });
   const server=app.listen(0,"127.0.0.1");
   try{
