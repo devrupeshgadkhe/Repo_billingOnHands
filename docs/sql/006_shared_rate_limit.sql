@@ -89,8 +89,10 @@ BEGIN
 END;
 $$;
 
+GRANT CREATE ON SCHEMA app_private TO billing_rls_guard;
 ALTER FUNCTION app_private.consume_cloud_rate_limit(bytea, integer, integer, integer)
   OWNER TO billing_rls_guard;
+REVOKE CREATE ON SCHEMA app_private FROM billing_rls_guard;
 REVOKE ALL ON FUNCTION app_private.consume_cloud_rate_limit(bytea, integer, integer, integer)
   FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app_private.consume_cloud_rate_limit(bytea, integer, integer, integer)
