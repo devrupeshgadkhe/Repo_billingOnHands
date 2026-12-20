@@ -16,6 +16,7 @@ import { createInvoiceRouter } from "./invoiceRoutes.ts";
 import { createFinanceRouter } from "./financeRoutes.ts";
 import { createRestaurantRouter } from "./restaurantRoutes.ts";
 import { createServiceCentreRouter } from "./serviceCentreRoutes.ts";
+import { createStaffRouter } from "./staffRoutes.ts";
 import { assertCloudRuntimeDatabaseRole } from "./cloudServer.ts";
 import { withAuthorizedShopTransaction, CloudAuthorizationError } from "./tenantTransaction.ts";
 import type {
@@ -31,6 +32,8 @@ const origin = "https://billing-on-hand.integration.test";
 const email = "cloud-auth-integration@example.test";
 const username = "cloud.auth.integration";
 const password = "Cloud-integration-password-2026";
+const staffUsername = "cloud.staff.integration";
+const staffPassword = "Cloud-staff-integration-password-2026";
 
 function adaptPool(pool: Pool): CloudPgPool {
   return {
@@ -127,6 +130,10 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "(SELECT id FROM public.tenants WHERE slug IN ($1, $2))",
       ["cloud-auth-tenant-integration", "foreign-tenant-integration"]
     ).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.app_sessions WHERE user_id = (SELECT id FROM public.app_users WHERE username = $1)", [staffUsername]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.shop_memberships WHERE user_id = (SELECT id FROM public.app_users WHERE username = $1)", [staffUsername]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.tenant_memberships WHERE user_id = (SELECT id FROM public.app_users WHERE username = $1)", [staffUsername]).catch(() => undefined);
+    await adminPool.query("DELETE FROM public.app_users WHERE username = $1", [staffUsername]).catch(() => undefined);
     await adminPool.query(
       "DELETE FROM public.shop_memberships WHERE user_id = " +
       "(SELECT id FROM public.app_users WHERE email = $1)",
@@ -254,6 +261,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
   app.use("/api/v2", createFinanceRouter(cloudPool));
     app.use("/api/v2", createRestaurantRouter(cloudPool));
     app.use("/api/v2", createServiceCentreRouter(cloudPool));
+    app.use("/api/v2", createStaffRouter(cloudPool));
     app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
       if (res.headersSent) {
         next(error);
@@ -337,6 +345,61 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "x-csrf-token": rotatedCsrf,
       "content-type": "application/json"
     };
+    // Exercise the real owner -> create staff -> username login -> shop discovery flow.
+    const staffCreateResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + restaurantShopId + "/staff",
+      { method: "POST", headers: restaurantHeaders, body: JSON.stringify({
+        username: staffUsername,
+        displayName: "Cloud Staff Integration",
+        password: staffPassword,
+        role: "cashier"
+      }) }
+    );
+    assert.equal(staffCreateResponse.status, 201);
+    const createdStaff = await staffCreateResponse.json() as { staff: { user_id: string; username: string; role: string } };
+    assert.equal(createdStaff.staff.username, staffUsername);
+    assert.equal(createdStaff.staff.role, "cashier");
+    assert.ok(createdStaff.staff.user_id);
+
+    const staffCsrfResponse = await fetch(baseUrl + "/api/auth/csrf", { headers: commonHeaders });
+    assert.equal(staffCsrfResponse.status, 200);
+    const staffCsrfBody = await staffCsrfResponse.json() as { csrfToken: string };
+    const staffCsrfCookie = cookieValue(staffCsrfResponse.headers.get("set-cookie"), "__Host-boh_csrf");
+    const staffLoginResponse = await fetch(baseUrl + "/api/auth/login", {
+      method: "POST",
+      headers: {
+        ...commonHeaders,
+        cookie: "__Host-boh_csrf=" + staffCsrfCookie,
+        "x-csrf-token": staffCsrfBody.csrfToken,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ username: staffUsername, password: staffPassword })
+    });
+    assert.equal(staffLoginResponse.status, 200);
+    const staffLoginBody = await staffLoginResponse.json() as { authenticated: boolean; csrfToken: string };
+    assert.equal(staffLoginBody.authenticated, true);
+    const staffSessionCookie = staffLoginResponse.headers.get("set-cookie");
+    const staffSessionToken = cookieValue(staffSessionCookie, "__Host-boh_session");
+    const staffRotatedCsrf = cookieValue(staffSessionCookie, "__Host-boh_csrf");
+    assert.equal(staffRotatedCsrf, staffLoginBody.csrfToken);
+
+    const staffTenantsResponse = await fetch(baseUrl + "/api/context/tenants", {
+      headers: { cookie: "__Host-boh_session=" + staffSessionToken }
+    });
+    assert.equal(staffTenantsResponse.status, 200);
+    const staffTenants = await staffTenantsResponse.json() as { tenants: Array<{ tenant_id: string }> };
+    assert.equal(staffTenants.tenants.length, 1);
+    assert.equal(staffTenants.tenants[0]?.tenant_id, tenantId);
+
+    const staffShopsResponse = await fetch(baseUrl + "/api/context/tenants/" + tenantId + "/shops", {
+      headers: { cookie: "__Host-boh_session=" + staffSessionToken }
+    });
+    assert.equal(staffShopsResponse.status, 200);
+    const staffShops = await staffShopsResponse.json() as { shops: Array<{ shop_id: string; shop_role: string }> };
+    assert.equal(staffShops.shops.length, 1);
+    assert.equal(staffShops.shops[0]?.shop_id, restaurantShopId);
+    assert.equal(staffShops.shops[0]?.shop_role, "cashier");
+
     const restaurantTables = await fetch(restaurantApiBase + "/tables", { headers: restaurantHeaders });
     assert.equal(restaurantTables.status, 200);
     const restaurantTableList = await restaurantTables.json() as { items: Array<{ id: string; status: string }> };
@@ -2195,6 +2258,10 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         await new Promise<void>(resolve => server!.close(() => resolve()));
       }
       await runtimePgPool.end();
+      await adminPool.query("DELETE FROM public.app_sessions WHERE user_id = (SELECT id FROM public.app_users WHERE username = $1)", [staffUsername]).catch(() => undefined);
+      await adminPool.query("DELETE FROM public.shop_memberships WHERE user_id = (SELECT id FROM public.app_users WHERE username = $1)", [staffUsername]).catch(() => undefined);
+      await adminPool.query("DELETE FROM public.tenant_memberships WHERE user_id = (SELECT id FROM public.app_users WHERE username = $1)", [staffUsername]).catch(() => undefined);
+      await adminPool.query("DELETE FROM public.app_users WHERE username = $1", [staffUsername]).catch(() => undefined);
       await adminPool.query(
         "DELETE FROM public.app_sessions WHERE user_id = " +
         "(SELECT id FROM public.app_users WHERE email = $1)",
