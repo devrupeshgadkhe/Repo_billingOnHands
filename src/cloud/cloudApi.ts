@@ -12,7 +12,7 @@ async function request<T>(path:string, options:RequestInit={}):Promise<T>{
  if(!response.ok){if(response.status===401)csrfToken="";throw new CloudApiError(data?.error||"Cloud request failed ("+response.status+").",response.status);}return data as T;
 }
 export async function initializeCsrf(){const r=await request<{csrfToken:string}>("/api/auth/csrf");csrfToken=r.csrfToken;return csrfToken;}
-export async function login(email:string,password:string){if(!csrfToken)await initializeCsrf();const r=await request<{authenticated:boolean;csrfToken:string}>("/api/auth/login",{method:"POST",body:JSON.stringify({email,password})});csrfToken=r.csrfToken;return r;}
+export async function login(identifier:string,password:string){if(!csrfToken)await initializeCsrf();const r=await request<{authenticated:boolean;csrfToken:string}>("/api/auth/login",{method:"POST",body:JSON.stringify({identifier,password})});csrfToken=r.csrfToken;return r;}
 export async function logout(){const r=await request<{authenticated:boolean}>("/api/auth/logout",{method:"POST",body:"{}"});csrfToken="";return r;}
 export const getTenants=()=>request<{tenants:CloudTenant[]}>("/api/context/tenants");
 export const getShops=(tenantId:string)=>request<{shops:CloudShop[]}>("/api/context/tenants/"+encodeURIComponent(tenantId)+"/shops");
