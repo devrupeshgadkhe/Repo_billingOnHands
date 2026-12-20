@@ -47,7 +47,7 @@ test("login normalizes username identifier and creates a hashed opaque session a
   let lookupIdentifier = "";
   const dependencies: CloudLoginDependencies = {
     async lookupUser(_client, email) {
-      lookupEmail = email;
+      lookupIdentifier = email;
       return { userId, passwordHash: "$argon2id$fixture", accountStatus: "active" };
     },
     async verifyPassword(password, hash) {
@@ -65,12 +65,12 @@ test("login normalizes username identifier and creates a hashed opaque session a
 
   const result = await authenticateCloudUser(
     new NoopClient(),
-    " USER@EXAMPLE.TEST ",
+    " Owner.User ",
     "correct-password",
     dependencies
   );
 
-  assert.equal(lookupEmail, "Owner.User");
+  assert.equal(lookupIdentifier, "owner.user");
   assert.equal(result.userId, userId);
   assert.equal(result.sessionId, sessionId);
   assert.equal(result.token, "opaque-token-never-persisted");
