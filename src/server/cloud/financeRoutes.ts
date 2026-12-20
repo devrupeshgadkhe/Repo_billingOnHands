@@ -1,19 +1,18 @@
-import { createHash,randomUUID } from "node:crypto";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY=/^[A-Za-z0-9._:-]{16,128}$/;
-const MONEY=/^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/;
-export function createFinanceRouter(pool:CloudPgPool){
- const router=Router();router.use(createCloudSessionMiddleware(pool));
+const MONEY=/^(?:0|[1-9]\\d{0,13})(?:\\.\\d{1,2})?$/;
+export function createFinanceRouter(pool:CloudPgPool, sessionMiddleware:RequestHandler=createCloudSessionMiddleware(pool)){
+ const router=Router();router.use(sessionMiddleware);
  router.get("/tenants/:tenantId/shops/:shopId/transactions",async(req,res,next)=>{
   try{
    const{tenantId,shopId}=req.params,from=typeof req.query.from==="string"?req.query.from:"",to=typeof req.query.to==="string"?req.query.to:"",type=typeof req.query.type==="string"?req.query.type:"";
    if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
    if(type&&!["expense","income"].includes(type)){res.status(400).json({error:"Transaction type is invalid."});return;}
-   if((from&&!/^\d{4}-\d{2}-\d{2}$/.test(from))||(to&&!/^\d{4}-\d{2}-\d{2}$/.test(to))||(from&&to&&from>to)){res.status(400).json({error:"Transaction date range is invalid."});return;}
+   if((from&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(from))||(to&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(to))||(from&&to&&from>to)){res.status(400).json({error:"Transaction date range is invalid."});return;}
    const rows=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"reports.financial.read",client=>client.query(
     "SELECT id,transaction_date,transaction_type,category,amount::text,payment_mode,notes,created_at FROM public.misc_transactions WHERE tenant_id=$1 AND shop_id=$2 AND ($3='' OR transaction_type=$3) AND ($4='' OR transaction_date>=$4::date) AND ($5='' OR transaction_date<=$5::date) ORDER BY transaction_date DESC,created_at DESC LIMIT 500",
     [tenantId,shopId,type,from,to]));
@@ -29,7 +28,7 @@ export function createFinanceRouter(pool:CloudPgPool){
    const allowed=new Set(["transactionDate","transactionType","category","amount","paymentMode","notes"]);
    if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Transaction contains unsupported properties."});return;}
    const transactionDate=typeof body.transactionDate==="string"?body.transactionDate:"",transactionType=String(body.transactionType??""),category=typeof body.category==="string"?body.category.trim():"",amount=String(body.amount??""),paymentMode=String(body.paymentMode??""),notes=typeof body.notes==="string"?body.notes.trim():"";
-   if(!/^\d{4}-\d{2}-\d{2}$/.test(transactionDate)||Number.isNaN(Date.parse(transactionDate+"T00:00:00Z"))||!["expense","income"].includes(transactionType)||!category||category.length>100||!MONEY.test(amount)||Number(amount)<=0||!["cash","bank","upi","card","other"].includes(paymentMode)||notes.length>1000){res.status(400).json({error:"Date, type, category, positive amount and payment mode are required."});return;}
+   if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(transactionDate)||Number.isNaN(Date.parse(transactionDate+"T00:00:00Z"))||!["expense","income"].includes(transactionType)||!category||category.length>100||!MONEY.test(amount)||Number(amount)<=0||!["cash","bank","upi","card","other"].includes(paymentMode)||notes.length>1000){res.status(400).json({error:"Date, type, category, positive amount and payment mode are required."});return;}
    const canonical={transactionDate,transactionType,category,amount,paymentMode,notes},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
    const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"finance.transaction.manage",async client=>{
     await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
