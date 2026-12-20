@@ -3,9 +3,47 @@
 -- Requires PostgreSQL 15+. The CI test runs as billing_app_runtime, never as table owner.
 BEGIN;
 
-CREATE ROLE billing_migration_owner NOLOGIN NOBYPASSRLS;
-CREATE ROLE billing_rls_guard NOLOGIN BYPASSRLS;
-CREATE ROLE billing_app_runtime NOLOGIN NOBYPASSRLS;
+-- Provision least-privilege roles idempotently. The migration connection must
+-- have CREATEROLE (and permission to assign BYPASSRLS); otherwise fail closed.
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'billing_migration_owner') THEN
+    EXECUTE 'CREATE ROLE billing_migration_owner NOLOGIN NOBYPASSRLS';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'billing_rls_guard') THEN
+    EXECUTE 'CREATE ROLE billing_rls_guard NOLOGIN BYPASSRLS';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'billing_app_runtime') THEN
+    EXECUTE 'CREATE ROLE billing_app_runtime NOLOGIN NOBYPASSRLS';
+  END IF;
+END
+$roles$;
+
+DO $role_validation$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname = 'billing_migration_owner'
+      AND (rolsuper OR rolcanlogin OR rolbypassrls)
+  ) THEN
+    RAISE EXCEPTION 'billing_migration_owner must be NOLOGIN, NOBYPASSRLS and non-superuser';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname = 'billing_rls_guard'
+      AND NOT rolsuper AND NOT rolcanlogin AND rolbypassrls
+  ) THEN
+    RAISE EXCEPTION 'billing_rls_guard must be NOLOGIN, BYPASSRLS and non-superuser';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname = 'billing_app_runtime'
+      AND NOT rolsuper AND NOT rolcanlogin AND NOT rolbypassrls
+  ) THEN
+    RAISE EXCEPTION 'billing_app_runtime must be NOLOGIN, NOBYPASSRLS and non-superuser';
+  END IF;
+END
+$role_validation$;
 
 CREATE SCHEMA app_private;
 REVOKE ALL ON SCHEMA app_private FROM PUBLIC;
