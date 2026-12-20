@@ -142,8 +142,10 @@ AS $$
   LIMIT 1;
 $$;
 
+GRANT CREATE ON SCHEMA app_private TO billing_rls_guard;
 ALTER FUNCTION app_private.has_active_remote_subscription(uuid) OWNER TO billing_rls_guard;
 ALTER FUNCTION app_private.resolve_remote_client_context(text) OWNER TO billing_rls_guard;
+REVOKE CREATE ON SCHEMA app_private FROM billing_rls_guard;
 
 REVOKE ALL ON FUNCTION app_private.has_active_remote_subscription(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_private.resolve_remote_client_context(text) FROM PUBLIC;
