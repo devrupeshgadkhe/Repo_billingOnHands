@@ -5,7 +5,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Express, Request, Response } from "express";
-import { createCloudApplication, type CloudApplication } from "./cloud/cloudServer.ts";
+import { assertCloudRuntimeDatabaseRole, createCloudApplication, type CloudApplication } from "./cloud/cloudServer.ts";
 import { readCloudServerConfig, type CloudServerConfig } from "./cloud/cloudServerConfig.ts";
 import { flushServerlessStateToPg, syncServerlessStateFromPg } from "./serverlessWorkspaceStore.ts";
 
@@ -24,6 +24,7 @@ interface LocalAppHandle {
 let cachedCloudApp: CloudApplication | null = null;
 let cachedCloudConfigError: string | null = null;
 let cachedCloudKey = "";
+let cachedCloudRoleCheck: Promise<void> | null = null;
 let cachedLocalAppPromise: Promise<LocalAppHandle> | null = null;
 
 function buildVercelNormalizedEnv(): NodeJS.ProcessEnv {
@@ -86,6 +87,7 @@ function getCloudAppState(): { app: Express | null; configError: string | null }
   cachedCloudKey = cacheKey;
   cachedCloudApp = null;
   cachedCloudConfigError = null;
+  cachedCloudRoleCheck = null;
 
   try {
     const config: CloudServerConfig = readCloudServerConfig(env);
@@ -95,6 +97,19 @@ function getCloudAppState(): { app: Express | null; configError: string | null }
     cachedCloudConfigError = err instanceof Error ? err.message : "Cloud database configuration is missing.";
     return { app: null, configError: cachedCloudConfigError };
   }
+}
+
+async function verifyCloudRuntimeDatabaseRole(): Promise<void> {
+  if (!cachedCloudApp) {
+    throw new Error("Cloud application is not configured.");
+  }
+  if (!cachedCloudRoleCheck) {
+    cachedCloudRoleCheck = assertCloudRuntimeDatabaseRole(cachedCloudApp.pool).catch(error => {
+      cachedCloudRoleCheck = null;
+      throw error;
+    });
+  }
+  await cachedCloudRoleCheck;
 }
 
 async function getLocalAppState(): Promise<LocalAppHandle> {
@@ -201,6 +216,14 @@ export async function vercelHandler(req: VercelNodeRequest, res: ServerResponse)
   if (pathname === "/health" || pathname === "/health/ready") {
     const { app: cloudApp, configError } = getCloudAppState();
     if (cloudApp) {
+      if (pathname === "/health/ready") {
+        try {
+          await verifyCloudRuntimeDatabaseRole();
+        } catch {
+          sendJson(res, 503, { status: "not_ready", database: "runtime_role_unverified" });
+          return;
+        }
+      }
       cloudApp(req as unknown as Request, res as unknown as Response);
       return;
     }
@@ -237,6 +260,12 @@ export async function vercelHandler(req: VercelNodeRequest, res: ServerResponse)
       });
       return;
     }
+    try {
+      await verifyCloudRuntimeDatabaseRole();
+    } catch {
+      sendJson(res, 503, { error: "Cloud database runtime role is not authorized." });
+      return;
+    }
     cloudApp(req as unknown as Request, res as unknown as Response);
     return;
   }
@@ -254,6 +283,12 @@ export async function vercelHandler(req: VercelNodeRequest, res: ServerResponse)
         sendJson(res, 503, {
           error: configError || "Cloud database is not configured in environment variables."
         });
+        return;
+      }
+      try {
+        await verifyCloudRuntimeDatabaseRole();
+      } catch {
+        sendJson(res, 503, { error: "Cloud database runtime role is not authorized." });
         return;
       }
       cloudApp(req as unknown as Request, res as unknown as Response);

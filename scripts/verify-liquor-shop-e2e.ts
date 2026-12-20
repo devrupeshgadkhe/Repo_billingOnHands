@@ -85,6 +85,21 @@ function todayIso(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+
+async function clickSidebarTab(page: any, tabId: string): Promise<void> {
+  const button = page.locator(`#sidebar-${tabId}-btn`);
+  await button.waitFor({ state: "visible", timeout: 10000 });
+  await button.evaluate((element: HTMLElement) => {
+    const menu = element.closest<HTMLElement>("#v-sidebar-menu");
+    if (!menu) throw new Error("Sidebar navigation scroll container was not found.");
+    const menuRect = menu.getBoundingClientRect();
+    const itemRect = element.getBoundingClientRect();
+    menu.scrollTop += itemRect.top - menuRect.top - Math.max(0, (menu.clientHeight - itemRect.height) / 2);
+  });
+  await page.waitForTimeout(60);
+  await button.click({ timeout: 10000 });
+}
+
 async function loginApi(url: string, username: string, password: string) {
   const res = await fetch(`${url}/api/auth/login`, {
     method: "POST",
@@ -546,18 +561,18 @@ async function runFullLiquorShopE2E(browser: any, port: number) {
 
     console.log("--- 8. Playwright UI Navigation Across All 16 Liquor Shop Views (Desktop & Mobile 390px) ---");
     for (const tabId of expectedSidebarIds) {
-      await page.locator(`#sidebar-${tabId}-btn`).click();
+      await clickSidebarTab(page, tabId);
       await page.waitForTimeout(150);
     }
 
     // Verify Products UI renders independent 750ml & 180ml SKUs
-    await page.locator("#sidebar-liquor_products-btn").click();
+    await clickSidebarTab(page, "liquor_products");
     await page.locator("#liquor-products-view").waitFor({ state: "visible" });
     const prodText = await page.locator("#liquor-products-view").innerText();
     assert.ok(prodText.includes("750 ml") && prodText.includes("180 ml"), "Products view must show both 750 ml and 180 ml SKUs");
 
     // Verify Reports UI displays 19 reports selector & table cleanly
-    await page.locator("#sidebar-liquor_reports-btn").click();
+    await clickSidebarTab(page, "liquor_reports");
     await page.locator("#liquor-reports-view").waitFor({ state: "visible" });
     await page.locator('[data-report-key="rate_override_audit"]').click();
     await page.waitForTimeout(250);
@@ -567,7 +582,7 @@ async function runFullLiquorShopE2E(browser: any, port: number) {
     );
 
     // Verify Daily Closing UI + Print modal render cleanly
-    await page.locator("#sidebar-liquor_daily_closing-btn").click();
+    await clickSidebarTab(page, "liquor_daily_closing");
     await page.locator("#liquor-daily-closing-view").waitFor({ state: "visible" });
     await page.getByRole("button", { name: /Print Statement/i }).click();
     await page.locator("#liquor-print-portal").waitFor({ state: "visible" });
@@ -577,7 +592,8 @@ async function runFullLiquorShopE2E(browser: any, port: number) {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const mobileTab of ["liquor_dashboard", "liquor_products", "liquor_purchase_entry", "liquor_wholesale_sales", "liquor_counter_sales", "liquor_daily_closing", "liquor_reports"]) {
       await page.locator("#v-mobile-menu-trigger").click();
-      await page.locator(`#sidebar-${mobileTab}-btn`).click();
+      await page.waitForTimeout(350);
+      await clickSidebarTab(page, mobileTab);
       await page.waitForTimeout(180);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
       assert.equal(overflow, false, `Horizontal overflow detected on mobile 390px in tab ${mobileTab}`);
