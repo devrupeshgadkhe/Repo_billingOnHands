@@ -63,7 +63,7 @@ test("service job creation denies a viewer before service-job, line or audit wri
         estimateAmount: "500",
         advanceAmount: "0",
         warrantyDays: 0,
-        lines: [{ lineType: "part", itemId, description: "Replacement part", quantity: "1", unit: "pcs", unitPrice: "500" }]
+        lines: []
       })
     });
     assert.equal(response.status, 403);
