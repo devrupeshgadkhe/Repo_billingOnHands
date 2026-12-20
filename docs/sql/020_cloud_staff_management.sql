@@ -28,7 +28,7 @@ BEGIN
     OR p_username IS NULL OR lower(trim(p_username)) !~ '^[a-z0-9][a-z0-9._-]{2,31}$'
     OR p_password_hash IS NULL OR p_password_hash NOT LIKE '$argon2id$%'
     OR p_display_name IS NULL OR length(trim(p_display_name)) NOT BETWEEN 2 AND 120
-    OR p_role NOT IN ('manager','cashier','stock_operator','accountant','viewer') THEN
+    OR p_role IS NULL OR p_role NOT IN ('manager','cashier','stock_operator','accountant','viewer') THEN
     RAISE EXCEPTION 'Invalid staff account input' USING ERRCODE = '22023';
   END IF;
 
@@ -93,6 +93,8 @@ BEGIN
         AND actor.role IN ('shop_owner','manager')
         AND actor.status = 'active'
         AND tm.status = 'active'
+        AND EXISTS (SELECT 1 FROM public.shops sh WHERE sh.tenant_id = p_tenant_id AND sh.id = p_shop_id AND sh.status = 'active')
+        AND EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = p_tenant_id AND t.status = 'active')
     ) THEN
     RAISE EXCEPTION 'Staff list access is not permitted' USING ERRCODE = '42501';
   END IF;
@@ -126,16 +128,20 @@ DECLARE
   v_tenant_id uuid := app_private.current_tenant_id();
   v_shop_id uuid := app_private.current_shop_id();
 BEGIN
-  IF p_user_id IS NULL
+  IF p_user_id IS NULL OR p_role IS NULL OR p_status IS NULL
     OR p_role NOT IN ('manager','cashier','stock_operator','accountant','viewer')
     OR p_status NOT IN ('active','suspended','removed') THEN
     RAISE EXCEPTION 'Invalid staff update input' USING ERRCODE = '22023';
   END IF;
 
   IF NOT EXISTS (
-    SELECT 1 FROM public.shop_memberships
-    WHERE user_id = v_actor_id AND tenant_id = v_tenant_id
-      AND shop_id = v_shop_id AND role = 'shop_owner' AND status = 'active'
+    SELECT 1 FROM public.shop_memberships sm
+    JOIN public.tenant_memberships tm ON tm.tenant_id = sm.tenant_id AND tm.user_id = sm.user_id
+    JOIN public.shops sh ON sh.tenant_id = sm.tenant_id AND sh.id = sm.shop_id
+    JOIN public.tenants t ON t.id = sm.tenant_id
+    WHERE sm.user_id = v_actor_id AND sm.tenant_id = v_tenant_id
+      AND sm.shop_id = v_shop_id AND sm.role = 'shop_owner' AND sm.status = 'active'
+      AND tm.status = 'active' AND sh.status = 'active' AND t.status = 'active'
   ) THEN
     RAISE EXCEPTION 'Only an active shop owner may update staff'
       USING ERRCODE = '42501';
@@ -177,9 +183,13 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (
-    SELECT 1 FROM public.shop_memberships
-    WHERE user_id = v_actor_id AND tenant_id = v_tenant_id
-      AND shop_id = v_shop_id AND role = 'shop_owner' AND status = 'active'
+    SELECT 1 FROM public.shop_memberships sm
+    JOIN public.tenant_memberships tm ON tm.tenant_id = sm.tenant_id AND tm.user_id = sm.user_id
+    JOIN public.shops sh ON sh.tenant_id = sm.tenant_id AND sh.id = sm.shop_id
+    JOIN public.tenants t ON t.id = sm.tenant_id
+    WHERE sm.user_id = v_actor_id AND sm.tenant_id = v_tenant_id
+      AND sm.shop_id = v_shop_id AND sm.role = 'shop_owner' AND sm.status = 'active'
+      AND tm.status = 'active' AND sh.status = 'active' AND t.status = 'active'
   ) THEN
     RAISE EXCEPTION 'Only an active shop owner may reset staff passwords'
       USING ERRCODE = '42501';
@@ -191,7 +201,7 @@ BEGIN
     AND EXISTS (
       SELECT 1 FROM public.shop_memberships sm
       WHERE sm.user_id = u.id AND sm.tenant_id = v_tenant_id
-        AND sm.shop_id = v_shop_id AND sm.role <> 'shop_owner'
+        AND sm.shop_id = v_shop_id AND sm.role <> 'shop_owner' AND sm.status <> 'removed'
     );
   IF NOT FOUND THEN RETURN false; END IF;
 
