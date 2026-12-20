@@ -57,3 +57,67 @@ test("cloud bootstrap exposes health and strict credentialed CORS without touchi
     await application.close();
   }
 });
+
+
+function roleCheckPool(row: Record<string, unknown>) {
+  return {
+    query: async () => ({ rows: [row], rowCount: 1 })
+  } as unknown as import("pg").Pool;
+}
+
+const leastPrivilegeLogin = {
+  role_name: "boh_cloud_login",
+  can_login: true,
+  is_superuser: false,
+  bypasses_rls: false,
+  can_create_role: false,
+  can_create_db: false,
+  can_replicate: false,
+  runtime_usage: true,
+  guard_member: false,
+  migration_member: false,
+  owns_public_tables: false,
+  public_schema_create: false,
+  private_schema_create: false,
+  database_create: false
+};
+
+test("cloud startup accepts a dedicated least-privilege runtime login", async () => {
+  const { assertCloudRuntimeDatabaseRole } = await import("./cloudServer.ts");
+  await assertCloudRuntimeDatabaseRole(roleCheckPool(leastPrivilegeLogin));
+});
+
+test("cloud startup rejects database logins with privileged role membership", async () => {
+  const { assertCloudRuntimeDatabaseRole } = await import("./cloudServer.ts");
+  for (const override of [
+    { guard_member: true },
+    { migration_member: true },
+    { runtime_usage: false }
+  ]) {
+    await assert.rejects(
+      assertCloudRuntimeDatabaseRole(roleCheckPool({ ...leastPrivilegeLogin, ...override })),
+      /least-privilege/
+    );
+  }
+});
+
+test("cloud startup rejects database owners and schema or database creators", async () => {
+  const { assertCloudRuntimeDatabaseRole } = await import("./cloudServer.ts");
+  for (const override of [
+    { owns_public_tables: true },
+    { public_schema_create: true },
+    { private_schema_create: true },
+    { database_create: true },
+    { can_create_role: true },
+    { can_create_db: true },
+    { can_replicate: true },
+    { is_superuser: true },
+    { bypasses_rls: true },
+    { can_login: false }
+  ]) {
+    await assert.rejects(
+      assertCloudRuntimeDatabaseRole(roleCheckPool({ ...leastPrivilegeLogin, ...override })),
+      /least-privilege/
+    );
+  }
+});
