@@ -5,7 +5,7 @@ import test from "node:test";
 import express from "express";
 import { createSyncRouter } from "./syncRoutes.ts";
 import { CloudAuthorizationError, CloudSubscriptionError, type CloudPgClient, type CloudPgPool, type CloudQueryResult } from "./tenantTransaction.ts";
-import { computeSnapshotEntityCounts, sha256Hex } from "./syncService.ts";
+import { computeSnapshotEntityCounts, registerDeviceInTransaction, sha256Hex } from "./syncService.ts";
 import { provisionRemoteSubscriber, updateRemoteSubscriptionState } from "./provisioningService.ts";
 
 const USER_ID = "a0000000-0000-0000-0000-000000000001";
@@ -618,6 +618,41 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
     assert.equal((await revokedPushRes.json() as Record<string, unknown>).code, "DEVICE_REVOKED");
     assert.equal(state.inbox.has("mut-revoked-device-0001"), false);
   });
+});
+
+
+test("device registration serializes licensed device quota checks on the tenant row", async () => {
+  const statements: string[] = [];
+  const client: CloudPgClient = {
+    async query<Row = unknown>(sql: string): Promise<CloudQueryResult<Row>> {
+      statements.push(sql.trim());
+      if (sql.includes("FROM public.tenants t LEFT JOIN public.tenant_subscriptions s") && sql.includes("max_devices")) {
+        return { rows: [{ client_id: CLIENT_ID, max_devices: 1 } as unknown as Row], rowCount: 1 };
+      }
+      if (sql.startsWith("SELECT id, status FROM public.client_sync_devices")) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.startsWith("SELECT COUNT(*) AS cnt FROM public.client_sync_devices")) {
+        return { rows: [{ cnt: 1 } as unknown as Row], rowCount: 1 };
+      }
+      throw new Error("Unexpected SQL in device quota test: " + sql);
+    },
+    release() {}
+  };
+
+  const result = await registerDeviceInTransaction(client, TENANT_ID, SHOP_ID, {
+    clientId: CLIENT_ID,
+    deviceId: "DEV-QUOTA-OVERFLOW",
+    deviceName: "Extra Terminal",
+    platform: "desktop",
+    appVersion: "1.1.55"
+  });
+
+  assert.equal(result.status, 403);
+  assert.equal(result.body.code, "DEVICE_QUOTA_EXCEEDED");
+  assert.match(statements[0] ?? "", /FOR UPDATE OF t/);
+  assert.ok(statements.indexOf(statements.find(s => s.startsWith("SELECT COUNT(*)")) ?? "") > 0);
+  assert.equal(statements.some(s => s.startsWith("INSERT INTO public.client_sync_devices")), false);
 });
 
 test("privileged provisioning rejects local tier and transitions clientId subscription lifecycle", async () => {
