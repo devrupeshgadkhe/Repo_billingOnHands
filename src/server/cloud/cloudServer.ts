@@ -166,30 +166,61 @@ export function createCloudApplication(
 }
 
 /**
- * Verifies the supplied connection is a non-superuser, non-BYPASSRLS member
- * of the reviewed runtime role before the HTTP listener is opened.
+ * Verifies the cloud connection uses a dedicated login role that inherits
+ * only the reviewed runtime privileges. Privileged role membership, schema
+ * creation, and ownership of application tables are rejected before listen.
  */
 export async function assertCloudRuntimeDatabaseRole(pool: Pool): Promise<void> {
   const result = await pool.query<{
     role_name: string;
+    can_login: boolean;
     is_superuser: boolean;
     bypasses_rls: boolean;
-    runtime_member: boolean;
+    can_create_role: boolean;
+    can_create_db: boolean;
+    can_replicate: boolean;
+    runtime_usage: boolean;
+    guard_member: boolean;
+    migration_member: boolean;
+    owns_public_tables: boolean;
+    public_schema_create: boolean;
+    private_schema_create: boolean;
+    database_create: boolean;
   }>(
-    "SELECT r.rolname AS role_name, r.rolsuper AS is_superuser, " +
-      "r.rolbypassrls AS bypasses_rls, " +
-      "pg_has_role(current_user, 'billing_app_runtime', 'member') AS runtime_member " +
+    "SELECT r.rolname AS role_name, r.rolcanlogin AS can_login, " +
+      "r.rolsuper AS is_superuser, r.rolbypassrls AS bypasses_rls, " +
+      "r.rolcreaterole AS can_create_role, r.rolcreatedb AS can_create_db, " +
+      "r.rolreplication AS can_replicate, " +
+      "pg_has_role(current_user, 'billing_app_runtime', 'usage') AS runtime_usage, " +
+      "pg_has_role(current_user, 'billing_rls_guard', 'member') AS guard_member, " +
+      "pg_has_role(current_user, 'billing_migration_owner', 'member') AS migration_member, " +
+      "EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+      "WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND c.relowner = r.oid) " +
+      "AS owns_public_tables, " +
+      "has_schema_privilege(current_user, 'public', 'CREATE') AS public_schema_create, " +
+      "has_schema_privilege(current_user, 'app_private', 'CREATE') AS private_schema_create, " +
+      "has_database_privilege(current_user, current_database(), 'CREATE') AS database_create " +
       "FROM pg_roles r WHERE r.rolname = current_user"
   );
   const role = result.rows[0];
   if (
     !role ||
+    !role.can_login ||
     role.is_superuser ||
     role.bypasses_rls ||
-    !role.runtime_member
+    role.can_create_role ||
+    role.can_create_db ||
+    role.can_replicate ||
+    !role.runtime_usage ||
+    role.guard_member ||
+    role.migration_member ||
+    role.owns_public_tables ||
+    role.public_schema_create ||
+    role.private_schema_create ||
+    role.database_create
   ) {
     throw new Error(
-      "Cloud database login must be a non-superuser, NOBYPASSRLS member of billing_app_runtime."
+      "Cloud database login must be a dedicated least-privilege login inheriting billing_app_runtime only; it cannot own application tables, create schemas/databases, or belong to privileged roles."
     );
   }
 }
