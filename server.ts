@@ -5794,7 +5794,7 @@ function executeMunimjiUniversalCrud(
       if (payload?.newTableNumber) tbl.tableNumber = String(payload.newTableNumber).trim();
 
       let targetStatus = payload?.status;
-      const commandText = String(text || "").toLowerCase();
+      const commandText = String(userText || "").toLowerCase();
       const explicitlyMarkingCleaned =
         act.includes("MARK_TABLE_CLEANED") ||
         ((commandText.includes("mark") || commandText.includes("set") || commandText.includes("make")) &&
