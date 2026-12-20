@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
@@ -11,8 +11,8 @@ const MONEY=/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/;
 function validText(v:unknown,max:number,required=false){return typeof v==="string"&&v.trim().length<=(max)&&(!required||v.trim().length>0);}
 function isServiceShop(client:any,tenantId:string,shopId:string){return client.query("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]).then((r:any)=>r.rows[0]?.business_type==="service_center");}
 function withServiceShopTransaction(pool:CloudPgPool,context:{userId:string;tenantId:string;shopId:string},work:(client:any)=>Promise<any>){return withAuthorizedShopTransaction(pool,context,"service.job.manage",async client=>{await client.query("SET LOCAL statement_timeout='10s'");return work(client);});}
-export function createServiceCentreRouter(pool:CloudPgPool){
- const router=Router();router.use(createCloudSessionMiddleware(pool));
+export function createServiceCentreRouter(pool:CloudPgPool,sessionMiddleware:RequestHandler=createCloudSessionMiddleware(pool)){
+ const router=Router();router.use(sessionMiddleware);
  router.get("/tenants/:tenantId/shops/:shopId/service/jobs",async(req,res,next)=>{try{
   const {tenantId,shopId}=req.params;if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
   const result=await withServiceShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},async client=>{
