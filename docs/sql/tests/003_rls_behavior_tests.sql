@@ -1,4 +1,4 @@
--- RLS behavior tests. Run after 001-004 on a disposable PostgreSQL database.
+-- RLS behavior tests. Run after migrations 001–018 on disposable PostgreSQL.
 -- Fixtures are isolated and synthetic. Assertions run as billing_app_runtime.
 \set ON_ERROR_STOP on
 
@@ -91,9 +91,9 @@ BEGIN
 END $$;
 
 -- Seed two tenants, three shops, three users, and two shop memberships.
-INSERT INTO public.tenants(id,name,slug,status) VALUES
- ('10000000-0000-0000-0000-000000000001','Tenant A','tenant-a','active'),
- ('20000000-0000-0000-0000-000000000002','Tenant B','tenant-b','active');
+INSERT INTO public.tenants(id,name,slug,client_id,status) VALUES
+ ('10000000-0000-0000-0000-000000000001','Tenant A','tenant-a','CL-RLS-TENANT-A','active'),
+ ('20000000-0000-0000-0000-000000000002','Tenant B','tenant-b','CL-RLS-TENANT-B','active');
 
 INSERT INTO public.app_users(id,email,password_hash,display_name) VALUES
  ('a0000000-0000-0000-0000-000000000001','a@example.test','$argon2id$fixture','User A'),
