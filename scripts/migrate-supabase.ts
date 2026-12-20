@@ -23,12 +23,23 @@ async function main() {
   let connectionString = rawUrl;
   try {
     const parsed = new URL(rawUrl);
-    if (!parsed.searchParams.get("sslmode")) {
-      parsed.searchParams.set("sslmode", "require");
-      connectionString = parsed.toString();
+    if (!["postgres:", "postgresql:"].includes(parsed.protocol) || !parsed.hostname || !parsed.username) {
+      throw new Error("Database URL must identify a PostgreSQL host and login.");
     }
-  } catch {
-    console.error("Database URL is not a valid PostgreSQL connection string.");
+
+    const sslMode = (parsed.searchParams.get("sslmode") || "").toLowerCase();
+    const allowInsecureLocal = process.env.MIGRATION_ALLOW_INSECURE_LOCAL_DB === "1" &&
+      ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname);
+
+    if (!sslMode) {
+      parsed.searchParams.set("sslmode", "require");
+    } else if (!["require", "verify-ca", "verify-full"].includes(sslMode) && !allowInsecureLocal) {
+      throw new Error("Database migrations require sslmode=require or stronger. The insecure local-test override is restricted to loopback hosts.");
+    }
+
+    connectionString = parsed.toString();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Database URL is not a valid PostgreSQL connection string.");
     process.exit(1);
   }
 
