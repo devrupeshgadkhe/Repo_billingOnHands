@@ -20,7 +20,7 @@ export interface CloudLoginResult {
 export interface CloudLoginDependencies {
   lookupUser(
     client: CloudPgClient,
-    normalizedEmail: string
+    normalizedIdentifier: string
   ): Promise<AuthUserRecord | null>;
   verifyPassword(password: string, encodedHash: string): Promise<boolean>;
   createToken(): OpaqueSessionToken;
@@ -49,7 +49,7 @@ const DEFAULT_DEPENDENCIES: CloudLoginDependencies = {
 
 export class CloudAuthenticationError extends Error {
   constructor() {
-    super("Invalid email or password.");
+    super("Invalid username/email or password.");
     this.name = "CloudAuthenticationError";
   }
 }
@@ -61,20 +61,20 @@ export class CloudAuthenticationError extends Error {
  */
 export async function authenticateCloudUser(
   client: CloudPgClient,
-  email: string,
+  identifier: string,
   password: string,
   dependencies: CloudLoginDependencies = DEFAULT_DEPENDENCIES
 ): Promise<CloudLoginResult> {
-  if (typeof email !== "string" || typeof password !== "string") {
+  if (typeof identifier !== "string" || typeof password !== "string") {
     throw new CloudAuthenticationError();
   }
 
-  const normalizedEmail = email.trim().toLowerCase();
-  if (!normalizedEmail || normalizedEmail.length > 320 || !password) {
+  const normalizedIdentifier = identifier.trim().toLowerCase();
+  if (!normalizedIdentifier || normalizedIdentifier.length > 320 || !password) {
     throw new CloudAuthenticationError();
   }
 
-  const user = await dependencies.lookupUser(client, normalizedEmail);
+  const user = await dependencies.lookupUser(client, normalizedIdentifier);
   if (!user || user.accountStatus !== "active") {
     throw new CloudAuthenticationError();
   }
