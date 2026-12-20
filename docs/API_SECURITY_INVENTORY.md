@@ -117,3 +117,25 @@ The following routes were found in `main/server.ts`. All routes except health/ve
 ## Limitations
 
 This is a source inventory, not a live penetration test. No production server, live credentials, customer database, Google Drive account or network perimeter was accessed. External Vercel settings and cloud IAM rules remain unverified.
+
+
+## Follow-up implementation status — 2026-12-20
+
+This inventory is a historical source audit of the 2026-12-03 main snapshot. The following later changes have been merged and must be considered when using the findings above:
+
+- The dedicated Vercel cloud application no longer falls back by default to the legacy shared serverless JSON workspace. The unrestricted legacy `/api/db` and legacy Vercel POS/QR/developer-enrollment routes are unavailable by default pending secure cloud replacements.
+- Cloud authentication supports username-first login/enrollment with optional email and legacy email-login compatibility. Cloud staff endpoints implement shop-scoped staff listing, creation, role/status changes, password reset with session revocation and same-tenant multi-shop assignment.
+- Cloud routes now exist for tenant context, shop profile, parties, catalog/stock, liquor, invoices, finance, restaurant, service-centre, sync and staff. Each route group must still be assessed against its exact capability, validation, transaction and audit behavior; route existence is not proof of full business workflow completeness.
+- PostgreSQL RLS, tenant/shop transaction context, role ownership and PostgreSQL 15/16 isolation regression tests have been added. The GUC context is defense in depth and is not an independent identity boundary against arbitrary SQL execution under the shared runtime login.
+- Cloud PostgreSQL TLS certificate verification is enforced. Startup rejects database logins with superuser/BYPASSRLS, role/database creation, replication, privileged role membership, application-table ownership or schema/database creation privileges.
+- Local JSON persistence now propagates write errors rather than swallowing them. This does not by itself make the local monolithic API fully authenticated or production-safe for remote exposure.
+
+PR #21, which added the least-privilege database-login startup guard, merged on 2026-12-20. Its final Cloud Foundation and PostgreSQL 15/16 authentication integration checks passed. Vercel preview deployment remained unverified because the account reached its daily deployment quota. No live production penetration test, managed database configuration audit or customer-data migration was performed.
+
+### Current high-priority follow-up
+
+1. Re-audit each cloud route group against the current role-capability matrix and test missing/expired/revoked session, wrong tenant, wrong shop, suspended membership, insufficient capability, malformed IDs and cross-shop referenced IDs.
+2. Review all SQL for parameterization and ensure every tenant-scoped query runs on the same connection/transaction that established the validated context.
+3. Add workflow-level atomicity/idempotency/reconciliation tests for invoice checkout, payments, stock, challans/transfers, restaurant checkout and liquor workflows.
+4. Keep the legacy local Electron API local-only until its own route-level authentication and safe DTO boundary are fully reviewed; do not expose it as a public cloud API.
+5. Verify real managed-provider role grants and deployment settings before describing cloud SaaS as production-ready.
