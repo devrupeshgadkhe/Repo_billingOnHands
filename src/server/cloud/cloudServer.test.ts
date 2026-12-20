@@ -76,6 +76,8 @@ const leastPrivilegeLogin = {
   runtime_usage: true,
   guard_member: false,
   migration_member: false,
+  unexpected_role_membership: false,
+  forbidden_table_privileges: false,
   owns_public_tables: false,
   public_schema_create: false,
   private_schema_create: false,
@@ -92,7 +94,9 @@ test("cloud startup rejects database logins with privileged role membership", as
   for (const override of [
     { guard_member: true },
     { migration_member: true },
-    { runtime_usage: false }
+    { runtime_usage: false },
+    { unexpected_role_membership: true },
+    { forbidden_table_privileges: true }
   ]) {
     await assert.rejects(
       assertCloudRuntimeDatabaseRole(roleCheckPool({ ...leastPrivilegeLogin, ...override })),
