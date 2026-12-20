@@ -33,7 +33,7 @@ ALTER TABLE public.developer_enrollments_registry
   ADD CONSTRAINT developer_enrollments_owner_username_format
   CHECK (owner_username IS NULL OR owner_username ~ '^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$');
 
-CREATE OR REPLACE FUNCTION app_private.lookup_auth_user(p_identifier text)
+CREATE OR REPLACE FUNCTION app_private.lookup_auth_user(p_email text)
 RETURNS TABLE(user_id uuid, password_hash text, account_status text)
 LANGUAGE sql
 STABLE
@@ -42,7 +42,7 @@ SET search_path = pg_catalog
 AS $$
   SELECT u.id, u.password_hash, u.status
   FROM public.app_users AS u
-  WHERE u.email_normalized = lower(trim(p_identifier))
+  WHERE u.email_normalized = lower(trim(p_email))
      OR u.username_normalized = lower(trim(p_identifier))
   ORDER BY CASE WHEN u.username_normalized = lower(trim(p_identifier)) THEN 0 ELSE 1 END
   LIMIT 1;
