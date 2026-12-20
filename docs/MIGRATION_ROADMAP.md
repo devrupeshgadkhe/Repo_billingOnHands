@@ -63,3 +63,20 @@
 - The main branch is still JSON-backed and has no automated test script. Pre-production has stronger CI but its Restaurant/Munimji E2E scripts are not included in the workflow.
 - The package lockfile mismatch must be resolved before relying on clean/reproducible CI.
 - Phase 2 must begin with a reviewed PostgreSQL schema and sanitized migration fixtures. No cloud account/schema should be created until provider/cost approval.
+
+## Provider and synchronization checkpoint — 2026-12-20
+
+The original roadmap's Neon development/pilot assumption is superseded. The existing Supabase project `nnnjhfdjwkdzwwqnzjiq` is the selected existing database project and must be reused; do not provision a new Supabase project. It is currently ACTIVE_HEALTHY in Mumbai with PostgreSQL 17.12. Schema/RLS migrations have been applied, but the production application runtime is not yet verified against it.
+
+The existing Vercel project must also be reused. Deployment is blocked because the connected account currently exposes only the personal team and not the expected `pradipayan` team/project. Restore access to that existing project before configuring environment variables or deploying; do not create a duplicate.
+
+Latest mainline CI on `41841672cf6f959464ede9f2f5286691a44c1ee3` passed Cloud Authentication PostgreSQL Integration and Windows Electron Build & Release. Release `v1.1.59` was published. These CI checks do not prove production Supabase connectivity.
+
+**Offline sync remains an open implementation gate:** desktop `/sync-now` performs bootstrap and outbox push but does not yet pull remote deltas and apply them to local JSON. Current outbox writes are metadata-only `store_state_delta` entries, not entity-level mutations. Implement safe entity-level change capture, remote delta application, conflict/pending-write protection and true two-device tests before claiming multi-device sync.
+
+Updated execution order:
+1. Complete entity-level local change capture and safe pull/apply.
+2. Connect the existing Supabase project using server-only runtime credentials and verify database role grants/readiness.
+3. Restore access to the existing Vercel project, set environment variables and deploy the current repository.
+4. Run real end-to-end onboarding, two-device sync, tenant isolation, backup and restore tests.
+5. Perform production-readiness review.
