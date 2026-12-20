@@ -260,11 +260,14 @@ export async function vercelHandler(req: VercelNodeRequest, res: ServerResponse)
       });
       return;
     }
-    try {
-      await verifyCloudRuntimeDatabaseRole();
-    } catch {
-      sendJson(res, 503, { error: "Cloud database runtime role is not authorized." });
-      return;
+    // CSRF bootstrap is stateless; all other cloud API routes access PostgreSQL.
+    if (pathname !== "/api/auth/csrf") {
+      try {
+        await verifyCloudRuntimeDatabaseRole();
+      } catch {
+        sendJson(res, 503, { error: "Cloud database runtime role is not authorized." });
+        return;
+      }
     }
     cloudApp(req as unknown as Request, res as unknown as Response);
     return;
