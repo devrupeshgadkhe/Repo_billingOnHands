@@ -71,6 +71,7 @@ jobs:
       - name: Apply the complete schema through the production migration runner
         env:
           CLOUD_DATABASE_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_auth_test?sslmode=disable
+          MIGRATION_ALLOW_INSECURE_LOCAL_DB: "1"
         run: npm run db:migrate
 
       - name: Run full RLS inventory and cross-tenant isolation tests
