@@ -42,12 +42,12 @@ test("new passwords enforce minimum and maximum length", () => {
   assert.doesNotThrow(() => validateNewPassword("valid-password-123"));
 });
 
-test("login normalizes email and creates a hashed opaque session after password verification", async () => {
+test("login normalizes username identifier and creates a hashed opaque session after password verification", async () => {
   let stored: Parameters<CloudLoginDependencies["createSession"]>[1] | undefined;
-  let lookupEmail = "";
+  let lookupIdentifier = "";
   const dependencies: CloudLoginDependencies = {
     async lookupUser(_client, email) {
-      lookupEmail = email;
+      lookupIdentifier = email;
       return { userId, passwordHash: "$argon2id$fixture", accountStatus: "active" };
     },
     async verifyPassword(password, hash) {
@@ -65,12 +65,12 @@ test("login normalizes email and creates a hashed opaque session after password 
 
   const result = await authenticateCloudUser(
     new NoopClient(),
-    " USER@EXAMPLE.TEST ",
+    " Owner.User ",
     "correct-password",
     dependencies
   );
 
-  assert.equal(lookupEmail, "user@example.test");
+  assert.equal(lookupIdentifier, "owner.user");
   assert.equal(result.userId, userId);
   assert.equal(result.sessionId, sessionId);
   assert.equal(result.token, "opaque-token-never-persisted");

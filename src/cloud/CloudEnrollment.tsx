@@ -49,6 +49,7 @@ interface EnrolledCustomer {
   status: "active" | "grace" | "suspended" | "cancelled";
   ownerName: string;
   ownerEmail: string;
+  ownerUsername?: string;
   maxShops: number;
   maxDevices: number;
   cloudProvisioned: boolean;
@@ -136,6 +137,7 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
     operationMode: "both" as "retail" | "wholesale" | "both",
     planTier: "remote" as "local" | "remote" | "remote_enterprise",
     ownerName: "",
+    ownerUsername: "",
     ownerEmail: "",
     ownerPassword: "",
     maxShops: "1",
@@ -295,6 +297,7 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
         operationMode: "both",
         planTier: "remote",
         ownerName: "",
+        ownerUsername: "",
         ownerEmail: "",
         ownerPassword: "",
         maxShops: "1",
@@ -386,7 +389,7 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
   };
 
   const copySyncIds = (c: EnrolledCustomer) => {
-    const snippet = `Client ID: ${c.clientId}\nTenant ID: ${c.tenantId}\nShop ID: ${c.shopId}\nLicense Key: ${c.licenseKey}\nActivation Key: ${c.activationToken || ""}\nOwner Login: ${c.ownerEmail}`;
+    const snippet = `Client ID: ${c.clientId}\nTenant ID: ${c.tenantId}\nShop ID: ${c.shopId}\nLicense Key: ${c.licenseKey}\nActivation Key: ${c.activationToken || ""}\nOwner Login: ${c.ownerUsername || c.ownerEmail}`;
     void navigator.clipboard?.writeText(snippet);
     setCopiedId(c.clientId);
     setTimeout(() => setCopiedId(null), 2500);
@@ -725,14 +728,17 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                      Owner Login Email *
+                      Owner Username *
                     </label>
                     <input
-                      type="email"
+                      type="text"
                       required
-                      value={form.ownerEmail}
-                      onChange={(e) => setForm({ ...form, ownerEmail: e.target.value })}
-                      placeholder="owner@business.com"
+                      minLength={3}
+                      maxLength={32}
+                      pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,31}"
+                      value={form.ownerUsername}
+                      onChange={(e) => setForm({ ...form, ownerUsername: e.target.value.toLowerCase() })}
+                      placeholder="e.g. rajesh.patil"
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                     />
                   </div>
@@ -746,10 +752,10 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
                     <input
                       type="password"
                       required
-                      minLength={6}
+                      minLength={12}
                       value={form.ownerPassword}
                       onChange={(e) => setForm({ ...form, ownerPassword: e.target.value })}
-                      placeholder="Min 6 chars"
+                      placeholder="Minimum 12 characters"
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                     />
                   </div>
@@ -841,7 +847,7 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
                             </span>
                           </div>
                           <div className="text-[11px] text-slate-600 mt-0.5">
-                            {c.shopName} ({c.shopCode}) • Vertical: <strong>{c.businessType.replace("_", " ")}</strong> • Owner: {c.ownerEmail}
+                            {c.shopName} ({c.shopCode}) • Vertical: <strong>{c.businessType.replace("_", " ")}</strong> • Owner: {c.ownerUsername || c.ownerEmail}
                           </div>
                         </div>
 

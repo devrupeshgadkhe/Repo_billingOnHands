@@ -109,6 +109,12 @@ jobs:
       - name: Repair and verify managed PostgreSQL role ownership
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/018_managed_postgres_role_ownership.sql
 
+      - name: Apply username-first identity migration
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/019_username_first_cloud_identity.sql
+
+      - name: Run username identity and legacy email compatibility tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/010_username_identity.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'

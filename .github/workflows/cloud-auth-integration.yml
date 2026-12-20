@@ -74,6 +74,9 @@ jobs:
           MIGRATION_ALLOW_INSECURE_LOCAL_DB: "1"
         run: npm run db:migrate
 
+      - name: Run username identity and legacy email compatibility tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/010_username_identity.sql
+
       - name: Run full RLS inventory and cross-tenant isolation tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/003_rls_behavior_tests.sql
 
