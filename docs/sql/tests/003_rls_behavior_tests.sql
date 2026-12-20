@@ -19,7 +19,12 @@ DECLARE
     'quotation_charges','delivery_challans','challan_lines','challan_charges',
     'stock_transfers','stock_transfer_lines','restaurant_order_charges',
     'document_number_sequences','migration_record_mappings','migration_runs',
-    'app_sessions','app_password_reset_tokens'
+    'app_sessions','app_password_reset_tokens',
+    'tenant_subscriptions','client_sync_devices','sync_shop_watermarks','sync_inbox',
+    'sync_change_log','shop_sync_snapshots','liquor_wholesale_sales',
+    'liquor_wholesale_sale_lines','liquor_rate_overrides','liquor_returns',
+    'liquor_payments','kitchen_stock_issues','platform_admins',
+    'developer_enrollments_registry','developer_issued_licenses'
   ];
   missing text[];
   unclassified text[];
@@ -63,6 +68,18 @@ BEGIN
       WHERE p.oid = 'app_private.has_active_shop_membership(uuid,uuid)'::regprocedure)
       <> 'billing_rls_guard' THEN
     RAISE EXCEPTION 'Membership helper must be owned by billing_rls_guard';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    JOIN pg_roles r ON r.oid = p.proowner
+    WHERE n.nspname = 'app_private'
+      AND p.prosecdef
+      AND r.rolname <> 'billing_rls_guard'
+  ) THEN
+    RAISE EXCEPTION 'Every SECURITY DEFINER function in app_private must be owned by billing_rls_guard';
   END IF;
 
   IF has_table_privilege('billing_app_runtime','public.app_users','SELECT')
@@ -316,4 +333,4 @@ COMMIT;
 
 RESET ROLE;
 
--- Keep this inventory synchronized with every CREATE TABLE in drafts 001-003.
+-- Keep this inventory synchronized with every public table created by migrations 001-017.
