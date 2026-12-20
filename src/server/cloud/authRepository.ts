@@ -19,7 +19,7 @@ function firstRow<T>(rows: T[]): T | null {
 /** Uses the narrow SECURITY DEFINER function; never queries app_users directly. */
 export async function lookupAuthUser(
   client: CloudPgClient,
-  email: string
+  identifier: string
 ): Promise<AuthUserRecord | null> {
   const result = await client.query<{
     user_id: string;
