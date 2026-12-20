@@ -45,6 +45,7 @@ export interface EnrolledCustomerRecord {
   status: EnrollmentStatus;
   ownerName: string;
   ownerEmail: string;
+  ownerUsername?: string;
   ownerPasswordHash: string;
   maxShops: number;
   maxDevices: number;
@@ -254,9 +255,9 @@ async function persistRemoteDeveloperRegistry(
     await pgPool.query(
       "INSERT INTO public.developer_enrollments_registry " +
         "(client_id, tenant_id, shop_id, license_key, customer_name, tenant_slug, shop_name, shop_code, " +
-        "business_type, operation_mode, plan_tier, status, owner_name, owner_email, owner_password_hash, " +
+        "business_type, operation_mode, plan_tier, status, owner_name, owner_email, owner_username, owner_password_hash, " +
         "max_shops, max_devices, cloud_provisioned, provisioning_note, expires_at, created_at, updated_at) " +
-        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) " +
+        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) " +
         "ON CONFLICT (client_id) DO UPDATE SET " +
         "tenant_id = EXCLUDED.tenant_id, shop_id = EXCLUDED.shop_id, license_key = EXCLUDED.license_key, " +
         "business_type = EXCLUDED.business_type, operation_mode = EXCLUDED.operation_mode, " +
@@ -277,7 +278,8 @@ async function persistRemoteDeveloperRegistry(
         record.planTier,
         record.status,
         record.ownerName,
-        record.ownerEmail,
+        record.ownerEmail || null,
+        record.ownerUsername || null,
         record.ownerPasswordHash,
         record.maxShops,
         record.maxDevices,
@@ -603,7 +605,8 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
           plan_tier: EnrollmentPlanTier;
           status: EnrollmentStatus;
           owner_name: string;
-          owner_email: string;
+          owner_email: string | null;
+          owner_username: string | null;
           owner_password_hash: string;
           max_shops: number;
           max_devices: number;
@@ -633,7 +636,8 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
             planTier: r.plan_tier,
             status: r.status,
             ownerName: r.owner_name,
-            ownerEmail: r.owner_email,
+            ownerEmail: r.owner_email || "",
+            ownerUsername: r.owner_username || undefined,
             ownerPasswordHash: r.owner_password_hash,
             maxShops: r.max_shops,
             maxDevices: r.max_devices,
@@ -682,6 +686,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
         : "local";
     const ownerName = typeof body.ownerName === "string" ? body.ownerName.trim() : customerName;
     const ownerEmail = typeof body.ownerEmail === "string" ? body.ownerEmail.trim().toLowerCase() : "";
+    const ownerUsername = typeof body.ownerUsername === "string" ? body.ownerUsername.trim().toLowerCase() : "";
     const ownerPassword = typeof body.ownerPassword === "string" ? body.ownerPassword : "";
     const maxShops = Math.max(1, Math.min(100, Number(body.maxShops) || 1));
     const maxDevices = Math.max(1, Math.min(500, Number(body.maxDevices) || (planTier === "remote_enterprise" ? 10 : 3)));
@@ -697,12 +702,16 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
       res.status(400).json({ error: "Unsupported business type selected." });
       return;
     }
-    if (!ownerEmail || ownerEmail.length > 200 || !ownerEmail.includes("@")) {
-      res.status(400).json({ error: "A valid owner login email address is required." });
+    if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(ownerUsername)) {
+      res.status(400).json({ error: "Owner username must be 3–32 characters using letters, numbers, dot, underscore or hyphen." });
       return;
     }
-    if (ownerPassword.length < 6) {
-      res.status(400).json({ error: "Owner password must be at least 6 characters long." });
+    if (ownerEmail && (ownerEmail.length > 200 || !ownerEmail.includes("@"))) {
+      res.status(400).json({ error: "Owner email address is invalid." });
+      return;
+    }
+    if (ownerPassword.length < 12) {
+      res.status(400).json({ error: "Owner password must be at least 12 characters long." });
       return;
     }
     if (customClientId && !CLIENT_ID_PATTERN.test(customClientId)) {
@@ -743,6 +752,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
       status: "active",
       ownerName: ownerName || customerName,
       ownerEmail,
+      ownerUsername,
       ownerPasswordHash: hashEnrollmentSecret(ownerPassword),
       maxShops,
       maxDevices,
@@ -764,11 +774,11 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
         if (planTier === "remote" || planTier === "remote_enterprise") {
           const argonHash = await hashCloudPassword(ownerPassword);
           const userResult = await pgPool.query<{ id: string }>(
-            "INSERT INTO public.app_users(email, password_hash, display_name, status) " +
-              "VALUES ($1, $2, $3, 'active') " +
-              "ON CONFLICT (email) DO UPDATE SET display_name = EXCLUDED.display_name, status = 'active' " +
+            "INSERT INTO public.app_users(email, username, password_hash, display_name, status) " +
+              "VALUES ($1, $2, $3, $4, 'active') " +
+              "ON CONFLICT (username_normalized) DO UPDATE SET display_name = EXCLUDED.display_name, status = 'active' " +
               "RETURNING id",
-            [ownerEmail, argonHash, ownerName || customerName]
+            [ownerEmail || null, ownerUsername, argonHash, ownerName || customerName]
           );
           const ownerUserId = userResult.rows[0]?.id;
           if (!ownerUserId) {
