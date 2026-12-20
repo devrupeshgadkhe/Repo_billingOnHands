@@ -394,6 +394,15 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
   const checksum = sha256Hex(snapshot);
 
   await withTestSyncServer(state, async baseUrl => {
+    // Validation failures must not reserve the idempotency key; a corrected retry can use it.
+    const invalidBootRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/bootstrap`, {
+      method: "POST",
+      headers: { ...cookieHeaders, "Idempotency-Key": "boot-remote-tenant-0001" },
+      body: JSON.stringify({ clientId: CLIENT_ID, deviceId: "DEV-COUNTER-1", expectedCounts: { items: 999 }, snapshot })
+    });
+    assert.equal(invalidBootRes.status, 400);
+    assert.equal((await invalidBootRes.json() as Record<string, unknown>).code, "RECONCILIATION_MISMATCH");
+
     // 1. Bootstrap full local database into shared cloud DB
     const bootRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/bootstrap`, {
       method: "POST",
