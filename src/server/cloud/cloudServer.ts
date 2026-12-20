@@ -1,5 +1,5 @@
 import express, { type Express } from "express";
-import { Pool, type PoolConfig } from "pg";
+import { Pool } from "pg";
 import { createCloudAuthRouter } from "./authRoutes.ts";
 import { readCloudServerConfig, type CloudServerConfig } from "./cloudServerConfig.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
