@@ -1,13 +1,13 @@
-import { createHash,randomUUID } from "node:crypto";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
+import { createHash, randomUUID } from "node:crypto";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY=/^[A-Za-z0-9._:-]{16,128}$/;
 const MONEY=/^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/;
-export function createFinanceRouter(pool:CloudPgPool){
- const router=Router();router.use(createCloudSessionMiddleware(pool));
+export function createFinanceRouter(pool:CloudPgPool, sessionMiddleware:RequestHandler=createCloudSessionMiddleware(pool)){
+ const router=Router();router.use(sessionMiddleware);
  router.get("/tenants/:tenantId/shops/:shopId/transactions",async(req,res,next)=>{
   try{
    const{tenantId,shopId}=req.params,from=typeof req.query.from==="string"?req.query.from:"",to=typeof req.query.to==="string"?req.query.to:"",type=typeof req.query.type==="string"?req.query.type:"";
