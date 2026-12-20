@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
 import { createFinanceRouter } from "./financeRoutes.ts";
-import { CloudAuthorizationError, type CloudPgClient, type CloudPgPool, type CloudQueryResult } from "./tenantTransaction.ts";
+import { type CloudPgClient, type CloudPgPool, type CloudQueryResult } from "./tenantTransaction.ts";
 
 const tenantId="10000000-0000-4000-8000-000000000001";
 const shopId="20000000-0000-4000-8000-000000000001";
