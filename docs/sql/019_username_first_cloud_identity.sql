@@ -21,8 +21,7 @@ ALTER TABLE public.app_users
   CHECK (email_normalized IS NOT NULL OR username_normalized IS NOT NULL);
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_app_users_username_normalized
-  ON public.app_users(username_normalized)
-  WHERE username_normalized IS NOT NULL;
+  ON public.app_users(username_normalized);
 
 ALTER TABLE public.developer_enrollments_registry
   ALTER COLUMN owner_email DROP NOT NULL;
