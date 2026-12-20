@@ -85,6 +85,9 @@ jobs:
           git tag -a "$CLEAN_TAG" -m "Release $CLEAN_TAG"
           git push origin "$CLEAN_TAG"
 
+      - name: TypeScript validation
+        run: npm run lint
+
       - name: Build Web Application and Express Backend
         run: npm run build
 
