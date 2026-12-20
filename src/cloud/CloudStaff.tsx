@@ -13,6 +13,13 @@ interface StaffMember {
   created_at: string;
 }
 
+interface AssignableStaffMember {
+  user_id: string;
+  username: string;
+  display_name: string;
+  assigned_shop_count: number;
+}
+
 const roles: Array<{ value: StaffRole; label: string }> = [
   { value: "manager", label: "Manager" },
   { value: "cashier", label: "Cashier" },
@@ -27,6 +34,8 @@ export default function CloudStaff({ tenantId, shopId, canManage }: {
   canManage: boolean;
 }) {
   const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [assignableStaff, setAssignableStaff] = useState<AssignableStaffMember[]>([]);
+  const [assignment, setAssignment] = useState({ userId: "", role: "cashier" as StaffRole });
   const [form, setForm] = useState({ username: "", displayName: "", password: "", role: "cashier" as StaffRole });
   const [resetPasswords, setResetPasswords] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -38,6 +47,18 @@ export default function CloudStaff({ tenantId, shopId, canManage }: {
     try {
       const result = await getJson<{ staff: StaffMember[] }>(base);
       setStaff(result.staff);
+      if (canManage) {
+        const assignable = await getJson<{ staff: AssignableStaffMember[] }>(base + "/assignable");
+        setAssignableStaff(assignable.staff);
+        setAssignment(current => ({
+          ...current,
+          userId: assignable.staff.some(member => member.user_id === current.userId)
+            ? current.userId
+            : assignable.staff[0]?.user_id || ""
+        }));
+      } else {
+        setAssignableStaff([]);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load staff.");
     }
@@ -55,6 +76,22 @@ export default function CloudStaff({ tenantId, shopId, canManage }: {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to create employee.");
+    } finally { setBusy(false); }
+  };
+
+  const assignExistingStaff = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!assignment.userId) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await postJson<{ staff: StaffMember }>(
+        base + "/" + encodeURIComponent(assignment.userId) + "/assign",
+        { role: assignment.role }
+      );
+      setMessage("Existing employee assigned to this shop. Their username and password remain unchanged.");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to assign employee to this shop.");
     } finally { setBusy(false); }
   };
 
@@ -100,6 +137,15 @@ export default function CloudStaff({ tenantId, shopId, canManage }: {
       <label>Initial password<input required type="password" minLength={12} maxLength={128} autoComplete="new-password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })}/><small>At least 12 characters. No email address required.</small></label>
       <label>Shop role<select value={form.role} onChange={e => setForm({ ...form, role: e.target.value as StaffRole })}>{roles.map(role => <option key={role.value} value={role.value}>{role.label}</option>)}</select></label>
       <button className="cw-primary" disabled={busy}><Users size={16}/>{busy ? "Saving…" : "Create employee"}</button>
+    </form>}
+    {canManage && assignableStaff.length > 0 && <form className="cw-product-form" onSubmit={assignExistingStaff}>
+      <div className="flex items-center gap-2"><Users size={18}/><b>Assign existing employee to this shop</b></div>
+      <p className="text-sm text-slate-500">Select an employee already registered in another shop of this same business. Their login stays the same; this shop gets its own role.</p>
+      <label>Employee<select required value={assignment.userId} onChange={e => setAssignment({ ...assignment, userId: e.target.value })}>
+        {assignableStaff.map(member => <option key={member.user_id} value={member.user_id}>{member.display_name} (@{member.username}) · {member.assigned_shop_count} other shop(s)</option>)}
+      </select></label>
+      <label>Role in this shop<select value={assignment.role} onChange={e => setAssignment({ ...assignment, role: e.target.value as StaffRole })}>{roles.map(role => <option key={role.value} value={role.value}>{role.label}</option>)}</select></label>
+      <button className="cw-primary" disabled={busy || !assignment.userId}><Users size={16}/>{busy ? "Assigning…" : "Assign employee"}</button>
     </form>}
     <div className="cw-table overflow-x-auto">
       <table><thead><tr><th>Employee</th><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>

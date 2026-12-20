@@ -118,6 +118,9 @@ jobs:
       - name: Apply cloud staff management migration
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/020_cloud_staff_management.sql
 
+      - name: Apply multi-shop staff assignment migration
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/021_multi_shop_staff_assignment.sql
+
       - name: Run cloud staff management tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/011_cloud_staff_management.sql
 

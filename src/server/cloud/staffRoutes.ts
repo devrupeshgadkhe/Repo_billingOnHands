@@ -17,6 +17,13 @@ interface StaffRecord {
   created_at: Date | string;
 }
 
+interface AssignableStaffRecord {
+  user_id: string;
+  username: string;
+  display_name: string;
+  assigned_shop_count: number;
+}
+
 function validPassword(value: unknown): value is string {
   return typeof value === "string" && value.length >= 12 && Buffer.byteLength(value, "utf8") <= 1_024;
 }
@@ -47,6 +54,37 @@ export function createStaffRouter(pool: CloudPgPool) {
             [tenantId, shopId]
           );
           return result.rows;
+        }
+      );
+
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ staff });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/tenants/:tenantId/shops/:shopId/staff/assignable", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      if (!UUID_PATTERN.test(tenantId) || !UUID_PATTERN.test(shopId)) {
+        res.status(400).json({ error: "Valid tenant and shop IDs are required." });
+        return;
+      }
+
+      const staff = await withAuthorizedShopTransaction(
+        pool,
+        { userId: String(res.locals.cloudUserId), tenantId, shopId },
+        "staff.manage",
+        async client => {
+          const result = await client.query<AssignableStaffRecord>(
+            "SELECT * FROM app_private.list_assignable_shop_staff($1, $2)",
+            [tenantId, shopId]
+          );
+          return result.rows.map(row => ({
+            ...row,
+            assigned_shop_count: Number(row.assigned_shop_count)
+          }));
         }
       );
 
@@ -117,6 +155,45 @@ export function createStaffRouter(pool: CloudPgPool) {
         res.status(409).json({ error: "This username is already registered. Choose another username." });
         return;
       }
+      next(error);
+    }
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/staff/:userId/assign", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, userId } = req.params;
+      if (!UUID_PATTERN.test(tenantId) || !UUID_PATTERN.test(shopId) || !UUID_PATTERN.test(userId)) {
+        res.status(400).json({ error: "Valid tenant, shop and employee IDs are required." });
+        return;
+      }
+      const body = req.body as Record<string, unknown> | null;
+      if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).some(key => key !== "role") ||
+        typeof body.role !== "string" || !STAFF_ROLES.has(body.role)) {
+        res.status(400).json({ error: "A valid shop role is required." });
+        return;
+      }
+
+      const staff = await withAuthorizedShopTransaction(
+        pool,
+        { userId: String(res.locals.cloudUserId), tenantId, shopId },
+        "staff.manage",
+        async client => {
+          const result = await client.query<StaffRecord>(
+            "SELECT * FROM app_private.assign_existing_shop_staff($1, $2)",
+            [userId, body.role]
+          );
+          return result.rows[0] ?? null;
+        }
+      );
+
+      if (!staff) {
+        res.status(404).json({ error: "Employee could not be assigned to this shop." });
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.status(201).json({ staff });
+    } catch (error) {
       next(error);
     }
   });
