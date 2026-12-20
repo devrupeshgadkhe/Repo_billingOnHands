@@ -97,6 +97,129 @@ export function resolveBootstrapSyncCursor(
   return Math.max(safeCurrent, bootstrapSeq);
 }
 
+export interface CloudSyncPullChange {
+  syncSeq: number;
+  mutationId: string | null;
+  deviceId: string | null;
+  entityType: string;
+  entityId: string;
+  operation: "upsert" | "post" | "void" | "adjust" | "bootstrap";
+  version: number;
+  payload: Record<string, unknown>;
+  occurredAt: string;
+}
+
+export interface CloudSyncPullBatchResult {
+  valid: boolean;
+  changes: CloudSyncPullChange[];
+  nextSeq: number;
+  hasMore: boolean;
+  errorCode: string | null;
+}
+
+/**
+ * Validate an entire cloud pull page before the caller mutates local JSON.
+ * The cursor advances only to the last validated row, never to an untrusted
+ * response-level latestSeq. A malformed page is rejected atomically.
+ */
+export function validateCloudSyncPullBatch(
+  currentSeq: number,
+  response: unknown,
+  maxChanges = 100
+): CloudSyncPullBatchResult {
+  const safeCurrent = Number.isSafeInteger(currentSeq) && currentSeq >= 0 ? currentSeq : 0;
+  const invalid = (errorCode: string): CloudSyncPullBatchResult => ({
+    valid: false,
+    changes: [],
+    nextSeq: safeCurrent,
+    hasMore: false,
+    errorCode
+  });
+
+  if (!Number.isSafeInteger(maxChanges) || maxChanges < 1 || maxChanges > 500) {
+    return invalid("INVALID_PULL_LIMIT");
+  }
+  if (!response || typeof response !== "object" || Array.isArray(response)) {
+    return invalid("INVALID_PULL_RESPONSE");
+  }
+
+  const body = response as Record<string, unknown>;
+  if (
+    (body.afterSeq !== undefined && body.afterSeq !== safeCurrent) ||
+    !Array.isArray(body.changes) ||
+    typeof body.hasMore !== "boolean"
+  ) {
+    return invalid("INVALID_PULL_RESPONSE");
+  }
+  if (body.changes.length > maxChanges) {
+    return invalid("PULL_BATCH_TOO_LARGE");
+  }
+
+  const allowedOperations = new Set(["upsert", "post", "void", "adjust", "bootstrap"]);
+  const changes: CloudSyncPullChange[] = [];
+  let previousSeq = safeCurrent;
+
+  for (const candidate of body.changes) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      return invalid("INVALID_PULL_CHANGE");
+    }
+    const row = candidate as Record<string, unknown>;
+    if (
+      typeof row.syncSeq !== "number" ||
+      !Number.isSafeInteger(row.syncSeq) ||
+      row.syncSeq <= previousSeq ||
+      (row.mutationId !== null && typeof row.mutationId !== "string") ||
+      (row.deviceId !== null && typeof row.deviceId !== "string") ||
+      typeof row.entityType !== "string" ||
+      !row.entityType.trim() ||
+      typeof row.entityId !== "string" ||
+      !row.entityId.trim() ||
+      typeof row.operation !== "string" ||
+      !allowedOperations.has(row.operation) ||
+      typeof row.version !== "number" ||
+      !Number.isSafeInteger(row.version) ||
+      row.version < 0 ||
+      !row.payload ||
+      typeof row.payload !== "object" ||
+      Array.isArray(row.payload) ||
+      typeof row.occurredAt !== "string"
+    ) {
+      return invalid("INVALID_PULL_CHANGE");
+    }
+
+    changes.push({
+      syncSeq: row.syncSeq,
+      mutationId: row.mutationId as string | null,
+      deviceId: row.deviceId as string | null,
+      entityType: row.entityType,
+      entityId: row.entityId,
+      operation: row.operation as CloudSyncPullChange["operation"],
+      version: row.version,
+      payload: row.payload as Record<string, unknown>,
+      occurredAt: row.occurredAt
+    });
+    previousSeq = row.syncSeq;
+  }
+
+  const expectedLatest = changes.length > 0 ? previousSeq : safeCurrent;
+  if (
+    typeof body.latestSeq !== "number" ||
+    !Number.isSafeInteger(body.latestSeq) ||
+    body.latestSeq !== expectedLatest ||
+    (body.hasMore === true && changes.length === 0)
+  ) {
+    return invalid("INVALID_PULL_CURSOR");
+  }
+
+  return {
+    valid: true,
+    changes,
+    nextSeq: expectedLatest,
+    hasMore: body.hasMore,
+    errorCode: null
+  };
+}
+
 function resolveWithinDir(baseDir: string, fileName: string): string {
   const resolvedBase = path.resolve(baseDir);
   const resolvedTarget = path.resolve(resolvedBase, fileName);
