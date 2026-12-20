@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgClient, CloudPgPool } from "./tenantTransaction.ts";
@@ -41,7 +41,7 @@ async function isRestaurantShop(client: CloudPgClient, tenantId: string, shopId:
   return result.rows[0]?.business_type === "restaurant";
 }
 
-export function createRestaurantRouter(pool: CloudPgPool) {
+export function createRestaurantRouter(pool: CloudPgPool, sessionMiddleware: RequestHandler = createCloudSessionMiddleware(pool)) {
   const router = Router();
 
   // Public Guest Table Digital Menu (Strictly tenant & shop isolated)
@@ -124,7 +124,7 @@ export function createRestaurantRouter(pool: CloudPgPool) {
     }
   });
 
-  router.use(createCloudSessionMiddleware(pool));
+  router.use(sessionMiddleware);
 
   router.post("/tenants/:tenantId/shops/:shopId/restaurant/tables", async (req, res, next) => {
     try {
