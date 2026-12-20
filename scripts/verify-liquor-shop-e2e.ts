@@ -94,8 +94,10 @@ async function clickSidebarTab(page: any, tabId: string): Promise<void> {
     if (!menu) throw new Error("Sidebar navigation scroll container was not found.");
     const menuRect = menu.getBoundingClientRect();
     const itemRect = element.getBoundingClientRect();
-    menu.scrollTop += itemRect.top - menuRect.top - Math.max(0, (menu.clientHeight - itemRect.height) / 2);
+    const targetTop = menu.scrollTop + itemRect.top - menuRect.top - Math.max(0, (menu.clientHeight - itemRect.height) / 2);
+    menu.scrollTo({ top: Math.max(0, targetTop), behavior: "instant" });
   });
+  await button.scrollIntoViewIfNeeded();
   await page.waitForTimeout(60);
   await button.click({ timeout: 10000 });
 }
@@ -592,7 +594,10 @@ async function runFullLiquorShopE2E(browser: any, port: number) {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const mobileTab of ["liquor_dashboard", "liquor_products", "liquor_purchase_entry", "liquor_wholesale_sales", "liquor_counter_sales", "liquor_daily_closing", "liquor_reports"]) {
       await page.locator("#v-mobile-menu-trigger").click();
-      await page.waitForTimeout(350);
+      await page.waitForFunction(() => {
+        const sidebar = document.querySelector<HTMLElement>("#v-sidebar");
+        return !!sidebar && sidebar.getBoundingClientRect().left >= -1;
+      }, { timeout: 5000 });
       await clickSidebarTab(page, mobileTab);
       await page.waitForTimeout(180);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
