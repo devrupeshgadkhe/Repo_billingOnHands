@@ -739,3 +739,37 @@ Validation state:
 - Latest API integration and browser E2E runs are being rerun after fixes discovered by the new Service Centre test coverage. Do not mark this module release-ready until the latest runs complete successfully.
 
 Scope remains unchanged: no main/pre-production changes, no production deployment, no live cloud DB/resource creation, and no installer/release changes. Local/offline Electron persistence remains separate.
+
+
+## Current implementation status — 2026-12-20
+
+This addendum supersedes earlier statements in this document that described Phase 2 as design-only or said that no application source changes had been made. Those statements remain a historical record of the 2026-12-03 audit, not the current repository state.
+
+### Verified repository changes
+
+- The cloud-only Express application and PostgreSQL access path are implemented separately from the local Electron/JSON server. The cloud application does not import the local server or Electron persistence layer.
+- PostgreSQL migrations now include the reviewed tenant/shop identity, membership, session, RLS, role ownership, username authentication, staff management and multi-shop staff assignment work through migration 021.
+- New cloud enrollment and login support username-based identity with optional email; legacy email login compatibility is retained.
+- Cloud staff APIs support employee creation, role/status changes, password reset with session revocation, and assigning an existing employee to another shop within the same tenant.
+- Shop role capabilities have a regression-tested default matrix. The viewer role has explicit read-only regression coverage.
+- Cloud PostgreSQL connections require certificate-verified TLS. Startup validates that the database login is a dedicated least-privilege login inheriting the reviewed runtime role and rejects privileged memberships, elevated role attributes, application-table ownership and schema/database creation privileges.
+- Cloud API route groups now cover tenant context, shop profile, parties, catalog/stock, liquor workflows, invoices, finance, restaurant, service-centre, sync and staff operations. This is a partial cloud migration, not proof that every local feature has a cloud equivalent.
+- The legacy shared serverless JSON workspace and unrestricted legacy `/api/db` path are disabled by default in the Vercel cloud boundary. Legacy Vercel POS/QR/developer-enrollment routes remain unavailable until they are migrated to secure cloud APIs.
+- Local JSON write failures now propagate instead of being silently reported as successful persistence.
+
+### Latest verified validation
+
+- PR #21 (`fix(cloud): enforce least-privilege PostgreSQL runtime login`) merged to `main` as `1de6785e1e7e93627da91189c9f3f749cd46e42c`.
+- The final PR #21 head `9e34fd2839032a268ce5fd02c2d083044d2c66de` passed Cloud Foundation lint/tests/build and PostgreSQL 15 and PostgreSQL 16 authentication integration workflows.
+- Earlier PostgreSQL 15/16 schema and RLS workflows validate migrations and tenant/shop isolation fixtures. These are disposable CI databases, not a production database.
+- Vercel preview deployment was blocked by the account's daily deployment quota (`api-deployments-free-per-day`). This is an external deployment limit; it does not establish that a live cloud deployment is healthy.
+
+### Remaining release and production gates
+
+- No production Supabase/Neon database, production credentials, or customer-data migration has been verified by this repository work.
+- Cloud runtime credentials and the actual provider-side role grants must be configured and verified before deployment. A passing disposable CI fixture does not prove that an external managed database has the correct login grants.
+- The RLS GUC context is established by trusted server transaction code and is a second isolation layer; custom PostgreSQL GUC values are not an independent identity boundary against arbitrary SQL execution. Continue parameterized-query review and injection testing.
+- Business posting completeness remains partial: invoice/payment/stock/ledger atomicity, idempotency replay, document sequencing, reconciliation and concurrency need end-to-end fixture coverage per workflow.
+- Backups, restore drills, operational monitoring, quotas, audit retention, support procedures and production data export/deletion remain production gates.
+- The original Electron offline JSON persistence and installed-customer data must remain supported. Cloud migration must not silently convert local-only installs or move customer data.
+- Do not claim the cloud SaaS is production-ready or deployed until a real managed database, runtime role, secrets, deployment, readiness checks, backup/restore and pilot acceptance are verified.
