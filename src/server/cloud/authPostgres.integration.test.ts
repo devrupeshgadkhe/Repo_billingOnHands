@@ -232,7 +232,15 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const restaurantShopId = restaurantShopInsert.rows[0]?.id;
     assert.ok(restaurantShopId);
     await adminPool.query("INSERT INTO public.shop_memberships(tenant_id,shop_id,user_id,role,status) VALUES($1,$2,$3,'shop_owner','active')", [tenantId, restaurantShopId, userId]);
+    const staffTargetShopInsert = await adminPool.query<{ id: string }>(
+      "INSERT INTO public.shops(tenant_id,name,code,business_type,status) VALUES($1,$2,$3,'general','active') RETURNING id",
+      [tenantId, "Staff Target Integration Shop", "STAFF-TARGET"]
+    );
+    const staffTargetShopId = staffTargetShopInsert.rows[0]?.id;
+    assert.ok(staffTargetShopId);
+    await adminPool.query("INSERT INTO public.shop_memberships(tenant_id,shop_id,user_id,role,status) VALUES($1,$2,$3,'shop_owner','active')", [tenantId, staffTargetShopId, userId]);
     await adminPool.query("INSERT INTO public.business_profiles(tenant_id,shop_id,legal_name,display_name,gstin,state) VALUES($1,$2,'Restaurant Legal','Restaurant Test','27AAAAA1111A1Z1','Maharashtra')", [tenantId, restaurantShopId]);
+    await adminPool.query("INSERT INTO public.business_profiles(tenant_id,shop_id,legal_name,display_name,state) VALUES($1,$2,'Staff Target Legal','Staff Target Test','Maharashtra')", [tenantId, staffTargetShopId]);
     const restaurantGodown = await adminPool.query<{ id: string }>("INSERT INTO public.godowns(tenant_id,shop_id,name,is_default) VALUES($1,$2,'Restaurant Main',true) RETURNING id", [tenantId, restaurantShopId]);
     const restaurantGodownId = restaurantGodown.rows[0]?.id;
     assert.ok(restaurantGodownId);
@@ -402,7 +410,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
 
     // The owner can attach this same employee to another shop in the same tenant,
     // choose a different shop role, and preserve the employee's existing login.
-    const generalShopStaffBase = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/staff";
+    const generalShopStaffBase = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + staffTargetShopId + "/staff";
     const assignableStaffResponse = await fetch(generalShopStaffBase + "/assignable", {
       headers: restaurantHeaders
     });
@@ -436,10 +444,10 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     };
     assert.equal(refreshedStaffShops.shops.length, 2);
     assert.ok(refreshedStaffShops.shops.some(shop => shop.shop_id === restaurantShopId && shop.shop_role === "cashier"));
-    assert.ok(refreshedStaffShops.shops.some(shop => shop.shop_id === shopId && shop.shop_role === "viewer"));
+    assert.ok(refreshedStaffShops.shops.some(shop => shop.shop_id === staffTargetShopId && shop.shop_role === "viewer"));
 
     const assignedShopProfileResponse = await fetch(
-      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + staffTargetShopId + "/profile",
       { headers: { cookie: "__Host-boh_session=" + staffSessionToken } }
     );
     assert.equal(assignedShopProfileResponse.status, 200);
@@ -578,9 +586,10 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const shopList = await shopListResponse.json() as {
       shops: Array<{ shop_id: string; shop_name: string }>;
     };
-    assert.equal(shopList.shops.length, 2);
+    assert.equal(shopList.shops.length, 3);
     assert.ok(shopList.shops.some(shop => shop.shop_id === shopId));
     assert.ok(shopList.shops.some(shop => shop.shop_id === restaurantShopId));
+    assert.ok(shopList.shops.some(shop => shop.shop_id === staffTargetShopId));
 
     const foreignTenantResponse = await fetch(
       baseUrl + "/api/context/tenants/" + foreignTenantId + "/shops",
