@@ -70,15 +70,11 @@ async function main() {
 
       const fullPath = path.join(sqlDir, file);
       const rawSql = fs.readFileSync(fullPath, "utf8");
-      // Supabase cloud Postgres manages database roles and table ownership internally;
-      // strip complete CREATE ROLE, ALTER ... OWNER TO, and SET ROLE statements cleanly.
-      const sql = rawSql
-        .replace(/^\s*CREATE\s+ROLE\b[^;]*;\s*$/gim, "")
-        .replace(/^\s*SET\s+ROLE\b[^;]*;\s*$/gim, "")
-        .replace(/^\s*ALTER\s+(?:FUNCTION|TABLE|SCHEMA|SEQUENCE|VIEW)\b[^;]*\bOWNER\s+TO\b[^;]*;\s*$/gim, "");
-
+      // Preserve role provisioning and SECURITY DEFINER ownership statements.
+      // Removing these statements can leave privileged functions owned by the
+      // migration login instead of the narrowly-scoped RLS guard role.
       console.log(`[apply] ${file}...`);
-      await pool.query(sql);
+      await pool.query(rawSql);
       await pool.query(
         "INSERT INTO public._boh_schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING",
         [file]
@@ -86,6 +82,47 @@ async function main() {
       console.log(`[done]  ${file}`);
     }
 
+    // Fail closed unless the managed database has the exact least-privilege
+    // roles and every SECURITY DEFINER helper is owned by billing_rls_guard.
+    const roleResult = await pool.query<{
+      rolname: string;
+      rolsuper: boolean;
+      rolbypassrls: boolean;
+      rolcanlogin: boolean;
+    }>(
+      "SELECT rolname, rolsuper, rolbypassrls, rolcanlogin " +
+        "FROM pg_roles WHERE rolname = ANY($1::text[])",
+      [["billing_migration_owner", "billing_rls_guard", "billing_app_runtime"]]
+    );
+    const roles = new Map(roleResult.rows.map(role => [role.rolname, role]));
+    const migrationOwner = roles.get("billing_migration_owner");
+    const guard = roles.get("billing_rls_guard");
+    const runtime = roles.get("billing_app_runtime");
+
+    if (!migrationOwner || migrationOwner.rolsuper || migrationOwner.rolcanlogin || migrationOwner.rolbypassrls) {
+      throw new Error("Database role check failed: billing_migration_owner must be NOLOGIN, NOBYPASSRLS and non-superuser.");
+    }
+    if (!guard || guard.rolsuper || guard.rolcanlogin || !guard.rolbypassrls) {
+      throw new Error("Database role check failed: billing_rls_guard must be NOLOGIN, BYPASSRLS and non-superuser.");
+    }
+    if (!runtime || runtime.rolsuper || runtime.rolcanlogin || runtime.rolbypassrls) {
+      throw new Error("Database role check failed: billing_app_runtime must be NOLOGIN, NOBYPASSRLS and non-superuser.");
+    }
+
+    const unsafeFunctions = await pool.query<{ signature: string; owner: string }>(
+      "SELECT p.oid::regprocedure::text AS signature, r.rolname AS owner " +
+        "FROM pg_proc p " +
+        "JOIN pg_namespace n ON n.oid = p.pronamespace " +
+        "JOIN pg_roles r ON r.oid = p.proowner " +
+        "WHERE n.nspname = 'app_private' AND p.prosecdef AND r.rolname <> 'billing_rls_guard' " +
+        "ORDER BY p.oid::regprocedure::text"
+    );
+    if (unsafeFunctions.rows.length > 0) {
+      const summary = unsafeFunctions.rows.map(row => `${row.signature} (owner: ${row.owner})`).join(", ");
+      throw new Error("SECURITY DEFINER ownership check failed; expected billing_rls_guard: " + summary);
+    }
+
+    console.log("Database role and SECURITY DEFINER ownership checks passed.");
     console.log("All SQL migrations are up to date.");
   } finally {
     await pool.end();
