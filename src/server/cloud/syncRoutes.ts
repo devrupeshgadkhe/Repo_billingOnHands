@@ -280,9 +280,9 @@ export function createSyncRouter(pool: CloudPgPool) {
         return;
       }
 
-      const deviceId = typeof req.query.deviceId === "string" ? req.query.deviceId.trim() : null;
-      if (deviceId && !DEVICE_ID_PATTERN.test(deviceId)) {
-        res.status(400).json({ error: "deviceId query parameter is invalid." });
+      const deviceId = typeof req.query.deviceId === "string" ? req.query.deviceId.trim() : "";
+      if (!DEVICE_ID_PATTERN.test(deviceId)) {
+        res.status(400).json({ error: "A valid registered deviceId query parameter is required." });
         return;
       }
       const excludeSelf = req.query.excludeSelf === "1" || req.query.excludeSelf === "true";
@@ -301,7 +301,7 @@ export function createSyncRouter(pool: CloudPgPool) {
       );
 
       res.setHeader("Cache-Control", "no-store");
-      res.json(result);
+      res.status(result.status).json(result.body);
     } catch (error) {
       next(error);
     }

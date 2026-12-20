@@ -743,8 +743,25 @@ export async function pushSyncBatchInTransaction(
 export async function pullSyncDeltaInTransaction(
   client: CloudPgClient,
   context: { tenantId: string; shopId: string },
-  params: { afterSeq: number; limit: number; deviceId?: string | null; excludeSelf?: boolean }
-): Promise<Record<string, unknown>> {
+  params: { afterSeq: number; limit: number; deviceId: string; excludeSelf?: boolean }
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const device = await client.query<{ status: string }>(
+    "SELECT status FROM public.client_sync_devices WHERE tenant_id = $1 AND shop_id = $2 AND device_id = $3 LIMIT 1",
+    [context.tenantId, context.shopId, params.deviceId]
+  );
+  if (!device.rows[0]) {
+    return {
+      status: 403,
+      body: { error: "This device is not registered for cloud sync.", code: "DEVICE_NOT_REGISTERED" }
+    };
+  }
+  if (device.rows[0].status === "revoked") {
+    return { status: 403, body: { error: "This sync device has been revoked.", code: "DEVICE_REVOKED" } };
+  }
+  if (device.rows[0].status !== "active") {
+    return { status: 403, body: { error: "This sync device is not active.", code: "DEVICE_INACTIVE" } };
+  }
+
   const rows = await client.query<{
     sync_seq: string | number;
     mutation_id: string | null;
@@ -766,8 +783,8 @@ export async function pullSyncDeltaInTransaction(
       context.shopId,
       params.afterSeq,
       params.limit + 1,
-      Boolean(params.excludeSelf && params.deviceId),
-      params.deviceId ?? ""
+      Boolean(params.excludeSelf),
+      params.deviceId
     ]
   );
 
@@ -784,6 +801,8 @@ export async function pullSyncDeltaInTransaction(
   }
 
   return {
+    status: 200,
+    body: {
     tenantId: context.tenantId,
     shopId: context.shopId,
     afterSeq: params.afterSeq,
@@ -800,5 +819,6 @@ export async function pullSyncDeltaInTransaction(
       payload: row.payload,
       occurredAt: row.occurred_at
     }))
+    }
   };
 }
