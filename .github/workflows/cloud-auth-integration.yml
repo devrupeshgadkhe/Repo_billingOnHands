@@ -31,7 +31,7 @@ jobs:
   cloud-auth-postgres:
     name: Cloud auth integration — PostgreSQL ${{ matrix.postgres }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -97,6 +97,15 @@ jobs:
 
       - name: Build standalone cloud API bundle
         run: npm run build:cloud
+
+      - name: Build web application for cloud browser regression tests
+        run: npm run build
+
+      - name: Install Chromium for cloud browser regression tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Run cloud business workflow browser tests
+        run: npm run test:e2e:cloud
 
       - name: Run tenant and shop discovery isolation tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/006_tenant_discovery_functions.sql
