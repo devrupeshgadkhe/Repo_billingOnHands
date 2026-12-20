@@ -5797,8 +5797,9 @@ function executeMunimjiUniversalCrud(
       const commandText = String(text || "").toLowerCase();
       const explicitlyMarkingCleaned =
         act.includes("MARK_TABLE_CLEANED") ||
-        /\\b(?:mark|set|make)\\b.*\\bclean(?:ed)?\\b/.test(commandText) ||
-        /\\bclean\\s+table\\b/.test(commandText);
+        ((commandText.includes("mark") || commandText.includes("set") || commandText.includes("make")) &&
+          (commandText.includes("cleaned") || commandText.includes(" as clean"))) ||
+        commandText.includes("clean table");
 
       // A completed-cleaning command must free the table even if the model
       // returns the intermediate "cleaning" state in its structured payload.
