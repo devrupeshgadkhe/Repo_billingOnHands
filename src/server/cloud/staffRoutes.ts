@@ -53,10 +53,7 @@ export function createStaffRouter(pool: CloudPgPool) {
             "SELECT * FROM app_private.list_shop_staff($1, $2)",
             [tenantId, shopId]
           );
-          return result.rows.map(row => ({
-            ...row,
-            assigned_shop_count: Number(row.assigned_shop_count)
-          }));
+          return result.rows;
         }
       );
 
@@ -84,7 +81,10 @@ export function createStaffRouter(pool: CloudPgPool) {
             "SELECT * FROM app_private.list_assignable_shop_staff($1, $2)",
             [tenantId, shopId]
           );
-          return result.rows;
+          return result.rows.map(row => ({
+            ...row,
+            assigned_shop_count: Number(row.assigned_shop_count)
+          }));
         }
       );
 
