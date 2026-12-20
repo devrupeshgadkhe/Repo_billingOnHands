@@ -3,6 +3,8 @@
 BEGIN;
 
 GRANT INSERT ON public.app_users, public.tenant_memberships, public.shop_memberships TO billing_rls_guard;
+GRANT EXECUTE ON FUNCTION app_private.current_tenant_id() TO billing_rls_guard;
+GRANT EXECUTE ON FUNCTION app_private.current_shop_id() TO billing_rls_guard;
 GRANT UPDATE (role, status) ON public.shop_memberships TO billing_rls_guard;
 
 CREATE FUNCTION app_private.create_shop_staff(
