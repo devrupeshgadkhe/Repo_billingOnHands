@@ -244,7 +244,7 @@ export async function registerDeviceInTransaction(
   const tenantRow = await client.query<{ client_id: string; max_devices: number }>(
     "SELECT t.client_id, COALESCE(s.max_devices, 3) AS max_devices " +
       "FROM public.tenants t LEFT JOIN public.tenant_subscriptions s ON s.tenant_id = t.id " +
-      "WHERE t.id = $1 LIMIT 1",
+      "WHERE t.id = $1 FOR UPDATE OF t",
     [tenantId]
   );
   const tenantInfo = tenantRow.rows[0];
