@@ -559,6 +559,52 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
     assert.equal(pullBody.latestSeq, 2);
     assert.equal(pullBody.changes.length, 1);
     assert.equal(pullBody.changes[0]?.entityId, "item_1");
+
+    // Inactive and revoked devices must be denied both delta pull and push.
+    const secondDevice = state.devices.get("DEV-COUNTER-2");
+    assert.ok(secondDevice);
+    secondDevice.status = "inactive";
+
+    const inactivePullRes = await fetch(
+      `${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/pull?afterSeq=0&deviceId=DEV-COUNTER-2`,
+      { headers: { Cookie: cookieHeaders.Cookie } }
+    );
+    assert.equal(inactivePullRes.status, 403);
+    assert.equal((await inactivePullRes.json() as Record<string, unknown>).code, "DEVICE_INACTIVE");
+
+    const inactivePushRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/push`, {
+      method: "POST",
+      headers: cookieHeaders,
+      body: JSON.stringify({
+        clientId: CLIENT_ID,
+        deviceId: "DEV-COUNTER-2",
+        mutations: [{ mutationId: "mut-inactive-device-0001", entityType: "item", entityId: "item_1", operation: "upsert", payload: { name: "Blocked inactive device" } }]
+      })
+    });
+    assert.equal(inactivePushRes.status, 403);
+    assert.equal((await inactivePushRes.json() as Record<string, unknown>).code, "DEVICE_INACTIVE");
+    assert.equal(state.inbox.has("mut-inactive-device-0001"), false);
+
+    secondDevice.status = "revoked";
+    const revokedPullRes = await fetch(
+      `${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/pull?afterSeq=0&deviceId=DEV-COUNTER-2`,
+      { headers: { Cookie: cookieHeaders.Cookie } }
+    );
+    assert.equal(revokedPullRes.status, 403);
+    assert.equal((await revokedPullRes.json() as Record<string, unknown>).code, "DEVICE_REVOKED");
+
+    const revokedPushRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/push`, {
+      method: "POST",
+      headers: cookieHeaders,
+      body: JSON.stringify({
+        clientId: CLIENT_ID,
+        deviceId: "DEV-COUNTER-2",
+        mutations: [{ mutationId: "mut-revoked-device-0001", entityType: "item", entityId: "item_1", operation: "upsert", payload: { name: "Blocked revoked device" } }]
+      })
+    });
+    assert.equal(revokedPushRes.status, 403);
+    assert.equal((await revokedPushRes.json() as Record<string, unknown>).code, "DEVICE_REVOKED");
+    assert.equal(state.inbox.has("mut-revoked-device-0001"), false);
   });
 });
 
