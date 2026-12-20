@@ -1,10 +1,10 @@
 -- Constraint-level negative tests for the draft schema.
--- Runs after 001 + 002 in a disposable test database; all fixture rows roll back.
+-- Runs after migrations 001–018 in a disposable test database; all fixture rows roll back.
 
 BEGIN;
 
-INSERT INTO tenants (id, name, slug) VALUES
-  ('10000000-0000-4000-8000-000000000001', 'Schema Test Tenant', 'schema-test-tenant');
+INSERT INTO tenants (id, name, slug, client_id) VALUES
+  ('10000000-0000-4000-8000-000000000001', 'Schema Test Tenant', 'schema-test-tenant', 'CL-SCHEMA-TEST-001');
 
 INSERT INTO app_users (id, email, password_hash, display_name) VALUES
   ('20000000-0000-4000-8000-000000000001', 'owner-a@example.invalid', 'test-hash', 'Owner A'),
