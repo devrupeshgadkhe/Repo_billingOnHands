@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - cloud-migration-phase1
+      - main
     paths:
       - "src/server/cloud/**"
       - "docs/sql/**"
