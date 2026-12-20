@@ -274,7 +274,7 @@ test("invalid credentials return a generic response", async () => {
       body: JSON.stringify({ email: "user@example.test", password: "wrong-password" })
     });
     assert.equal(response.status, 401);
-    assert.deepEqual(await response.json(), { error: "Invalid email or password." });
+    assert.deepEqual(await response.json(), { error: "Invalid username/email or password." });
   } finally {
     await app.close();
   }
