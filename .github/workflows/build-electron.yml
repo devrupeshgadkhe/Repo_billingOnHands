@@ -13,6 +13,11 @@ on:
 permissions:
   contents: write
 
+# Release jobs mutate the version and tags; never let concurrent runs race.
+concurrency:
+  group: billing-on-hand-windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -23,6 +28,15 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      # A queued push may point at an older SHA. Build the latest branch head
+      # after acquiring the release concurrency slot to avoid version-file rebases.
+      - name: Refresh to Latest Branch Head
+        shell: bash
+        run: |
+          BRANCH="${{ github.ref_name }}"
+          git fetch origin "$BRANCH"
+          git checkout -B "$BRANCH" "origin/$BRANCH"
 
       - name: Setup Node.js environment
         uses: actions/setup-node@v4
@@ -59,8 +73,8 @@ jobs:
           git commit -m "chore(release): auto-upgrade version to $APP_TAG [skip ci]" || echo "No changes to commit"
           BRANCH="${{ github.ref_name }}"
           if [ -n "$BRANCH" ]; then
-            git pull --rebase origin "$BRANCH" || true
-            git push origin "HEAD:$BRANCH" || echo "Direct push skipped; tag release will proceed"
+            git pull --rebase origin "$BRANCH"
+            git push origin "HEAD:$BRANCH"
           fi
 
       - name: Ensure Git Tag Exists for Release
@@ -68,10 +82,8 @@ jobs:
         run: |
           CLEAN_TAG=$(echo "$APP_TAG" | tr -d '\r\n[:space:]')
           echo "Tagging release with $CLEAN_TAG..."
-          git tag -d "$CLEAN_TAG" 2>/dev/null || true
-          git push origin --delete "$CLEAN_TAG" 2>/dev/null || true
           git tag -a "$CLEAN_TAG" -m "Release $CLEAN_TAG"
-          git push origin "$CLEAN_TAG" --force || true
+          git push origin "$CLEAN_TAG"
 
       - name: Build Web Application and Express Backend
         run: npm run build
