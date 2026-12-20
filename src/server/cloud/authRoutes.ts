@@ -31,7 +31,7 @@ export interface CloudAuthRouterOptions {
   rateLimiter: SharedRateLimitGate;
   authenticate?: (
     client: Parameters<typeof authenticateCloudUser>[0],
-    email: string,
+    identifier: string,
     password: string
   ) => Promise<CloudLoginResult>;
   sessionCookieName?: string;
@@ -120,8 +120,8 @@ function csrfMatches(req: Request, cookieName: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-function accountRateKey(email: string): string {
-  const digest = createHash("sha256").update(email).digest("hex");
+function accountRateKey(identifier: string): string {
+  const digest = createHash("sha256").update(identifier).digest("hex");
   return `cloud-login:account:${digest}`;
 }
 
@@ -232,21 +232,21 @@ export function createCloudAuthRouter(options: CloudAuthRouterOptions) {
         return;
       }
 
-      const body = req.body as { email?: unknown; password?: unknown } | undefined;
+      const body = req.body as { identifier?: unknown; username?: unknown; email?: unknown; password?: unknown } | undefined;
       if (
         !body ||
-        typeof body.email !== "string" ||
+        typeof (body.identifier ?? body.username ?? body.email) !== "string" ||
         typeof body.password !== "string" ||
-        !body.email.trim() ||
-        body.email.length > MAX_EMAIL_LENGTH ||
+        !String(body.identifier ?? body.username ?? body.email).trim() ||
+        String(body.identifier ?? body.username ?? body.email).length > MAX_EMAIL_LENGTH ||
         !body.password ||
         Buffer.byteLength(body.password, "utf8") > MAX_PASSWORD_BYTES
       ) {
-        res.status(400).json({ error: "Email and password are required." });
+        res.status(400).json({ error: "Username/email and password are required." });
         return;
       }
 
-      const email = body.email.trim().toLowerCase();
+      const identifier = String(body.identifier ?? body.username ?? body.email).trim().toLowerCase();
       const ip = req.ip;
       if (!ip) {
         res.status(503).json({ error: "Login protection is temporarily unavailable." });
@@ -257,7 +257,7 @@ export function createCloudAuthRouter(options: CloudAuthRouterOptions) {
       try {
         limit = await applyRateLimit(options.rateLimiter, [
           `cloud-login:ip:${ip}`,
-          accountRateKey(email)
+          accountRateKey(identifier)
         ]);
       } catch {
         res.status(503).json({ error: "Login protection is temporarily unavailable." });
@@ -270,7 +270,7 @@ export function createCloudAuthRouter(options: CloudAuthRouterOptions) {
       }
 
       const result = await withCloudTransaction(options.pool, (client) =>
-        authenticate(client, email, body.password as string)
+        authenticate(client, identifier, body.password as string)
       );
 
       const csrfToken = createCsrfToken();
@@ -302,7 +302,7 @@ export function createCloudAuthRouter(options: CloudAuthRouterOptions) {
         error instanceof Error &&
         error.name === "CloudAuthenticationError"
       ) {
-        res.status(401).json({ error: "Invalid email or password." });
+        res.status(401).json({ error: "Invalid username/email or password." });
         return;
       }
       next(error);
