@@ -597,7 +597,7 @@ async function runFullLiquorShopE2E(browser: any, port: number) {
       await page.waitForFunction(() => {
         const sidebar = document.querySelector<HTMLElement>("#v-sidebar");
         return !!sidebar && sidebar.getBoundingClientRect().left >= -1;
-      }, { timeout: 5000 });
+      }, undefined, { timeout: 5000 });
       await clickSidebarTab(page, mobileTab);
       await page.waitForTimeout(180);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
