@@ -34,7 +34,7 @@ test("restaurant order totals are calculated with two-decimal rounding", () => {
 import express from "express";
 import type { AddressInfo } from "node:net";
 import { createRestaurantRouter } from "./restaurantRoutes.ts";
-import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
+import { CloudAuthorizationError, type CloudPgClient, type CloudPgPool, type CloudQueryResult } from "./tenantTransaction.ts";
 
 const routeTenantId = "10000000-0000-4000-8000-000000000001";
 const routeShopId = "20000000-0000-4000-8000-000000000001";
@@ -93,7 +93,7 @@ async function postRestaurantCheckout(role: string) {
   };
   app.use(createRestaurantRouter(pool, testSession));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    res.status(500).json({ error: error instanceof Error ? error.message : "unexpected error" });
+    res.status(error instanceof CloudAuthorizationError ? 403 : 500).json({ error: error instanceof Error ? error.message : "unexpected error" });
   });
   const server = app.listen(0, "127.0.0.1");
   try {
