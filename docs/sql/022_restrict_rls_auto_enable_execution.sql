@@ -1,8 +1,14 @@
 -- Migration 022: restrict the automatic RLS event-trigger function to trusted database administration.
--- The event trigger remains enabled for CREATE TABLE commands in public.
--- Direct RPC execution by anon/authenticated is unnecessary and must not be exposed.
+-- Some managed environments install this helper outside the application migration set.
+-- Revoke direct RPC execution when present; keep its event-trigger binding unchanged.
 BEGIN;
 
-REVOKE EXECUTE ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated;
+DO $migration$
+BEGIN
+  IF to_regprocedure('public.rls_auto_enable()') IS NOT NULL THEN
+    EXECUTE 'REVOKE EXECUTE ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated';
+  END IF;
+END;
+$migration$;
 
 COMMIT;
