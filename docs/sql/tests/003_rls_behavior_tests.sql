@@ -1,4 +1,4 @@
--- RLS behavior tests. Run after 001-004 on a disposable PostgreSQL database.
+-- RLS behavior tests. Run after migrations 001–018 on disposable PostgreSQL.
 -- Fixtures are isolated and synthetic. Assertions run as billing_app_runtime.
 \set ON_ERROR_STOP on
 
@@ -19,7 +19,12 @@ DECLARE
     'quotation_charges','delivery_challans','challan_lines','challan_charges',
     'stock_transfers','stock_transfer_lines','restaurant_order_charges',
     'document_number_sequences','migration_record_mappings','migration_runs',
-    'app_sessions','app_password_reset_tokens'
+    'app_sessions','app_password_reset_tokens',
+    'tenant_subscriptions','client_sync_devices','sync_shop_watermarks','sync_inbox',
+    'sync_change_log','shop_sync_snapshots','liquor_wholesale_sales',
+    'liquor_wholesale_sale_lines','liquor_rate_overrides','liquor_returns',
+    'liquor_payments','kitchen_stock_issues','platform_admins',
+    'developer_enrollments_registry','developer_issued_licenses'
   ];
   missing text[];
   unclassified text[];
@@ -65,6 +70,18 @@ BEGIN
     RAISE EXCEPTION 'Membership helper must be owned by billing_rls_guard';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    JOIN pg_roles r ON r.oid = p.proowner
+    WHERE n.nspname = 'app_private'
+      AND p.prosecdef
+      AND r.rolname <> 'billing_rls_guard'
+  ) THEN
+    RAISE EXCEPTION 'Every SECURITY DEFINER function in app_private must be owned by billing_rls_guard';
+  END IF;
+
   IF has_table_privilege('billing_app_runtime','public.app_users','SELECT')
      OR has_table_privilege('billing_app_runtime','public.app_password_reset_tokens','SELECT')
      OR has_table_privilege('billing_app_runtime','public.shop_memberships','INSERT')
@@ -74,9 +91,9 @@ BEGIN
 END $$;
 
 -- Seed two tenants, three shops, three users, and two shop memberships.
-INSERT INTO public.tenants(id,name,slug,status) VALUES
- ('10000000-0000-0000-0000-000000000001','Tenant A','tenant-a','active'),
- ('20000000-0000-0000-0000-000000000002','Tenant B','tenant-b','active');
+INSERT INTO public.tenants(id,name,slug,client_id,status) VALUES
+ ('10000000-0000-0000-0000-000000000001','Tenant A','tenant-a','CL-RLS-TENANT-A','active'),
+ ('20000000-0000-0000-0000-000000000002','Tenant B','tenant-b','CL-RLS-TENANT-B','active');
 
 INSERT INTO public.app_users(id,email,password_hash,display_name) VALUES
  ('a0000000-0000-0000-0000-000000000001','a@example.test','$argon2id$fixture','User A'),
@@ -316,4 +333,4 @@ COMMIT;
 
 RESET ROLE;
 
--- Keep this inventory synchronized with every CREATE TABLE in drafts 001-003.
+-- Keep this inventory synchronized with every public table created by migrations 001-017.

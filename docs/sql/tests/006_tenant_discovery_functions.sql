@@ -7,9 +7,9 @@ VALUES
  ('a1000000-0000-4000-8000-000000000001','ctx-a@example.test','$argon2id$test','Context A','active'),
  ('b1000000-0000-4000-8000-000000000002','ctx-b@example.test','$argon2id$test','Context B','active');
 
-INSERT INTO public.tenants(id,name,slug,status) VALUES
- ('a2000000-0000-4000-8000-000000000001','Tenant A','tenant-a-ctx','active'),
- ('b2000000-0000-4000-8000-000000000002','Tenant B','tenant-b-ctx','active');
+INSERT INTO public.tenants(id,name,slug,client_id,status) VALUES
+ ('a2000000-0000-4000-8000-000000000001','Tenant A','tenant-a-ctx','CL-CTX-TENANT-A','active'),
+ ('b2000000-0000-4000-8000-000000000002','Tenant B','tenant-b-ctx','CL-CTX-TENANT-B','active');
 
 INSERT INTO public.tenant_memberships(tenant_id,user_id,role,status) VALUES
  ('a2000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000001','owner','active'),

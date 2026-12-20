@@ -177,14 +177,14 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.ok(userId);
 
     const tenantInsert = await adminPool.query<{ id: string }>(
-      "INSERT INTO public.tenants(name, slug, status) VALUES ($1, $2, 'active') RETURNING id",
-      ["Cloud Auth Tenant", "cloud-auth-tenant-integration"]
+      "INSERT INTO public.tenants(name, slug, client_id, status) VALUES ($1, $2, $3, 'active') RETURNING id",
+      ["Cloud Auth Tenant", "cloud-auth-tenant-integration", "CL-AUTH-INT-001"]
     );
     const tenantId = tenantInsert.rows[0]?.id;
     assert.ok(tenantId);
     const foreignTenantInsert = await adminPool.query<{ id: string }>(
-      "INSERT INTO public.tenants(name, slug, status) VALUES ($1, $2, 'active') RETURNING id",
-      ["Foreign Tenant", "foreign-tenant-integration"]
+      "INSERT INTO public.tenants(name, slug, client_id, status) VALUES ($1, $2, $3, 'active') RETURNING id",
+      ["Foreign Tenant", "foreign-tenant-integration", "CL-AUTH-INT-002"]
     );
     const foreignTenantId = foreignTenantInsert.rows[0]?.id;
     assert.ok(foreignTenantId);
