@@ -108,3 +108,38 @@ test("non-GST running total excludes line tax but retains extra charges", () => 
   );
   assert.equal(total, 215);
 });
+
+
+test("legacy occupied table snapshots migrate into canonical running-order fields", () => {
+  const table = sanitizeRestaurantTable({
+    id: "table-legacy-1",
+    tableNumber: "T-9",
+    capacity: 4,
+    status: "occupied",
+    currentOrderInvoiceNumber: "INV-LEGACY-9",
+    currentOrderItems: [{
+      itemId: "legacy-dish",
+      itemName: "Legacy Thali",
+      quantity: 2,
+      price: 125,
+      gstRate: 5
+    }],
+    currentOrderExtraCharges: [{ title: "Packing", amount: 10 }],
+    currentOrderNotes: "Less spicy",
+    currentOrderDraft: {
+      partyName: "Legacy Guest",
+      selectedPartyId: "walkin_customer",
+      billingMode: "gst"
+    },
+    currentOrderTotal: 272.5
+  });
+
+  assert.equal(table.runningItems?.length, 1);
+  assert.equal(table.runningItems?.[0].itemName, "Legacy Thali");
+  assert.equal(table.runningItems?.[0].customPrice, 125);
+  assert.deepEqual(table.runningExtraCharges, [{ title: "Packing", amount: 10 }]);
+  assert.equal(table.runningNotes, "Less spicy");
+  assert.equal(table.runningPartyName, "Legacy Guest");
+  assert.equal(table.runningPartyId, "walkin_customer");
+  assert.equal(table.currentOrderTotal, 272.5);
+});

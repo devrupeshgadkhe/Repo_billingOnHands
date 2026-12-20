@@ -4957,7 +4957,7 @@ app.post("/api/munimji/process", async (req, res) => {
         currentOrderInvoiceNumber: t.currentOrderInvoiceNumber || undefined,
         currentOrderTotal: Number(t.currentOrderTotal || 0),
         runningItemsSummary: t.runningItemsSummary || "",
-        itemCount: Array.isArray(t.currentOrderItems) ? t.currentOrderItems.length : 0,
+        itemCount: Array.isArray(t.runningItems) ? t.runningItems.length : Array.isArray(t.currentOrderItems) ? t.currentOrderItems.length : 0,
         customerName: t.currentOrderDraft?.partyName || ""
       }));
       response.displayCards = (response.displayCards || []).filter((card: any) => card.type !== "table_list");
@@ -5806,8 +5806,11 @@ function executeMunimjiUniversalCrud(
           tbl.currentOrderDraft = undefined;
           tbl.currentOrderTotal = 0;
           tbl.runningItemsSummary = undefined;
+          tbl.runningItems = [];
           tbl.currentOrderItems = [];
+          tbl.runningExtraCharges = [];
           tbl.currentOrderExtraCharges = [];
+          tbl.runningNotes = "";
           tbl.currentOrderNotes = "";
           tbl.currentOrderUpdatedAt = undefined;
         }
@@ -5826,7 +5829,7 @@ function executeMunimjiUniversalCrud(
       const removedList: RestaurantTable[] = [];
       const blockedList: string[] = [];
       for (const target of targets) {
-        if (target.status === "occupied" && (target.currentOrderItems?.length || 0) > 0 && !payload?.force) {
+        if (target.status === "occupied" && (target.runningItems?.length || target.currentOrderItems?.length || 0) > 0 && !payload?.force) {
           blockedList.push(`${target.tableNumber} (₹${target.currentOrderTotal || 0})`);
           continue;
         }
@@ -5867,7 +5870,7 @@ function executeMunimjiUniversalCrud(
       }
 
       const isNonGstDraft = payload?.billingMode === "non_gst" || db.business?.defaultBillingMode === "non_gst";
-      const existingLines = Array.isArray(tbl.currentOrderItems) ? [...tbl.currentOrderItems] : [];
+      const existingLines = Array.isArray(tbl.runningItems) ? [...tbl.runningItems] : Array.isArray(tbl.currentOrderItems) ? [...tbl.currentOrderItems] : [];
 
       for (const reqLine of incomingLines) {
         const reqName = String(reqLine?.itemName || reqLine?.name || reqLine?.title || "").trim();
@@ -5916,7 +5919,7 @@ function executeMunimjiUniversalCrud(
         const lineTax = (lineBase * Number(l.gstRate || 0)) / 100;
         return sum + lineBase + lineTax;
       }, 0);
-      const chargesSum = (tbl.currentOrderExtraCharges || []).reduce((s: number, c: any) => s + Number(c.amount || 0), 0);
+      const chargesSum = (Array.isArray(tbl.runningExtraCharges) ? tbl.runningExtraCharges : Array.isArray(tbl.currentOrderExtraCharges) ? tbl.currentOrderExtraCharges : []).reduce((s: number, c: any) => s + Number(c.amount || 0), 0);
       const newTotal = Math.round((lineTotalsSum + chargesSum) * 100) / 100;
 
       const invNum = tbl.currentOrderInvoiceNumber || `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -5925,10 +5928,10 @@ function executeMunimjiUniversalCrud(
       tbl.status = "occupied";
       tbl.currentOrderId = tbl.currentOrderId || `ord_${tbl.id}_${Date.now()}`;
       tbl.currentOrderInvoiceNumber = invNum;
-      tbl.currentOrderItems = existingLines;
+      tbl.runningItems = existingLines;
       tbl.currentOrderTotal = newTotal;
       tbl.runningItemsSummary = existingLines.map((l: any) => `${l.quantity}x ${l.itemName || l.itemId}${l.portionLabel ? ` (${l.portionLabel})` : ""}`).join(", ");
-      tbl.currentOrderNotes = String(payload?.notes || tbl.currentOrderNotes || "");
+      tbl.runningNotes = String(payload?.notes || tbl.runningNotes || tbl.currentOrderNotes || "");
       tbl.currentOrderUpdatedAt = new Date().toISOString();
       tbl.currentOrderDraft = {
         ...(tbl.currentOrderDraft || {}),
@@ -5940,7 +5943,7 @@ function executeMunimjiUniversalCrud(
         billingMode: isNonGstDraft ? "non_gst" : "gst",
         transactionType: "sale",
         orderType: payload?.orderType || tbl.currentOrderDraft?.orderType || "dine_in",
-        notes: tbl.currentOrderNotes
+        notes: tbl.runningNotes
       };
 
       message = `Saved order on Table ${tbl.tableNumber} (${invNum}): ${tbl.runningItemsSummary} — Total ₹${newTotal}.`;
@@ -5962,7 +5965,7 @@ function executeMunimjiUniversalCrud(
       if (!tbl) {
         return { success: false, message: `Table '${tNum || payload?.tableId || ""}' not found.` };
       }
-      const runningLines = Array.isArray(tbl.currentOrderItems) ? tbl.currentOrderItems : [];
+      const runningLines = Array.isArray(tbl.runningItems) ? tbl.runningItems : Array.isArray(tbl.currentOrderItems) ? tbl.currentOrderItems : [];
       if (runningLines.length === 0) {
         return { success: false, message: `Table ${tbl.tableNumber} has no running order items to settle.` };
       }
@@ -6003,7 +6006,7 @@ function executeMunimjiUniversalCrud(
 
       const subtotal = Math.round(invoiceItems.reduce((s: number, it: any) => s + it.amountBeforeTax, 0) * 100) / 100;
       const taxAmount = Math.round(invoiceItems.reduce((s: number, it: any) => s + it.taxAmount, 0) * 100) / 100;
-      const extraCharges = Array.isArray(tbl.currentOrderExtraCharges) ? tbl.currentOrderExtraCharges : [];
+      const extraCharges = Array.isArray(tbl.runningExtraCharges) ? tbl.runningExtraCharges : Array.isArray(tbl.currentOrderExtraCharges) ? tbl.currentOrderExtraCharges : [];
       const chargesTotal = extraCharges.reduce((s: number, c: any) => s + Number(c.amount || 0), 0);
       const totalAmount = Math.round((subtotal + taxAmount + chargesTotal) * 100) / 100;
       const rawPay = String(payload?.paymentMode || payload?.paymentType || tbl.currentOrderDraft?.paymentType || "cash").toLowerCase();
@@ -6035,7 +6038,7 @@ function executeMunimjiUniversalCrud(
         tableId: tbl.id,
         tableNumber: tbl.tableNumber,
         orderType: tbl.currentOrderDraft?.orderType || "dine_in",
-        notes: tbl.currentOrderNotes || `Settled from Table ${tbl.tableNumber} via Digital Munimji`
+        notes: tbl.runningNotes || tbl.currentOrderNotes || `Settled from Table ${tbl.tableNumber} via Digital Munimji`
       };
 
       if (partyId && partyId !== "walkin_customer" && paymentType === "unpaid" && db.parties) {
@@ -6052,9 +6055,12 @@ function executeMunimjiUniversalCrud(
       tbl.currentOrderDraft = undefined;
       tbl.currentOrderTotal = 0;
       tbl.runningItemsSummary = undefined;
-      tbl.currentOrderItems = [];
-      tbl.currentOrderExtraCharges = [];
-      tbl.currentOrderNotes = "";
+      tbl.runningItems = [];
+          tbl.currentOrderItems = [];
+      tbl.runningExtraCharges = [];
+          tbl.currentOrderExtraCharges = [];
+      tbl.runningNotes = "";
+          tbl.currentOrderNotes = "";
       tbl.currentOrderUpdatedAt = undefined;
 
       message = `Settled Table ${tbl.tableNumber} bill ${invoice.invoiceNumber} (₹${totalAmount}, ${paymentType.toUpperCase()}) and marked table as Needs Cleaning.`;
@@ -6212,8 +6218,11 @@ function executeMunimjiUniversalCrud(
           linkedTable.currentOrderDraft = undefined;
           linkedTable.currentOrderTotal = 0;
           linkedTable.runningItemsSummary = undefined;
+          linkedTable.runningItems = [];
           linkedTable.currentOrderItems = [];
+          linkedTable.runningExtraCharges = [];
           linkedTable.currentOrderExtraCharges = [];
+          linkedTable.runningNotes = "";
           linkedTable.currentOrderNotes = "";
           linkedTable.currentOrderUpdatedAt = undefined;
         }

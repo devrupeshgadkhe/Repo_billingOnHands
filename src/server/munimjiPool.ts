@@ -1398,7 +1398,7 @@ export function enrichMunimjiResponseWithStoreData(
       currentOrderInvoiceNumber: t.currentOrderInvoiceNumber || undefined,
       currentOrderTotal: Number(t.currentOrderTotal || 0),
       runningItemsSummary: t.runningItemsSummary || "",
-      itemCount: Array.isArray(t.currentOrderItems) ? t.currentOrderItems.length : 0,
+      itemCount: Array.isArray(t.runningItems) ? t.runningItems.length : Array.isArray(t.currentOrderItems) ? t.currentOrderItems.length : 0,
       customerName: t.currentOrderDraft?.partyName || ""
     }));
     if (isTableCreateAction) {

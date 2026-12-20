@@ -131,7 +131,7 @@ async function callMunimji(text, language = "en") {
     db = (await fetchJson(`${BASE_URL}/api/db`)).json;
     const t7Occupied = db.tables.find((t) => String(t.tableNumber).toUpperCase() === "T-7");
     assert.equal(t7Occupied.status, "occupied", "T-7 must become occupied after saving running order");
-    assert.ok((t7Occupied.currentOrderItems || []).length >= 1, "T-7 currentOrderItems must contain saved dishes");
+    assert.ok((t7Occupied.runningItems || []).length >= 1, "T-7 currentOrderItems must contain saved dishes");
     assert.ok(Number(t7Occupied.currentOrderTotal) > 0, "T-7 currentOrderTotal must be > 0");
     assert.ok(Boolean(t7Occupied.currentOrderInvoiceNumber), "T-7 must have running invoice number");
 
@@ -164,7 +164,7 @@ async function callMunimji(text, language = "en") {
 
     const t7Cleaning = db.tables.find((t) => String(t.tableNumber).toUpperCase() === "T-7");
     assert.equal(t7Cleaning.status, "cleaning", "Settled dining table must transition to 'cleaning'");
-    assert.equal((t7Cleaning.currentOrderItems || []).length, 0, "Settled table running items must clear");
+    assert.equal((t7Cleaning.runningItems || []).length, 0, "Settled table running items must clear");
 
     console.log("7. Testing Munimji UPDATE_TABLE_STATUS (Mark Cleaned) & DELETE_TABLE on T-7...");
     const cleanRes = await callMunimji("Mark table T-7 cleaned", "en");

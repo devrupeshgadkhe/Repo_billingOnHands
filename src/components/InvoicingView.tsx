@@ -2066,7 +2066,7 @@ export default function InvoicingView({
                         if (hasRunningOrder || isSwitchingTables) {
                           const currentLines = invoiceLines.filter(line => Number(line.quantity) > 0);
                           const currentTable = tables.find(t => t.id === selectedTableId);
-                          const currentHasSavedOrder = Boolean(currentTable && (currentTable.status === "occupied" || Number(currentTable.currentOrderTotal || 0) > 0 || currentTable.currentOrderItems?.length));
+                          const currentHasSavedOrder = Boolean(currentTable && (currentTable.status === "occupied" || Number(currentTable.currentOrderTotal || 0) > 0 || (currentTable.runningItems?.length || currentTable.currentOrderItems?.length)));
                           if (isSwitchingTables && currentLines.length > 0 && !currentHasSavedOrder) {
                             setErrorText("Save the current cart before switching tables to avoid losing the order.");
                             return;
@@ -2103,16 +2103,16 @@ export default function InvoicingView({
                   </button>
                 </div>
               )}
-              {orderType === 'dine_in' && tables.some(t => t.status === "occupied" || (Array.isArray(t.currentOrderItems) && t.currentOrderItems.some(line => Number(line.quantity ?? (line as any)?.qty) > 0)) || Number(t.currentOrderTotal || 0) > 0) && (
+              {orderType === 'dine_in' && tables.some(t => t.status === "occupied" || ((Array.isArray(t.runningItems) ? t.runningItems : t.currentOrderItems || []).some(line => Number(line.quantity ?? (line as any)?.qty) > 0)) || Number(t.currentOrderTotal || 0) > 0) && (
                 <div id="pos-running-tables-bar" className="w-full flex flex-wrap items-center gap-1.5 pt-2 border-t border-amber-200/70">
                   <span className="text-[11px] font-bold text-amber-900 mr-1">Running Tables:</span>
-                  {tables.filter(t => t.status === "occupied" || (Array.isArray(t.currentOrderItems) && t.currentOrderItems.some(line => Number(line.quantity ?? (line as any)?.qty) > 0)) || Number(t.currentOrderTotal || 0) > 0).map(rt => {
+                  {tables.filter(t => t.status === "occupied" || ((Array.isArray(t.runningItems) ? t.runningItems : t.currentOrderItems || []).some(line => Number(line.quantity ?? (line as any)?.qty) > 0)) || Number(t.currentOrderTotal || 0) > 0).map(rt => {
                     const isCurrent = selectedTableId === rt.id;
                     return (
                       <button key={rt.id} type="button" data-running-table-id={rt.id} onClick={() => {
                         const currentLines = invoiceLines.filter(line => Number(line.quantity) > 0);
                         const currentTable = tables.find(t => t.id === selectedTableId);
-                        const currentHasSavedOrder = Boolean(currentTable && (currentTable.status === "occupied" || Number(currentTable.currentOrderTotal || 0) > 0 || currentTable.currentOrderItems?.length));
+                        const currentHasSavedOrder = Boolean(currentTable && (currentTable.status === "occupied" || Number(currentTable.currentOrderTotal || 0) > 0 || (currentTable.runningItems?.length || currentTable.currentOrderItems?.length)));
                         if (selectedTableId && selectedTableId !== rt.id && currentLines.length > 0 && !currentHasSavedOrder) { setErrorText("Save the current cart before switching tables to avoid losing the order."); return; }
                         lastLoadedTablePosRef.current = rt.id + "::" + tablePOSOpenKey;
                         loadTableOrderIntoPOS(rt);
