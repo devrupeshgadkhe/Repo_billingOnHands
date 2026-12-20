@@ -5,6 +5,9 @@ on:
     branches:
       - main
       - master
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
 
 permissions:
@@ -24,11 +27,14 @@ jobs:
       - name: Setup Node.js environment
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22.14.0
           cache: 'npm'
 
       - name: Install Project Dependencies
-        run: npm ci || npm install
+        run: npm ci --include=optional
+
+      - name: Verify Electron Build Dependencies
+        run: node -e "const electron=require('electron/package.json'); const builder=require('electron-builder/package.json'); console.log('Electron '+electron.version); console.log('electron-builder '+builder.version);"
 
       - name: Automatically Upgrade Application Version
         shell: bash
@@ -76,7 +82,7 @@ jobs:
 
       - name: Build Windows Executable (.exe) and Release Artifacts
         run: |
-          npx electron-builder --win --x64 --publish never
+          npx --no-install electron-builder --win --x64 --publish never
 
       - name: Ensure latest.yml Metadata Exists
         shell: bash
