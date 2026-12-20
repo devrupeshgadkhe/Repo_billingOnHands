@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgClient, CloudPgPool } from "./tenantTransaction.ts";
@@ -99,9 +99,9 @@ function sendDbConflict(error: unknown, res: { status(code: number): { json(body
   return false;
 }
 
-export function createCatalogStockRouter(pool: CloudPgPool) {
+export function createCatalogStockRouter(pool: CloudPgPool, sessionMiddleware: RequestHandler = createCloudSessionMiddleware(pool)) {
   const router = Router();
-  router.use(createCloudSessionMiddleware(pool));
+  router.use(sessionMiddleware);
 
   router.get("/tenants/:tenantId/shops/:shopId/items", async (req, res, next) => {
     try {
