@@ -400,6 +400,50 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(staffShops.shops[0]?.shop_id, restaurantShopId);
     assert.equal(staffShops.shops[0]?.shop_role, "cashier");
 
+    // The owner can attach this same employee to another shop in the same tenant,
+    // choose a different shop role, and preserve the employee's existing login.
+    const generalShopStaffBase = baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/staff";
+    const assignableStaffResponse = await fetch(generalShopStaffBase + "/assignable", {
+      headers: restaurantHeaders
+    });
+    assert.equal(assignableStaffResponse.status, 200);
+    const assignableStaff = await assignableStaffResponse.json() as {
+      staff: Array<{ user_id: string; username: string; assigned_shop_count: number }>;
+    };
+    assert.equal(assignableStaff.staff.length, 1);
+    assert.equal(assignableStaff.staff[0]?.user_id, createdStaff.staff.user_id);
+    assert.equal(assignableStaff.staff[0]?.assigned_shop_count, 1);
+
+    const assignedStaffResponse = await fetch(
+      generalShopStaffBase + "/" + createdStaff.staff.user_id + "/assign",
+      {
+        method: "POST",
+        headers: restaurantHeaders,
+        body: JSON.stringify({ role: "viewer" })
+      }
+    );
+    assert.equal(assignedStaffResponse.status, 201);
+    const assignedStaff = await assignedStaffResponse.json() as { staff: { user_id: string; role: string } };
+    assert.equal(assignedStaff.staff.user_id, createdStaff.staff.user_id);
+    assert.equal(assignedStaff.staff.role, "viewer");
+
+    const refreshedStaffShopsResponse = await fetch(baseUrl + "/api/context/tenants/" + tenantId + "/shops", {
+      headers: { cookie: "__Host-boh_session=" + staffSessionToken }
+    });
+    assert.equal(refreshedStaffShopsResponse.status, 200);
+    const refreshedStaffShops = await refreshedStaffShopsResponse.json() as {
+      shops: Array<{ shop_id: string; shop_role: string }>;
+    };
+    assert.equal(refreshedStaffShops.shops.length, 2);
+    assert.ok(refreshedStaffShops.shops.some(shop => shop.shop_id === restaurantShopId && shop.shop_role === "cashier"));
+    assert.ok(refreshedStaffShops.shops.some(shop => shop.shop_id === shopId && shop.shop_role === "viewer"));
+
+    const assignedShopProfileResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/profile",
+      { headers: { cookie: "__Host-boh_session=" + staffSessionToken } }
+    );
+    assert.equal(assignedShopProfileResponse.status, 200);
+
     const restaurantTables = await fetch(restaurantApiBase + "/tables", { headers: restaurantHeaders });
     assert.equal(restaurantTables.status, 200);
     const restaurantTableList = await restaurantTables.json() as { items: Array<{ id: string; status: string }> };
