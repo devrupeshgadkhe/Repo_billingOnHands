@@ -182,6 +182,8 @@ export async function assertCloudRuntimeDatabaseRole(pool: Pool): Promise<void> 
     runtime_usage: boolean;
     guard_member: boolean;
     migration_member: boolean;
+    unexpected_role_membership: boolean;
+    forbidden_table_privileges: boolean;
     owns_public_tables: boolean;
     public_schema_create: boolean;
     private_schema_create: boolean;
@@ -194,6 +196,14 @@ export async function assertCloudRuntimeDatabaseRole(pool: Pool): Promise<void> 
       "pg_has_role(current_user, 'billing_app_runtime', 'usage') AS runtime_usage, " +
       "pg_has_role(current_user, 'billing_rls_guard', 'member') AS guard_member, " +
       "pg_has_role(current_user, 'billing_migration_owner', 'member') AS migration_member, " +
+      "EXISTS (SELECT 1 FROM pg_roles inherited " +
+      "WHERE inherited.rolname NOT IN (r.rolname, 'billing_app_runtime') " +
+      "AND pg_has_role(current_user, inherited.oid, 'member')) AS unexpected_role_membership, " +
+      "(has_table_privilege(current_user, 'public.app_users', 'SELECT') OR " +
+      "has_table_privilege(current_user, 'public.app_password_reset_tokens', 'SELECT') OR " +
+      "has_table_privilege(current_user, 'public.shop_memberships', 'INSERT') OR " +
+      "has_table_privilege(current_user, 'public.tenant_memberships', 'UPDATE')) " +
+      "AS forbidden_table_privileges, " +
       "EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
       "WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND c.relowner = r.oid) " +
       "AS owns_public_tables, " +
@@ -214,13 +224,15 @@ export async function assertCloudRuntimeDatabaseRole(pool: Pool): Promise<void> 
     !role.runtime_usage ||
     role.guard_member ||
     role.migration_member ||
+    role.unexpected_role_membership ||
+    role.forbidden_table_privileges ||
     role.owns_public_tables ||
     role.public_schema_create ||
     role.private_schema_create ||
     role.database_create
   ) {
     throw new Error(
-      "Cloud database login must be a dedicated least-privilege login inheriting billing_app_runtime only; it cannot own application tables, create schemas/databases, or belong to privileged roles."
+      "Cloud database login must be a dedicated least-privilege login inheriting billing_app_runtime only; it cannot inherit other roles, access protected identity tables, own application tables, create schemas/databases, or belong to privileged roles."
     );
   }
 }
