@@ -61,15 +61,30 @@ async function main() {
   });
 
   try {
+    await pool.query("CREATE SCHEMA IF NOT EXISTS boh_migrations");
+    await pool.query("REVOKE ALL ON SCHEMA boh_migrations FROM PUBLIC");
     await pool.query(
-      "CREATE TABLE IF NOT EXISTS public._boh_schema_migrations (" +
+      "CREATE TABLE IF NOT EXISTS boh_migrations.schema_migrations (" +
         "filename text PRIMARY KEY, " +
         "applied_at timestamptz NOT NULL DEFAULT now()" +
         ")"
     );
+    await pool.query("REVOKE ALL ON TABLE boh_migrations.schema_migrations FROM PUBLIC");
+
+    // Upgrade migration history written by older runner versions, then remove
+    // its unscoped public-schema table from the application's RLS inventory.
+    await pool.query(
+      "DO $migration_history$ BEGIN " +
+        "IF to_regclass('public._boh_schema_migrations') IS NOT NULL THEN " +
+        "INSERT INTO boh_migrations.schema_migrations(filename, applied_at) " +
+        "SELECT filename, applied_at FROM public._boh_schema_migrations " +
+        "ON CONFLICT (filename) DO NOTHING; " +
+        "DROP TABLE public._boh_schema_migrations; " +
+        "END IF; END $migration_history$"
+    );
 
     const appliedRes = await pool.query<{ filename: string }>(
-      "SELECT filename FROM public._boh_schema_migrations"
+      "SELECT filename FROM boh_migrations.schema_migrations"
     );
     const applied = new Set(appliedRes.rows.map(r => r.filename));
 
@@ -87,7 +102,7 @@ async function main() {
       console.log(`[apply] ${file}...`);
       await pool.query(rawSql);
       await pool.query(
-        "INSERT INTO public._boh_schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING",
+        "INSERT INTO boh_migrations.schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING",
         [file]
       );
       console.log(`[done]  ${file}`);
