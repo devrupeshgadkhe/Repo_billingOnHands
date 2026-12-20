@@ -452,6 +452,29 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.equal(assignedShopProfileResponse.status, 200);
 
+    // Viewer membership must allow reads but must not allow shop profile writes or staff administration.
+    const viewerProfileWrite = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + staffTargetShopId + "/profile",
+      {
+        method: "PATCH",
+        headers: {
+          ...commonHeaders,
+          cookie: "__Host-boh_session=" + staffSessionToken + "; __Host-boh_csrf=" + staffRotatedCsrf,
+          "x-csrf-token": staffRotatedCsrf,
+          "content-type": "application/json",
+          "idempotency-key": "viewer-profile-write-0001"
+        },
+        body: JSON.stringify({ displayName: "Unauthorized Viewer Change" })
+      }
+    );
+    assert.equal(viewerProfileWrite.status, 403);
+
+    const viewerStaffAdmin = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + staffTargetShopId + "/staff/assignable",
+      { headers: { cookie: "__Host-boh_session=" + staffSessionToken } }
+    );
+    assert.equal(viewerStaffAdmin.status, 403);
+
     const restaurantTables = await fetch(restaurantApiBase + "/tables", { headers: restaurantHeaders });
     assert.equal(restaurantTables.status, 200);
     const restaurantTableList = await restaurantTables.json() as { items: Array<{ id: string; status: string }> };
