@@ -2,6 +2,9 @@
 -- User identity and password remain tenant-wide; shop roles and access remain shop-scoped.
 BEGIN;
 
+-- Re-activating a previously removed shop membership resets its shop-specific overrides.
+GRANT UPDATE (role, permissions, status) ON public.shop_memberships TO billing_rls_guard;
+
 CREATE FUNCTION app_private.list_assignable_shop_staff(p_tenant_id uuid, p_shop_id uuid)
 RETURNS TABLE(user_id uuid, username text, display_name text, assigned_shop_count bigint)
 LANGUAGE plpgsql
