@@ -525,6 +525,21 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
     assert.equal(conflictBody.results[1]?.status, "conflict");
     assert.equal(conflictBody.results[1]?.errorCode, "VERSION_CONFLICT");
 
+    // Unregistered devices cannot read shop-wide sync changes.
+    const unregisteredPullRes = await fetch(
+      `${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/pull?afterSeq=0&deviceId=DEV-UNREGISTERED-3`,
+      { headers: { Cookie: cookieHeaders.Cookie } }
+    );
+    assert.equal(unregisteredPullRes.status, 403);
+    assert.equal((await unregisteredPullRes.json() as Record<string, unknown>).code, "DEVICE_NOT_REGISTERED");
+
+    // Pull requires an explicit device identity.
+    const missingDevicePullRes = await fetch(
+      `${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/pull?afterSeq=0`,
+      { headers: { Cookie: cookieHeaders.Cookie } }
+    );
+    assert.equal(missingDevicePullRes.status, 400);
+
     // 5. Device 2 pulls delta after seq 1 (receives item upsert at seq 2)
     const pullRes = await fetch(
       `${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/pull?afterSeq=1&deviceId=DEV-COUNTER-2&excludeSelf=1`,
