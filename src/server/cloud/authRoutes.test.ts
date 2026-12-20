@@ -167,7 +167,7 @@ test("login rejects missing CSRF and cross-origin requests before database acces
   }
 });
 
-test("successful login sets secure HttpOnly session cookie and rotates CSRF token", async () => {
+test("successful username login sets secure HttpOnly session cookie and rotates CSRF token", async () => {
   const app = await startApp({});
   try {
     const response = await fetch(`${app.baseUrl}/api/auth/login`, {
@@ -176,7 +176,7 @@ test("successful login sets secure HttpOnly session cookie and rotates CSRF toke
         ...requestHeaders(token),
         "content-type": "application/json"
       },
-      body: JSON.stringify({ email: " USER@example.test ", password: "correct-password" })
+      body: JSON.stringify({ username: " Owner.User ", password: "correct-password" })
     });
     assert.equal(response.status, 200);
     const body = await response.json() as { authenticated: boolean; csrfToken: string };
@@ -259,7 +259,7 @@ test("logout revokes the current session and clears both secure cookies", async 
 test("invalid credentials return a generic response", async () => {
   const app = await startApp({
     authenticate: async () => {
-      const error = new Error("Invalid email or password.");
+      const error = new Error("Invalid username/email or password.");
       error.name = "CloudAuthenticationError";
       throw error;
     }
