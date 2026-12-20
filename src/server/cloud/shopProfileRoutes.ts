@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
@@ -38,9 +38,12 @@ function toProfileDto(profile: ShopProfileRecord & { logo_url?: string | null })
   };
 }
 
-export function createShopProfileRouter(pool: CloudPgPool) {
+export function createShopProfileRouter(
+  pool: CloudPgPool,
+  sessionMiddleware: RequestHandler = createCloudSessionMiddleware(pool)
+) {
   const router = Router();
-  router.use(createCloudSessionMiddleware(pool));
+  router.use(sessionMiddleware);
 
   router.get("/tenants/:tenantId/shops/:shopId/profile", async (req, res, next) => {
     try {
