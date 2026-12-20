@@ -124,7 +124,9 @@ AS $$
   LIMIT 1;
 $$;
 
+GRANT CREATE ON SCHEMA app_private TO billing_rls_guard;
 ALTER FUNCTION app_private.get_shop_entitlement_snapshot(uuid, uuid) OWNER TO billing_rls_guard;
+REVOKE CREATE ON SCHEMA app_private FROM billing_rls_guard;
 REVOKE ALL ON FUNCTION app_private.get_shop_entitlement_snapshot(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app_private.get_shop_entitlement_snapshot(uuid, uuid) TO billing_app_runtime;
 
