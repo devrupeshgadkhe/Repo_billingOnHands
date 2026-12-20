@@ -104,3 +104,20 @@ These are database-level integrity checks, not a substitute for API authorizatio
 ### Latest fixture validation result
 
 CI run #9 passed on PostgreSQL 15 and 16. Besides schema application and negative isolation checks, the disposable fixture successfully inserted a valid invoice line, payment allocation, party-ledger entry, loyalty-ledger entry and stock-balance row. This is DDL/constraint fixture coverage only; it does not validate business posting services, balance projections, concurrency, RLS or production data migration.
+
+
+## Current implementation delta — 2026-12-20
+
+The blocker list above is a historical 2026-12-03 review and is not fully current. The following foundations have since been implemented and validated in repository CI:
+
+- Tenant/shop RLS policies, active membership helper functions, transaction-local request context and PostgreSQL 15/16 RLS behavior tests.
+- Dedicated database roles for migration ownership, RLS guard functions and application runtime, including managed-PostgreSQL role ownership repair.
+- Username-based cloud authentication with optional email and legacy email-login compatibility; session and password handling are implemented in the cloud auth path.
+- Cloud staff creation, role/status management, password reset/session revocation and same-tenant multi-shop staff assignment.
+- A server-side shop role capability matrix with exhaustive default-role regression coverage and viewer read-only tests.
+- Cloud API route groups for profile, parties, catalog/stock, liquor, invoices, finance, restaurant, service centre, sync and staff.
+- Certificate-verified PostgreSQL TLS and a cloud startup guard for least-privilege runtime login.
+
+The above does not close the following business/operational gates: real provider role configuration, production deployment, full end-to-end posting reconciliation, idempotent response replay, document numbering, multi-terminal concurrency, backup/restore drills, monitoring, regulatory review and real-data migration. The RLS GUC context is defense in depth; it is not a cryptographic identity boundary against arbitrary SQL executed as the shared runtime login.
+
+The latest least-privilege startup guard is merged as PR #21 (`1de6785e1e7e93627da91189c9f3f749cd46e42c`). Its final Cloud Foundation and PostgreSQL 15/16 authentication workflows passed. Vercel preview was not verified because the account hit its daily deployment quota. No production database or customer data was used.
