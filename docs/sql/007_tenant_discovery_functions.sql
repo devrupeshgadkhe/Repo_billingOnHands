@@ -56,8 +56,10 @@ AS $$
   ORDER BY s.name, s.id;
 $$;
 
+GRANT CREATE ON SCHEMA app_private TO billing_rls_guard;
 ALTER FUNCTION app_private.list_my_tenants() OWNER TO billing_rls_guard;
 ALTER FUNCTION app_private.list_my_shops(uuid) OWNER TO billing_rls_guard;
+REVOKE CREATE ON SCHEMA app_private FROM billing_rls_guard;
 
 REVOKE ALL ON FUNCTION app_private.list_my_tenants() FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_private.list_my_shops(uuid) FROM PUBLIC;
