@@ -33,6 +33,8 @@ BEGIN
   VALUES (v_tenant,v_owner,'owner','active');
   INSERT INTO public.shop_memberships(tenant_id,shop_id,user_id,role,status)
   VALUES (v_tenant,v_shop,v_owner,'shop_owner','active');
+  INSERT INTO public.shop_memberships(tenant_id,shop_id,user_id,role,status)
+  VALUES (v_tenant,v_second_shop,v_owner,'shop_owner','active');
   PERFORM set_config('test.staff.owner_id',v_owner::text,true);
   PERFORM set_config('test.staff.tenant_id',v_tenant::text,true);
   PERFORM set_config('test.staff.shop_id',v_shop::text,true);
