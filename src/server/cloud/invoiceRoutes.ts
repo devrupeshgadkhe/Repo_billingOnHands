@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgClient, CloudPgPool } from "./tenantTransaction.ts";
@@ -21,8 +21,8 @@ async function reserve(client:CloudPgClient,tenantId:string,shopId:string,key:st
 }
 function save(client:CloudPgClient,t:string,s:string,k:string,status:number,body:Record<string,unknown>){return client.query("UPDATE public.idempotency_keys SET response_status=$4,response_body=$5::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[t,s,k,status,JSON.stringify(body)]);}
 function round2(n:number){return Math.round((n+Number.EPSILON)*100)/100;}
-export function createInvoiceRouter(pool:CloudPgPool){
- const router=Router();router.use(createCloudSessionMiddleware(pool));
+export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHandler=createCloudSessionMiddleware(pool)){
+ const router=Router();router.use(sessionMiddleware);
  router.get("/tenants/:tenantId/shops/:shopId/invoices",async(req,res,next)=>{
   try{
    const{tenantId,shopId}=req.params,documentType=typeof req.query.documentType==="string"?req.query.documentType:"";
