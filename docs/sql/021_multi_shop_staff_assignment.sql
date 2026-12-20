@@ -131,7 +131,7 @@ BEGIN
 
   INSERT INTO public.shop_memberships(tenant_id, shop_id, user_id, role, permissions, status)
   VALUES (v_tenant_id, v_shop_id, p_user_id, p_role, '{}'::jsonb, 'active')
-  ON CONFLICT (tenant_id, shop_id, user_id)
+  ON CONFLICT ON CONSTRAINT shop_memberships_tenant_id_shop_id_user_id_key
   DO UPDATE SET role = EXCLUDED.role, permissions = '{}'::jsonb, status = 'active';
 
   RETURN QUERY
