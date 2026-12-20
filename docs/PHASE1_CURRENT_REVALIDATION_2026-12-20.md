@@ -3,58 +3,63 @@
 **Audit date:** 2026-12-20  
 **Repository:** `devrupeshgadkhe/Repo_billingOnHands`  
 **Audited branch:** `main`  
-**Audited head:** `81bc283c1e1f87237610cbfa35141161b0aaa5ff`  
-**Scope:** Read-only revalidation of the current main source, package metadata, branch topology and release governance. No application code, customer data, database, cloud resource or release was changed.
+**Audited head:** `9879f1a29f846171124828c090b58a05f7d38570`  
+**Scope:** Revalidation of current main, desktop release, serverless persistence, cloud API security, Supabase migration readiness, and the `dev/finalmerged` integration candidate. No production database, customer data, Vercel configuration, or release was changed by this audit.
 
 ## Executive result
 
-Phase 1 remains a documentation/design phase. The repository has an existing audit baseline, but several important risks were rechecked against the current `main` head and remain open. Do not begin a production cloud cutover or merge unrelated branches until these gates are resolved.
+The Windows Electron release pipeline is now verified successful, but Billing On Hand is **not yet ready for a production multi-tenant SaaS cutover**. The current repository still has a local JSON workspace API exposed through the Vercel handler, while the separate PostgreSQL cloud API is not yet a complete replacement for that workspace. Several high-impact security and migration blockers remain.
 
-## Current-main findings
+## Verified release baseline
 
-1. **Current architecture remains hybrid/local-first.** The package scripts still build the Vite frontend, Express server and Electron desktop app. The default persistence path remains the JSON-backed application; the presence of cloud-related scripts and SQL drafts does not by itself make every business route tenant-safe.
-2. **Wildcard CORS remains in the main Express server.** The current `server.ts` sets `Access-Control-Allow-Origin: *`. This is incompatible with a production multi-tenant browser API unless replaced by an explicit origin policy appropriate to the deployment.
-3. **Whole-database API remains exposed by a direct route.** The current `GET /api/db` handler returns the full database state and has no route-local authentication/authorization check. A complete middleware/route authorization proof is still required before any cloud exposure.
-4. **Persistence errors are swallowed.** The current `writeDb()` catches filesystem errors and only logs them; callers cannot reliably know that persistence failed. Cloud and local posting must never report success after a failed durable write.
-5. **Default/demo credentials remain in source normalization paths.** Current source contains a fallback owner record with a literal default password value. This must not become a production authentication path or be migrated as a usable credential.
-6. **Package and lockfile metadata are out of sync.** Current `package.json` is version `1.1.23`, while `package-lock.json` root metadata is version `1.1.20`. Reproducible `npm ci` must be restored before CI is treated as authoritative.
-7. **Main branch protection is disabled.** GitHub reports `main.protected=false` and required checks are not enforced.
-8. **Current release workflow exists and is active.** `.github/workflows/build-electron.yml` is active. A successful desktop release workflow must not be interpreted as proof of cloud authorization, tenant isolation, or transactional correctness.
+- Current `main` package version: **1.1.25**.
+- Current `package-lock.json` root version: **1.1.25**; the earlier package/lock mismatch is resolved.
+- GitHub Actions run `50609043531` completed successfully for commit `888b8ecf1774a84359ac33dd13873bb5dd7a497`.
+- GitHub Release `v1.1.25` was published with `BillingOnHand-Setup-1.1.25.exe` and `latest.yml`.
+- This proves the Windows packaging/release workflow, not cloud authorization, tenant isolation, or production database correctness.
 
-## Branch topology — current comparison against main
+## Current-main blockers
 
-| Branch | Comparison result | Decision |
-|---|---|---|
-| `pre-production` | GitHub reports no common ancestor | Do not merge/rebase directly; perform controlled history/patch reconciliation |
-| `cloud-migration-phase1` | No common ancestor | Do not merge directly |
-| `cloud-migration-phase1-fullstack` | No common ancestor | Do not merge directly |
-| `dev/finalmerged` | 265 commits ahead, 0 behind | Large integration candidate; review file-level changes and tests before any promotion |
-| `migration/cloud-db-evaluation` | Same comparison shape as the 265-commit candidate | Verify exact branch head and overlap before considering it |
-| `phase-one-migration` | 22 commits behind, 0 ahead | Not a source of new changes to promote |
-| `master` | Diverged (1 ahead, 30 behind) | Do not merge without reviewing the two changed files and ancestry |
+1. **Wildcard CORS remains in the local Express server.** `server.ts` returns `Access-Control-Allow-Origin: *`. The Vercel handler routes ordinary local workspace API requests into this server.
+2. **Whole database state is exposed by `GET /api/db`.** The handler returns the full `db.json` state without a route-local authentication or tenant/shop authorization check.
+3. **Serverless state is global, not tenant-scoped.** `src/server/serverlessWorkspaceStore.ts` stores the keys `db`, `sessions`, `install_lock`, and `cloud_sync_config` in one shared `public._boh_serverless_state` table keyed only by `state_key`. There is no tenant ID or shop ID in the key or query. Multiple SaaS tenants routed through this workspace would share the same JSON state and session file.
+4. **Vercel continues to route most local APIs to the JSON workspace.** Only the dedicated cloud paths are routed to the PostgreSQL cloud application. The existing app's full set of local routes has not been converted to tenant-scoped cloud repositories.
+5. **Persistence failures are swallowed.** `writeDb()` logs filesystem errors but does not propagate failure to callers. The serverless flush path also logs and suppresses PostgreSQL errors, so a mutation may appear successful without a durable write.
+6. **Default/demo credentials remain in source paths.** Demo owner credentials must remain isolated from real tenant registration and must never become a production authentication fallback.
+7. **Cloud runtime role validation is not enforced in the Vercel handler.** `startCloudServer()` calls `assertCloudRuntimeDatabaseRole()`, but `vercelHandler.ts` creates the cloud application directly with `createCloudApplication()` and does not run that assertion. The Vercel deployment therefore lacks the same fail-closed runtime-role check.
+8. **Supabase migration role provisioning is inconsistent.** `004_rls_security_draft.sql` creates and grants custom roles such as `billing_app_runtime` and `billing_rls_guard`. The `migrate-supabase.ts` runner strips all `CREATE ROLE` statements before applying SQL, then still attempts grants to those roles. Unless those roles are provisioned separately, migration 004 fails. The migration runner must not be treated as production-ready until this is resolved and tested against a disposable Supabase project.
+9. **Cloud login currently requires email.** The cloud auth route and schema use `email` / `email_normalized`. If the product's username-only login requirement remains in force, this cloud auth implementation does not meet that requirement and must be redesigned before adoption.
+10. **The SQL files remain drafts.** The existence of migrations, RLS policies, and tests does not prove that the complete schema has been applied successfully to the intended managed PostgreSQL provider.
 
-No branch was merged, rebased, force-pushed or deleted during this audit.
+## Integration candidate review
+
+- `dev/finalmerged` is now **266 commits ahead and 5 commits behind** `main`; it remains diverged.
+- The branch contains a large set of cloud API, restaurant, Munimji, Vercel, and Electron changes. It must not be merged wholesale without controlled reconciliation.
+- Its earlier validation run `50584419663` failed at the Digital Munimji restaurant E2E check because the AI table-order flow wrote legacy `currentOrderItems` while the canonical POS/normalizer used `runningItems`.
+- Commit `377394f52a58ad646ed5f7a8c6ffb3c41c853295` on the existing `dev/finalmerged` branch aligns Munimji table-order save/settle, normalizer compatibility, POS checks, table-card item counts, and regression coverage with canonical running-order fields.
+- Validation run `50610200038` for that commit was still in progress at the time of this revalidation. TypeScript validation, unit tests, cloud foundation tests, web/backend build, Vercel bundle build, and Vercel handler E2E had completed successfully; the full browser E2E and Windows beta installer jobs had not yet reported final conclusions.
+- No candidate branch merge, rebase, force-push, or deletion was performed.
 
 ## Phase 1 exit gates
 
-- [x] Revalidate current main head and application/package structure.
-- [x] Recheck high-impact API/persistence risks in current `server.ts`.
-- [x] Compare the known migration/release branches against current `main`.
-- [x] Confirm current main branch-protection state.
-- [ ] Complete a full route-by-route proof of authentication and tenant/shop authorization.
-- [ ] Reconcile branch histories and choose a single integration source of truth.
-- [ ] Repair lockfile reproducibility in a controlled change and prove `npm ci`.
-- [ ] Establish a verified regression baseline for the existing retail and restaurant/Electron workflows.
-- [ ] Review sanitized fixtures and domain rules before Phase 2 schema/repository implementation.
+- [x] Revalidate current main commit and package/lockfile versions.
+- [x] Verify the current Windows Electron release workflow and published release.
+- [x] Recheck wildcard CORS, whole-database API exposure, and local persistence behavior.
+- [x] Inspect serverless state synchronization and confirm it is not tenant/shop scoped.
+- [x] Review cloud auth, tenant membership, transaction context, and Vercel runtime wiring.
+- [x] Identify the Supabase custom-role migration mismatch.
+- [x] Reproduce and patch the Munimji running-order field mismatch on the integration candidate.
+- [ ] Complete the integration candidate's full browser E2E and Windows beta validation.
+- [ ] Replace or isolate the global serverless JSON workspace with authenticated tenant/shop-scoped persistence.
+- [ ] Enforce authorization on every Vercel-exposed workspace route; do not expose `/api/db` as a public whole-database endpoint.
+- [ ] Replace wildcard CORS with an explicit policy suitable for both Electron/local use and the cloud app.
+- [ ] Make durable write/flush failures visible to callers and prevent success responses after failed persistence.
+- [ ] Align cloud authentication with the required username/employee identity model, if username-only login remains the product requirement.
+- [ ] Repair and validate managed-Postgres role provisioning, RLS, and migration execution on a disposable project.
+- [ ] Reconcile the 266-commit branch by reviewed patches; do not merge unrelated history.
+- [ ] Establish regression coverage for retail, restaurant, Electron, cloud auth, tenant isolation, sync concurrency, and restore.
 
-## Recommended next actions
+## Decision
 
-1. Keep `main` and existing stable Electron releases unchanged while the audit is completed.
-2. Inspect the 265-commit integration candidate in bounded batches, prioritizing auth, tenant context, repository/persistence, restaurant order persistence, and Electron update/data-path changes.
-3. Reconcile the pre-production branch through reviewed patches rather than merging unrelated Git history.
-4. Treat wildcard CORS, unrestricted database-state response, default credentials, swallowed persistence failures and lockfile mismatch as explicit blockers.
-5. Start Phase 2 only after Phase 1 exit gates are signed off. No cloud database, paid hosting or production customer migration is authorized by this audit.
+Keep `main` and the published `v1.1.25` desktop release stable. Do not deploy the current serverless JSON workspace as a multi-tenant SaaS backend and do not merge `dev/finalmerged` wholesale. The next implementation milestone is tenant-scoped, authenticated persistence and safe integration of the reviewed cloud modules.
 
-## Verification limits
-
-This is a GitHub source/metadata inspection. No local dependency installation, build, TypeScript check, Playwright test, live API penetration test, cloud dashboard inspection or production database test was run in this session. Existing CI claims in project documents are historical evidence and must be checked against current workflow runs before relying on them.
