@@ -1076,15 +1076,17 @@ export function createLocalSyncReadinessRouter(
         );
         const bootJson = await bootRes.json().catch(() => ({})) as {
           error?: string;
-          syncSeq?: number;
+          bootstrap?: { syncSeq?: number };
         };
         if (!bootRes.ok) {
           throw new Error(bootJson.error || `Cloud bootstrap failed (HTTP ${bootRes.status}).`);
         }
         bootstrapped = true;
         bootstrapAt = new Date().toISOString();
-        if (typeof bootJson.syncSeq === "number" && bootJson.syncSeq > nextSeq) {
-          nextSeq = bootJson.syncSeq;
+        // The bootstrap response nests its baseline sequence under "bootstrap".
+        // This is the only safe initial pull cursor; push acknowledgements are not pull cursors.
+        if (typeof bootJson.bootstrap?.syncSeq === "number" && bootJson.bootstrap.syncSeq > nextSeq) {
+          nextSeq = bootJson.bootstrap.syncSeq;
         }
       }
 
@@ -1136,9 +1138,6 @@ export function createLocalSyncReadinessRouter(
           if (!r) return entry;
           if (r.status === "applied" || r.status === "deduplicated") {
             syncedCount++;
-            if (typeof r.syncSeq === "number" && r.syncSeq > nextSeq) {
-              nextSeq = r.syncSeq;
-            }
             return { ...entry, status: "synced" as const, syncSeq: r.syncSeq, errorCode: null };
           }
           if (r.status === "conflict") {
