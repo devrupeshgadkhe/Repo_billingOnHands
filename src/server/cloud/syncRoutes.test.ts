@@ -431,7 +431,35 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
     assert.equal(retryRes.status, 201);
     assert.equal(state.snapshots.length, 1);
 
-    // 3. Push delta batch: applied + closed-day rejection
+    // 3. Unregistered devices cannot bypass the licensed device-registration limit.
+    const unregisteredPushRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/push`, {
+      method: "POST",
+      headers: cookieHeaders,
+      body: JSON.stringify({
+        clientId: CLIENT_ID,
+        deviceId: "DEV-UNREGISTERED-3",
+        mutations: [{
+          mutationId: "mut-unregistered-0001",
+          entityType: "item",
+          entityId: "item_1",
+          operation: "upsert",
+          payload: { name: "Should not be accepted" }
+        }]
+      })
+    });
+    assert.equal(unregisteredPushRes.status, 403);
+    assert.equal((await unregisteredPushRes.json() as Record<string, unknown>).code, "DEVICE_NOT_REGISTERED");
+    assert.equal(state.inbox.has("mut-unregistered-0001"), false);
+
+    // Register the second terminal explicitly before it can push or pull.
+    const secondDeviceRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/devices/register`, {
+      method: "POST",
+      headers: cookieHeaders,
+      body: JSON.stringify({ clientId: CLIENT_ID, deviceId: "DEV-COUNTER-2", deviceName: "Counter 2" })
+    });
+    assert.equal(secondDeviceRes.status, 200);
+
+    // 4. Push delta batch: applied + closed-day rejection
     const pushRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/push`, {
       method: "POST",
       headers: cookieHeaders,
