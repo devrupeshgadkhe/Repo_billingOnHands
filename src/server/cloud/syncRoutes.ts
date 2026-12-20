@@ -12,6 +12,7 @@ import {
   UUID_PATTERN,
   executeBootstrapInTransaction,
   getSyncStatusInTransaction,
+  getLatestShopSnapshotInTransaction,
   pullSyncDeltaInTransaction,
   pushSyncBatchInTransaction,
   registerDeviceInTransaction,
@@ -253,6 +254,31 @@ export function createSyncRouter(pool: CloudPgPool) {
         client => pushSyncBatchInTransaction(client, { userId, tenantId, shopId }, { clientId, deviceId, mutations })
       );
 
+      res.setHeader("Cache-Control", "no-store");
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Retrieve the immutable bootstrap snapshot for a registered secondary device.
+  router.get("/tenants/:tenantId/shops/:shopId/sync/snapshot", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      if (!UUID_PATTERN.test(tenantId) || !UUID_PATTERN.test(shopId)) {
+        res.status(400).json({ error: "Valid tenant and shop IDs are required." });
+        return;
+      }
+      const deviceId = typeof req.query.deviceId === "string" ? req.query.deviceId.trim() : "";
+      if (!DEVICE_ID_PATTERN.test(deviceId)) {
+        res.status(400).json({ error: "A valid registered deviceId query parameter is required." });
+        return;
+      }
+      const userId = String(res.locals.cloudUserId);
+      const result = await withAuthorizedRemoteSyncTransaction(
+        pool, { userId, tenantId, shopId }, "sync.read",
+        client => getLatestShopSnapshotInTransaction(client, { tenantId, shopId }, deviceId)
+      );
       res.setHeader("Cache-Control", "no-store");
       res.status(result.status).json(result.body);
     } catch (error) {
