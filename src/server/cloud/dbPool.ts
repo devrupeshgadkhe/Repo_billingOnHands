@@ -39,10 +39,6 @@ const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
 const DEFAULT_CONNECTION_TIMEOUT_MS = 5_000;
 const DEFAULT_QUERY_TIMEOUT_MS = 15_000;
 
-function parseDatabaseUrl(databaseUrl: string): string {
-  return prepareVerifiedPostgresConnection(databaseUrl).connectionString;
-}
-
 function toCloudClient(client: PgClientLike): CloudPgClient {
   return {
     async query<Row = unknown>(
