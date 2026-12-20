@@ -274,6 +274,8 @@ export async function registerDeviceInTransaction(
     }
   } else if (existing.rows[0].status === "revoked") {
     return { status: 403, body: { error: "This sync device has been revoked.", code: "DEVICE_REVOKED" } };
+  } else if (existing.rows[0].status !== "active") {
+    return { status: 403, body: { error: "This sync device is not active.", code: "DEVICE_INACTIVE" } };
   }
 
   const upserted = await client.query<{
