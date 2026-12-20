@@ -8,6 +8,7 @@ import type { Express, Request, Response } from "express";
 import { assertCloudRuntimeDatabaseRole, createCloudApplication, type CloudApplication } from "./cloud/cloudServer.ts";
 import { readCloudServerConfig, type CloudServerConfig } from "./cloud/cloudServerConfig.ts";
 import { flushServerlessStateToPg, syncServerlessStateFromPg } from "./serverlessWorkspaceStore.ts";
+import { isLegacyVercelWorkspaceEnabled } from "./vercelWorkspacePolicy.ts";
 
 interface VercelNodeRequest extends IncomingMessage {
   body?: unknown;
@@ -297,6 +298,17 @@ export async function vercelHandler(req: VercelNodeRequest, res: ServerResponse)
       cloudApp(req as unknown as Request, res as unknown as Response);
       return;
     }
+  }
+
+  // 3. Legacy single-workspace APIs are not a multi-tenant SaaS data plane.
+  // Keep the old JSON workspace disabled on Vercel unless an operator explicitly
+  // enables a temporary migration window. Electron/local deployments are unaffected.
+  if (!isLegacyVercelWorkspaceEnabled(process.env)) {
+    sendJson(res, 503, {
+      error: "Legacy single-workspace APIs are disabled on Vercel. Use the cloud workspace API; developer enrollment and public table ordering must be migrated before being re-enabled.",
+      code: "LEGACY_WORKSPACE_DISABLED"
+    });
+    return;
   }
 
   // 3. Developer Portal, Licensing, Customer Table Order & Store App API routes
