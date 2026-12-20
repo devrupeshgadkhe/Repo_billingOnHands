@@ -80,7 +80,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     ).catch(() => undefined);
     await assert.rejects(
       assertCloudRuntimeDatabaseRole(adminPool),
-      /NOBYPASSRLS/
+      /dedicated least-privilege/
     );
 
     await adminPool.query(
