@@ -233,7 +233,7 @@ async function callMunimji(text, language = "en") {
 
     // Verify POS Terminal opened with T-2 selected and running dish restored
     await page.locator("#pos-terminal-root").waitFor({ state: "visible", timeout: 10000 });
-    assert.equal(await page.locator("#pos-table-select").inputValue(), "tbl_2", "1-click Open Bill in Munimji must open T-2 in Sales POS");
+    assert.equal(await page.locator("#pos-table-select").inputValue(), t2Check.id, "1-click Open Bill in Munimji must open the actual T-2 record in Sales POS");
     await page.locator("tbody tr").first().waitFor({ state: "visible", timeout: 10000 });
     const rowText = await page.locator("tbody tr").first().innerText();
     assert.ok(rowText.includes(dosaDish.name), `Expected POS cart row for '${dosaDish.name}', got: ${rowText}`);
