@@ -1,5 +1,5 @@
 import express, { type Express } from "express";
-import { Pool, type PoolConfig } from "pg";
+import { Pool } from "pg";
 import { createCloudAuthRouter } from "./authRoutes.ts";
 import { readCloudServerConfig, type CloudServerConfig } from "./cloudServerConfig.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
@@ -15,6 +15,7 @@ import { createServiceCentreRouter } from "./serviceCentreRoutes.ts";
 import { createSyncRouter } from "./syncRoutes.ts";
 import { createStaffRouter } from "./staffRoutes.ts";
 import { CloudAuthorizationError, CloudSubscriptionError } from "./tenantTransaction.ts";
+import { prepareVerifiedPostgresConnection } from "./postgresTls.ts";
 import type {
   CloudPgClient,
   CloudPgPool,
@@ -55,31 +56,14 @@ export interface CloudApplication {
 export function createCloudApplication(
   config: CloudServerConfig = readCloudServerConfig()
 ): CloudApplication {
-  let connectionString = config.databaseUrl;
-  let sslConfig: PoolConfig["ssl"] | undefined;
-  try {
-    const parsedUrl = new URL(config.databaseUrl);
-    const sslMode = (parsedUrl.searchParams.get("sslmode") || "").toLowerCase();
-    const parsedHost = parsedUrl.hostname.toLowerCase();
-    const isManagedSupabaseOnVercel =
-      process.env.VERCEL === "1" &&
-      (parsedHost.endsWith(".supabase.co") || parsedHost.endsWith(".supabase.com")) &&
-      sslMode !== "verify-full" &&
-      sslMode !== "verify-ca";
-    if (process.env.CLOUD_PG_SSL_NO_VERIFY === "1" || isManagedSupabaseOnVercel) {
-      for (const key of ["sslmode", "sslcert", "sslkey", "sslrootcert"]) {
-        parsedUrl.searchParams.delete(key);
-      }
-      connectionString = parsedUrl.toString();
-      sslConfig = { rejectUnauthorized: false };
-    }
-  } catch {
-    // Let Pool report invalid URL if malformed
-  }
+  const { connectionString, ssl } = prepareVerifiedPostgresConnection(
+    config.databaseUrl,
+    true
+  );
 
   const pool = new Pool({
     connectionString,
-    ...(sslConfig ? { ssl: sslConfig } : {}),
+    ssl,
     max: 10,
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,

@@ -5,6 +5,7 @@ import type {
   CloudQueryResult
 } from "./tenantTransaction.ts";
 import type { CloudRuntimeConfig } from "./runtimeConfig.ts";
+import { prepareVerifiedPostgresConnection } from "./postgresTls.ts";
 
 export interface CloudDatabasePool extends CloudPgPool {
   close(): Promise<void>;
@@ -38,35 +39,6 @@ const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
 const DEFAULT_CONNECTION_TIMEOUT_MS = 5_000;
 const DEFAULT_QUERY_TIMEOUT_MS = 15_000;
 
-function parseDatabaseUrl(databaseUrl: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(databaseUrl);
-  } catch {
-    throw new Error("DATABASE_URL must be a valid PostgreSQL connection URL.");
-  }
-
-  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
-    throw new Error("DATABASE_URL must use the postgres:// or postgresql:// scheme.");
-  }
-
-  if (!parsed.hostname || !parsed.pathname || parsed.pathname === "/") {
-    throw new Error("DATABASE_URL must include a host and database name.");
-  }
-
-  if (parsed.searchParams.get("sslmode")?.toLowerCase() === "disable") {
-    throw new Error("Cloud PostgreSQL connections must use TLS; sslmode=disable is not allowed.");
-  }
-
-  // pg's connection-string SSL options can override the explicit TLS object.
-  // Remove them so certificate verification below remains authoritative.
-  for (const key of ["sslmode", "sslcert", "sslkey", "sslrootcert"]) {
-    parsed.searchParams.delete(key);
-  }
-
-  return parsed.toString();
-}
-
 function toCloudClient(client: PgClientLike): CloudPgClient {
   return {
     async query<Row = unknown>(
@@ -92,22 +64,11 @@ export function createCloudDatabasePool(
     throw new Error("A PostgreSQL pool cannot be created in local persistence mode.");
   }
 
-  const rawUrlLower = config.databaseUrl.toLowerCase();
-  const connectionString = parseDatabaseUrl(config.databaseUrl);
-  const parsedHost = new URL(connectionString).hostname.toLowerCase();
-  const isManagedSupabaseOnVercel =
-    process.env.VERCEL === "1" &&
-    (parsedHost.endsWith(".supabase.co") || parsedHost.endsWith(".supabase.com")) &&
-    !rawUrlLower.includes("sslmode=verify-full") &&
-    !rawUrlLower.includes("sslmode=verify-ca");
-  const allowManagedSelfSigned =
-    process.env.CLOUD_PG_SSL_NO_VERIFY === "1" ||
-    rawUrlLower.includes("sslmode=no-verify") ||
-    isManagedSupabaseOnVercel;
+  const { connectionString, ssl } = prepareVerifiedPostgresConnection(config.databaseUrl);
 
   const poolConfig: PoolConfig = {
     connectionString,
-    ssl: { rejectUnauthorized: !allowManagedSelfSigned },
+    ssl,
     max: DEFAULT_POOL_MAX,
     idleTimeoutMillis: DEFAULT_IDLE_TIMEOUT_MS,
     connectionTimeoutMillis: DEFAULT_CONNECTION_TIMEOUT_MS,
