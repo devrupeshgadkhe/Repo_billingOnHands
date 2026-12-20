@@ -12,6 +12,7 @@ The corrected runner applies the SQL migrations as authored and performs post-mi
 - `billing_rls_guard`: NOLOGIN, BYPASSRLS, non-superuser.
 - `billing_app_runtime`: NOLOGIN, NOBYPASSRLS, non-superuser.
 - Every `SECURITY DEFINER` function in `app_private` must be owned by `billing_rls_guard`.
+- Migration history is stored in the private `boh_migrations` schema, not in `public`, so the metadata table cannot bypass or pollute the application's explicit RLS table inventory. Existing `public._boh_schema_migrations` history is migrated and the old table is dropped.
 
 Migration 018 repairs ownership for databases where earlier migrations were already marked applied after the old runner stripped ownership statements.
 
