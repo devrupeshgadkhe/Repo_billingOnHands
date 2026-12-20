@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hasShopCapability } from "./shopAuthorization.ts";
+import { hasShopCapability, SHOP_CAPABILITIES } from "./shopAuthorization.ts";
 
 test("shop owner receives all declared capabilities by default", () => {
   assert.equal(hasShopCapability("shop_owner", {}, "sales.cancel_posted"), true);
@@ -51,4 +51,47 @@ test("finance, quotation and challan permissions follow operational roles", () =
   assert.equal(hasShopCapability("cashier", {}, "quotation.manage"), true);
   assert.equal(hasShopCapability("stock_operator", {}, "challan.manage"), true);
   assert.equal(hasShopCapability("cashier", {}, "challan.manage"), false);
+});
+
+
+test("every shop role matches the complete approved default capability matrix", () => {
+  const expected: Record<string, string[]> = {
+    shop_owner: [...SHOP_CAPABILITIES],
+    manager: [
+      "shop.profile.read", "staff.read", "catalog.read", "catalog.manage",
+      "party.read", "party.manage", "sales.create", "sales.edit_draft",
+      "purchase.create", "payment.receive", "payment.make", "stock.read",
+      "stock.adjust", "stock.transfer", "reports.operational.read", "reports.financial.read",
+      "finance.transaction.manage", "quotation.manage", "challan.manage", "offers.manage",
+      "restaurant.order.manage", "restaurant.kot.manage", "service.job.manage",
+      "liquor.purchase.manage", "liquor.counter_sale.create", "liquor.rate_card.manage",
+      "sync.read", "sync.push"
+    ],
+    cashier: [
+      "shop.profile.read", "catalog.read", "party.read", "sales.create",
+      "payment.receive", "stock.read", "quotation.manage", "restaurant.order.manage",
+      "restaurant.kot.manage", "service.job.manage", "liquor.counter_sale.create"
+    ],
+    stock_operator: [
+      "shop.profile.read", "catalog.read", "stock.read", "stock.adjust",
+      "stock.transfer", "challan.manage"
+    ],
+    accountant: [
+      "shop.profile.read", "catalog.read", "party.read", "purchase.create",
+      "payment.receive", "payment.make", "stock.read", "reports.operational.read",
+      "reports.financial.read", "finance.transaction.manage", "liquor.purchase.manage"
+    ],
+    viewer: ["shop.profile.read", "catalog.read", "party.read", "stock.read"]
+  };
+
+  for (const [role, allowed] of Object.entries(expected)) {
+    const allowedSet = new Set(allowed);
+    for (const capability of SHOP_CAPABILITIES) {
+      assert.equal(
+        hasShopCapability(role, {}, capability),
+        allowedSet.has(capability),
+        `Unexpected default permission for role ${role}: ${capability}`
+      );
+    }
+  }
 });
