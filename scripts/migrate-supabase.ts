@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Idempotent PostgreSQL / Supabase migration runner for Billing On Hand.
- * Reads CLOUD_DATABASE_URL (or DATABASE_URL) and applies docs/sql/001..017 in order.
+ * Reads CLOUD_DATABASE_URL (or DATABASE_URL) and applies every numbered docs/sql migration in order.
  */
 
 import fs from "node:fs";

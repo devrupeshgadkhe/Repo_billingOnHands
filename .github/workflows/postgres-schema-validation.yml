@@ -115,6 +115,12 @@ jobs:
       - name: Run username identity and legacy email compatibility tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/010_username_identity.sql
 
+      - name: Apply cloud staff management migration
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/020_cloud_staff_management.sql
+
+      - name: Run cloud staff management tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/011_cloud_staff_management.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
