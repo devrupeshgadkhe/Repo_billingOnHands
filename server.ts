@@ -5794,7 +5794,17 @@ function executeMunimjiUniversalCrud(
       if (payload?.newTableNumber) tbl.tableNumber = String(payload.newTableNumber).trim();
 
       let targetStatus = payload?.status;
-      if (!targetStatus) {
+      const commandText = String(text || "").toLowerCase();
+      const explicitlyMarkingCleaned =
+        act.includes("MARK_TABLE_CLEANED") ||
+        /\\b(?:mark|set|make)\\b.*\\bclean(?:ed)?\\b/.test(commandText) ||
+        /\\bclean\\s+table\\b/.test(commandText);
+
+      // A completed-cleaning command must free the table even if the model
+      // returns the intermediate "cleaning" state in its structured payload.
+      if (explicitlyMarkingCleaned) {
+        targetStatus = "available";
+      } else if (!targetStatus) {
         if (act.includes("RESERVE")) targetStatus = "reserved";
         else if (act.includes("CLEAN") || act.includes("FREE")) targetStatus = "available";
       }
