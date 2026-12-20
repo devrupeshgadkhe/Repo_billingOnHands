@@ -7,6 +7,8 @@ on:
       - main
     paths:
       - "src/server/cloud/**"
+      - "src/server/localSyncReadiness.ts"
+      - "src/server/localSyncReadiness.test.ts"
       - "docs/sql/**"
       - "package.json"
       - "package-lock.json"
@@ -94,6 +96,9 @@ jobs:
 
       - name: Run cloud unit and configuration tests
         run: npm run test:cloud
+
+      - name: Run local-to-cloud sync cursor regression tests
+        run: npx tsx --test src/server/localSyncReadiness.test.ts
 
       - name: Build standalone cloud API bundle
         run: npm run build:cloud
