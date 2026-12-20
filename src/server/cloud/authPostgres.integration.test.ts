@@ -29,6 +29,7 @@ const runtimeUrl = process.env.TEST_DATABASE_RUNTIME_URL;
 const integrationEnabled = Boolean(adminUrl && runtimeUrl);
 const origin = "https://billing-on-hand.integration.test";
 const email = "cloud-auth-integration@example.test";
+const username = "cloud.auth.integration";
 const password = "Cloud-integration-password-2026";
 
 function adaptPool(pool: Pool): CloudPgPool {
@@ -169,9 +170,9 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
 
     const passwordHash = await hashCloudPassword(password);
     const userInsert = await adminPool.query<{ id: string }>(
-      "INSERT INTO public.app_users(email, password_hash, display_name, status) " +
-        "VALUES ($1, $2, $3, 'active') RETURNING id",
-      [email, passwordHash, "Cloud Integration Test"]
+      "INSERT INTO public.app_users(email, username, password_hash, display_name, status) " +
+        "VALUES ($1, $2, $3, $4, 'active') RETURNING id",
+      [email, username, passwordHash, "Cloud Integration Test"]
     );
     const userId = userInsert.rows[0]?.id;
     assert.ok(userId);
@@ -302,7 +303,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     });
     assert.equal(badLogin.status, 401);
     assert.deepEqual(await badLogin.json(), {
-      error: "Invalid email or password."
+      error: "Invalid username/email or password."
     });
 
     const loginResponse = await fetch(`${baseUrl}/api/auth/login`, {
@@ -313,7 +314,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         "x-csrf-token": csrfBody.csrfToken,
         "content-type": "application/json"
       },
-      body: JSON.stringify({ email: ` ${email.toUpperCase()} `, password })
+      body: JSON.stringify({ username: ` ${username.toUpperCase()} `, password })
     });
     assert.equal(loginResponse.status, 200);
     const loginBody = await loginResponse.json() as {
