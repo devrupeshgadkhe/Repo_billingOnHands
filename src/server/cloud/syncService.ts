@@ -744,6 +744,49 @@ export async function pushSyncBatchInTransaction(
   };
 }
 
+export async function getLatestShopSnapshotInTransaction(
+  client: CloudPgClient,
+  context: { tenantId: string; shopId: string },
+  deviceId: string
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const device = await client.query<{ status: string }>(
+    "SELECT status FROM public.client_sync_devices WHERE tenant_id = $1 AND shop_id = $2 AND device_id = $3 LIMIT 1",
+    [context.tenantId, context.shopId, deviceId]
+  );
+  if (!device.rows[0]) return { status: 403, body: { error: "This device is not registered for cloud sync.", code: "DEVICE_NOT_REGISTERED" } };
+  if (device.rows[0].status === "revoked") return { status: 403, body: { error: "This sync device has been revoked.", code: "DEVICE_REVOKED" } };
+  if (device.rows[0].status !== "active") return { status: 403, body: { error: "This sync device is not active.", code: "DEVICE_INACTIVE" } };
+
+  const result = await client.query<{
+    migration_run_id: string; source_checksum: string; entity_counts: Record<string, number>;
+    payload: Record<string, unknown>; sync_seq_at_snapshot: string | number;
+  }>(
+    "SELECT migration_run_id, source_checksum, entity_counts, payload, sync_seq_at_snapshot " +
+      "FROM public.shop_sync_snapshots WHERE tenant_id = $1 AND shop_id = $2 " +
+      "ORDER BY sync_seq_at_snapshot DESC LIMIT 1",
+    [context.tenantId, context.shopId]
+  );
+  const snapshot = result.rows[0];
+  if (!snapshot) return { status: 404, body: { error: "No completed cloud snapshot exists for this shop.", code: "SNAPSHOT_NOT_FOUND" } };
+  if (!snapshot.payload || typeof snapshot.payload !== "object" || Array.isArray(snapshot.payload)) {
+    return { status: 500, body: { error: "The stored cloud snapshot is invalid.", code: "SNAPSHOT_INVALID" } };
+  }
+  const checksum = sha256Hex(snapshot.payload);
+  if (checksum !== snapshot.source_checksum) {
+    return { status: 409, body: { error: "The stored cloud snapshot failed checksum verification.", code: "SNAPSHOT_CHECKSUM_MISMATCH" } };
+  }
+  return {
+    status: 200,
+    body: {
+      snapshot: snapshot.payload,
+      migrationRunId: snapshot.migration_run_id,
+      sourceChecksum: checksum,
+      entityCounts: snapshot.entity_counts,
+      syncSeq: Number(snapshot.sync_seq_at_snapshot)
+    }
+  };
+}
+
 export async function pullSyncDeltaInTransaction(
   client: CloudPgClient,
   context: { tenantId: string; shopId: string },
