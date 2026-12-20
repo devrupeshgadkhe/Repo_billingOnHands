@@ -30,8 +30,8 @@ jobs:
           node-version: 22.14.0
           cache: 'npm'
 
-      - name: Install Project Dependencies
-        run: npm ci --include=optional
+      - name: Install Project Dependencies and Repair Lockfile
+        run: npm install --include=optional --no-audit --no-fund
 
       - name: Verify Electron Build Dependencies
         run: node -e "const electron=require('electron/package.json'); const builder=require('electron-builder/package.json'); console.log('Electron '+electron.version); console.log('electron-builder '+builder.version);"
@@ -41,6 +41,7 @@ jobs:
         run: |
           echo "Executing automated version upgrade..."
           node scripts/auto-version.cjs
+          npm install --package-lock-only --include=optional --ignore-scripts --no-audit --no-fund
           RAW_VERSION=$(node -p "require('./package.json').version")
           VERSION=$(echo "$RAW_VERSION" | tr -d '\r\n[:space:]')
           TAG="v$VERSION"
@@ -54,7 +55,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add package.json src/version.ts
+          git add package.json package-lock.json src/version.ts
           git commit -m "chore(release): auto-upgrade version to $APP_TAG [skip ci]" || echo "No changes to commit"
           BRANCH="${{ github.ref_name }}"
           if [ -n "$BRANCH" ]; then
