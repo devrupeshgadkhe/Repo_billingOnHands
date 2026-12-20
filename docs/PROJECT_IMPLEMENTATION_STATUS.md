@@ -816,3 +816,14 @@ This section supersedes the earlier production-provider statements above where t
 3. Restore access to the existing Vercel team/project, configure its environment and deploy the current repository there.
 4. Run real health/readiness, enrollment/login, bootstrap, two-device sync, backup/restore and tenant-isolation acceptance tests.
 5. Only then assess production readiness. Until then, the desktop installer can be released, but live cloud multi-device sync is not production-verified.
+
+### Supabase runtime-role inspection — 2026-12-20
+
+A live read-only catalog check confirmed:
+- 74 public tables exist and all 74 have RLS enabled.
+- `billing_app_runtime` exists as a restricted group role, but `rolcanlogin = false`.
+- No dedicated LOGIN role inheriting `billing_app_runtime` was found in the current role catalog.
+- `billing_rls_guard` is a separate NOLOGIN helper role with BYPASSRLS; it must not be granted to the application login. The runtime role assertion explicitly rejects unexpected/privileged memberships.
+- Supabase migration history currently lists the two provider migrations for the applied 022/023 hardening changes.
+
+Therefore, the remaining database connection task is not simply copying a generic Supabase connection string. A dedicated least-privilege LOGIN role must be provisioned with membership in `billing_app_runtime` only, then its secret must be stored server-side in the existing Vercel project's environment. Verify the role assertion and `/health/ready` after access to the existing Vercel project is restored. Do not use the Supabase `postgres` login or the BYPASSRLS helper role as the application connection.
