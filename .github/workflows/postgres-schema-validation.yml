@@ -97,6 +97,18 @@ jobs:
       - name: Apply Service Centre billing and warranty schema
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/014_service_centre_billing_warranty.sql
 
+      - name: Apply liquor shop mode
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/015_liquor_shop_mode.sql
+
+      - name: Apply selective cloud sync and subscription entitlements
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/016_selective_cloud_sync_and_subscriptions.sql
+
+      - name: Apply developer portal and signed license registry
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/017_developer_portal_and_signed_licenses.sql
+
+      - name: Repair and verify managed PostgreSQL role ownership
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/018_managed_postgres_role_ownership.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
@@ -164,6 +176,12 @@ jobs:
 
       - name: Run catalog and stock integrity tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/007_catalog_stock_integrity.sql
+
+      - name: Run restaurant order lifecycle schema tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/008_restaurant_order_integrity.sql
+
+      - name: Run selective cloud sync entitlement tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/009_selective_cloud_sync_tests.sql
 
       - name: Print applied table inventory
         run: |
