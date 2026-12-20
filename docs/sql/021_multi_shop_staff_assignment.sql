@@ -132,14 +132,15 @@ BEGIN
   INSERT INTO public.shop_memberships(tenant_id, shop_id, user_id, role, permissions, status)
   VALUES (v_tenant_id, v_shop_id, p_user_id, p_role, '{}'::jsonb, 'active')
   ON CONFLICT (tenant_id, shop_id, user_id)
-  DO UPDATE SET role = EXCLUDED.role, permissions = '{}'::jsonb, status = 'active'
-  RETURNING shop_memberships.user_id, 
-    (SELECT u.username FROM public.app_users u WHERE u.id = shop_memberships.user_id),
-    (SELECT u.display_name FROM public.app_users u WHERE u.id = shop_memberships.user_id),
-    shop_memberships.role, shop_memberships.status, shop_memberships.created_at
-  INTO user_id, username, display_name, role, status, created_at;
+  DO UPDATE SET role = EXCLUDED.role, permissions = '{}'::jsonb, status = 'active';
 
-  RETURN NEXT;
+  RETURN QUERY
+  SELECT sm.user_id, u.username, u.display_name, sm.role, sm.status, sm.created_at
+  FROM public.shop_memberships sm
+  JOIN public.app_users u ON u.id = sm.user_id
+  WHERE sm.tenant_id = v_tenant_id
+    AND sm.shop_id = v_shop_id
+    AND sm.user_id = p_user_id;
 END;
 $$;
 
