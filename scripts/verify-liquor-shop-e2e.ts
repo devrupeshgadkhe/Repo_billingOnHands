@@ -97,7 +97,12 @@ async function clickSidebarTab(page: any, tabId: string): Promise<void> {
     const targetTop = menu.scrollTop + itemRect.top - menuRect.top - Math.max(0, (menu.clientHeight - itemRect.height) / 2);
     menu.scrollTo({ top: Math.max(0, targetTop), behavior: "instant" });
   });
-  await button.scrollIntoViewIfNeeded();
+  await page.waitForFunction((selector: string) => {
+    const element = document.querySelector<HTMLElement>(selector);
+    if (!element) return false;
+    const rect = element.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= window.innerWidth && rect.top >= 0 && rect.bottom <= window.innerHeight;
+  }, `#sidebar-${tabId}-btn`, { timeout: 5000 });
   await page.waitForTimeout(60);
   await button.click({ timeout: 10000 });
 }
