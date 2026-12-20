@@ -1,70 +1,66 @@
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { fork } from "node:child_process";
 import { chromium } from "playwright";
 
 async function runE2ETests() {
   console.log("=== Starting Table QR & Customer Order Isolation E2E Verification ===");
 
-  const dbPath = path.join(process.cwd(), "data", "db.json");
-  const db = JSON.parse(fs.readFileSync(dbPath, "utf8"));
+  // Keep the test hermetic: never read or overwrite the developer's data/db.json.
+  const testUserData = fs.mkdtempSync(path.join(os.tmpdir(), "boh-customer-order-e2e-"));
+  process.env.ELECTRON_ENV = "1";
+  process.env.NODE_ENV = "development";
+  process.env.DISABLE_HMR = "true";
+  process.env.ELECTRON_USER_DATA = testUserData;
 
-  // Ensure restaurant mode and tables exist
-  if (!Array.isArray(db.tables) || db.tables.length === 0) {
-    db.tables = [
+  const dbPath = path.join(testUserData, "data", "db.json");
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+
+  const db: any = {
+    business: { name: "QR Test Restaurant", businessType: "restaurant", defaultBillingMode: "gst" },
+    tables: [
       { id: "tbl_1", tableNumber: "T-1", section: "AC Dining", capacity: 4, status: "available", currentOrderTotal: 0, runningItems: [], kotHistory: [] },
-      { id: "tbl_2", tableNumber: "T-2", section: "Main Hall", capacity: 4, status: "available", currentOrderTotal: 0 }
-    ];
-  }
-
-  // Ensure at least 2 restaurant dishes exist
-  if (!Array.isArray(db.items) || db.items.length === 0) {
-    db.items = [];
-  }
-  if (!db.items.some((i: any) => i.id === "dish_paneer")) {
-    db.items.push({
-      id: "dish_paneer",
-      name: "Paneer Butter Masala",
-      category: "Main Course",
-      salePrice: 260,
-      dietaryType: "veg",
-      unit: "plate",
-      stockQuantity: 100,
-      minStockAlert: 5,
-      hsn: "2106",
-      purchasePrice: 150,
-      gstRate: 5,
-      isAvailable: true
-    });
-  }
-  if (!db.items.some((i: any) => i.id === "dish_naan")) {
-    db.items.push({
-      id: "dish_naan",
-      name: "Butter Garlic Naan",
-      category: "Breads",
-      salePrice: 50,
-      dietaryType: "veg",
-      unit: "pcs",
-      stockQuantity: 200,
-      minStockAlert: 10,
-      hsn: "2106",
-      purchasePrice: 20,
-      gstRate: 5,
-      isAvailable: true
-    });
-  }
-    const tbl1Init = db.tables.find((t: any) => t.id === "tbl_1");
-  if (tbl1Init) {
-    tbl1Init.runningItems = [];
-    tbl1Init.currentOrderTotal = 0;
-    tbl1Init.status = "available";
-    tbl1Init.kotHistory = [];
-  }
+      { id: "tbl_2", tableNumber: "T-2", section: "Main Hall", capacity: 4, status: "available", currentOrderTotal: 0, runningItems: [], kotHistory: [] }
+    ],
+    items: [
+      {
+        id: "dish_paneer",
+        name: "Paneer Butter Masala",
+        category: "Main Course",
+        salePrice: 260,
+        dietaryType: "veg",
+        unit: "plate",
+        stockQuantity: 100,
+        minStockAlert: 5,
+        hsn: "2106",
+        purchasePrice: 150,
+        gstRate: 5,
+        isAvailable: true
+      },
+      {
+        id: "dish_naan",
+        name: "Butter Garlic Naan",
+        category: "Breads",
+        salePrice: 50,
+        dietaryType: "veg",
+        unit: "pcs",
+        stockQuantity: 200,
+        minStockAlert: 10,
+        hsn: "2106",
+        purchasePrice: 20,
+        gstRate: 5,
+        isAvailable: true
+      }
+    ],
+    parties: [],
+    invoices: []
+  };
   fs.writeFileSync(dbPath, JSON.stringify(db, null, 2), "utf8");
 
-  // Spin up an isolated test server on port 3005
   const testPort = 3005;
+  process.env.PORT = String(testPort);
   const child = fork(
     "-e",
     [`import("./server.ts").then(m => m.startServer(${testPort})).catch(err => { console.error(err); process.exit(1); })`],
@@ -75,22 +71,21 @@ async function runE2ETests() {
     }
   );
 
-  // Wait for test server to be ready
   const baseUrl = `http://localhost:${testPort}`;
-  let ready = false;
-  for (let i = 0; i < 40; i++) {
-    try {
-      const ping = await fetch(`${baseUrl}/api/public/table-menu?tableId=tbl_1`);
-      if (ping.ok) {
-        ready = true;
-        break;
-      }
-    } catch {}
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  assert.ok(ready, "Test server did not start within 10 seconds.");
-
   try {
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const ping = await fetch(`${baseUrl}/api/public/table-menu?tableId=tbl_1`);
+        if (ping.ok) {
+          ready = true;
+          break;
+        }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(ready, "Test server did not start within 10 seconds.");
+
     // Test 1: Public table menu API returns clean restaurant dishes without requiring auth
     console.log("1. Testing GET /api/public/table-menu?tableId=tbl_1...");
     const menuRes = await fetch(`${baseUrl}/api/public/table-menu?tableId=tbl_1`);
@@ -182,6 +177,10 @@ async function runE2ETests() {
     console.log("=== All Table QR & Customer Order Isolation Tests PASSED! ===");
   } finally {
     child.kill("SIGTERM");
+    if (child.exitCode === null && child.signalCode === null) {
+      await new Promise<void>(resolve => child.once("exit", () => resolve()));
+    }
+    fs.rmSync(testUserData, { recursive: true, force: true });
   }
 }
 

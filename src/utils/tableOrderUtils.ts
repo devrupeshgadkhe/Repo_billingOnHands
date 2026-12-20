@@ -117,6 +117,8 @@ export function sanitizeRestaurantTable(tbl: any, idx = 0): RestaurantTable {
       capacity,
       status,
       currentOrderId: undefined,
+      currentOrderInvoiceNumber: undefined,
+      currentOrderDraft: undefined,
       currentOrderTotal: 0,
       runningItemsSummary:
         status === "cleaning"
@@ -136,13 +138,18 @@ export function sanitizeRestaurantTable(tbl: any, idx = 0): RestaurantTable {
     };
   }
 
-  const runningItems = Array.isArray(tbl?.runningItems)
+  const rawRunningItems = Array.isArray(tbl?.runningItems)
     ? tbl.runningItems
-        .map((item: any) => sanitizeRunningOrderItem(item))
-        .filter((x: TableRunningOrderItem | null): x is TableRunningOrderItem => x !== null)
+    : Array.isArray(tbl?.currentOrderItems)
+    ? tbl.currentOrderItems
     : [];
+  const runningItems = rawRunningItems
+    .map((item: any) => sanitizeRunningOrderItem(item))
+    .filter((x: TableRunningOrderItem | null): x is TableRunningOrderItem => x !== null);
 
-  const runningExtraCharges = sanitizeRunningExtraCharges(tbl?.runningExtraCharges);
+  const runningExtraCharges = sanitizeRunningExtraCharges(
+    Array.isArray(tbl?.runningExtraCharges) ? tbl.runningExtraCharges : tbl?.currentOrderExtraCharges
+  );
   const runningBillingMode: 'gst' | 'non_gst' | undefined =
     tbl?.runningBillingMode === 'non_gst'
       ? 'non_gst'
@@ -202,14 +209,16 @@ export function sanitizeRestaurantTable(tbl: any, idx = 0): RestaurantTable {
     capacity,
     status,
     currentOrderId,
+    currentOrderInvoiceNumber: tbl?.currentOrderInvoiceNumber ? String(tbl.currentOrderInvoiceNumber) : undefined,
+    currentOrderDraft: tbl?.currentOrderDraft && typeof tbl.currentOrderDraft === "object" ? { ...tbl.currentOrderDraft } : undefined,
     currentOrderTotal,
     runningItemsSummary,
     runningItems,
     runningExtraCharges,
-    runningNotes: tbl?.runningNotes ? String(tbl.runningNotes) : "",
-    runningBillingMode,
-    runningPartyId: tbl?.runningPartyId ? String(tbl.runningPartyId) : undefined,
-    runningPartyName: tbl?.runningPartyName ? String(tbl.runningPartyName) : undefined,
+    runningNotes: tbl?.runningNotes ? String(tbl.runningNotes) : tbl?.currentOrderNotes ? String(tbl.currentOrderNotes) : "",
+    runningBillingMode: runningBillingMode || (tbl?.currentOrderDraft?.billingMode === "non_gst" ? "non_gst" : tbl?.currentOrderDraft?.billingMode === "gst" ? "gst" : undefined),
+    runningPartyId: tbl?.runningPartyId ? String(tbl.runningPartyId) : tbl?.currentOrderDraft?.selectedPartyId ? String(tbl.currentOrderDraft.selectedPartyId) : undefined,
+    runningPartyName: tbl?.runningPartyName ? String(tbl.runningPartyName) : tbl?.currentOrderDraft?.partyName ? String(tbl.currentOrderDraft.partyName) : undefined,
     runningOrderUpdatedAt: tbl?.runningOrderUpdatedAt
       ? String(tbl.runningOrderUpdatedAt)
       : undefined,

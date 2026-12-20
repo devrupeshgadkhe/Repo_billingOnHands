@@ -15,7 +15,7 @@ const appDir = typeof __dirname !== "undefined" ? __dirname : process.cwd();
 import { GoogleGenAI, Type } from "@google/genai";
 import { DatabaseState, Item, Party, Invoice, DeliveryChallan, Quotation, QuotationStatus, Godown, StockTransferVoucher, StockTransferItem, RestaurantTable, InstallStatus, BusinessProfile, ServiceJobCard, KitchenStockIssue } from "./src/types.js";
 import { APP_VERSION } from "./src/version.js";
-import { munimjiPool, processMunimjiCommand } from "./src/server/munimjiPool.js";
+import { munimjiPool, processMunimjiCommand, expandMultiTableCreatePayload, expandMultiTableDeleteTargets } from "./src/server/munimjiPool.js";
 import { generateEodSummary, sendEodEmailReport, checkScheduledEodEmailJob } from "./src/server/eodReportService.js";
 import { sanitizeRestaurantTable } from "./src/utils/tableOrderUtils.js";
 import { inferDietaryType } from "./src/utils/dietaryUtils.js";
@@ -2923,15 +2923,65 @@ app.post("/api/parties", (req, res) => {
   res.json({ message: "Party saved successfully.", party: incoming });
 });
 
+// Preserve a saved running order when a stale table snapshot contains no order lines.
+// Explicitly cleared tables (available/cleaning) and new order IDs are never overridden.
+function preserveActiveRunningOrder(existing: RestaurantTable | undefined, incoming: RestaurantTable): RestaurantTable {
+  if (!existing) return incoming;
+
+  const sameActiveOrder =
+    existing.status === "occupied" &&
+    incoming.status === "occupied" &&
+    (!incoming.currentOrderId || incoming.currentOrderId === existing.currentOrderId);
+  if (!sameActiveOrder) return incoming;
+
+  const mergedDraft = existing.currentOrderDraft || incoming.currentOrderDraft
+    ? { ...(existing.currentOrderDraft || {}), ...(incoming.currentOrderDraft || {}) }
+    : undefined;
+  const merged: RestaurantTable = {
+    ...incoming,
+    currentOrderId: incoming.currentOrderId || existing.currentOrderId,
+    currentOrderInvoiceNumber: incoming.currentOrderInvoiceNumber || existing.currentOrderInvoiceNumber,
+    currentOrderDraft: mergedDraft
+  };
+
+  const incomingHasItems = Array.isArray(incoming.runningItems) && incoming.runningItems.length > 0;
+  const existingHasItems = Array.isArray(existing.runningItems) && existing.runningItems.length > 0;
+  if (incomingHasItems || !existingHasItems) return merged;
+
+  // A stale table-card/editor snapshot must not erase the same occupied
+  // order's saved lines. Explicitly clearing the table or starting a new
+  // order bypasses this guard through status/order-ID changes above.
+  return {
+    ...merged,
+    currentOrderTotal: Number(incoming.currentOrderTotal) > 0 ? incoming.currentOrderTotal : existing.currentOrderTotal,
+    runningItemsSummary: incoming.runningItemsSummary || existing.runningItemsSummary,
+    runningItems: existing.runningItems,
+    runningExtraCharges: incoming.runningExtraCharges?.length ? incoming.runningExtraCharges : existing.runningExtraCharges,
+    runningNotes: incoming.runningNotes || existing.runningNotes || "",
+    runningBillingMode: incoming.runningBillingMode || existing.runningBillingMode,
+    runningPartyId: incoming.runningPartyId || existing.runningPartyId,
+    runningPartyName: incoming.runningPartyName || existing.runningPartyName,
+    runningOrderUpdatedAt: incoming.runningOrderUpdatedAt || existing.runningOrderUpdatedAt,
+    runningWaiterName: incoming.runningWaiterName || existing.runningWaiterName,
+    runningWaiterUsername: incoming.runningWaiterUsername || existing.runningWaiterUsername,
+    sentKotItems: incoming.sentKotItems?.length ? incoming.sentKotItems : existing.sentKotItems,
+    kotHistory: incoming.kotHistory?.length ? incoming.kotHistory : existing.kotHistory
+  };
+}
+
 // Save All Restaurant Tables (bulk replace)
 app.post("/api/tables", (req, res) => {
   try {
     const db = readDb();
     const incomingTables = Array.isArray(req.body?.tables) ? req.body.tables : [];
-    db.tables = incomingTables.map((tbl: any, idx: number) => sanitizeRestaurantTable({
-      ...tbl,
-      id: tbl?.id || `tbl_${Date.now()}_${idx}`
-    }, idx));
+    db.tables = incomingTables.map((tbl: any, idx: number) => {
+      const sanitized = sanitizeRestaurantTable({
+        ...tbl,
+        id: tbl?.id || `tbl_${Date.now()}_${idx}`
+      }, idx);
+      const existing = (db.tables || []).find((table) => table.id === sanitized.id);
+      return preserveActiveRunningOrder(existing, sanitized);
+    });
     writeDb(db);
     res.json({ success: true, tables: db.tables });
   } catch (err: any) {
@@ -2958,7 +3008,7 @@ app.post("/api/tables/item", (req, res) => {
 
     const existingIdx = db.tables.findIndex(t => t.id === sanitized.id);
     if (existingIdx >= 0) {
-      db.tables[existingIdx] = sanitized;
+      db.tables[existingIdx] = preserveActiveRunningOrder(db.tables[existingIdx], sanitized);
     } else {
       const dupNumber = db.tables.some(t => t.tableNumber.toLowerCase() === cleanNumber.toLowerCase());
       if (dupNumber) {
@@ -2968,7 +3018,34 @@ app.post("/api/tables/item", (req, res) => {
     }
 
     writeDb(db);
-    res.json({ success: true, table: sanitized, tables: db.tables });
+
+    // writeDb intentionally keeps legacy callers non-throwing. Verify the
+    // restaurant order snapshot from disk before reporting a successful save.
+    const persistedDb = readDb();
+    const persistedTable = persistedDb.tables?.find(table => table.id === sanitized.id);
+    const savedTable = db.tables.find(table => table.id === sanitized.id) || sanitized;
+    const snapshotMatches = Boolean(
+      persistedTable &&
+      persistedTable.status === savedTable.status &&
+      persistedTable.currentOrderId === savedTable.currentOrderId &&
+      persistedTable.currentOrderInvoiceNumber === savedTable.currentOrderInvoiceNumber &&
+      Number(persistedTable.currentOrderTotal || 0) === Number(savedTable.currentOrderTotal || 0) &&
+      (persistedTable.runningItemsSummary || "") === (savedTable.runningItemsSummary || "") &&
+      JSON.stringify(persistedTable.runningItems || []) === JSON.stringify(savedTable.runningItems || []) &&
+      JSON.stringify(persistedTable.runningExtraCharges || []) === JSON.stringify(savedTable.runningExtraCharges || []) &&
+      JSON.stringify(persistedTable.currentOrderDraft || {}) === JSON.stringify(savedTable.currentOrderDraft || {}) &&
+      (persistedTable.runningNotes || "") === (savedTable.runningNotes || "") &&
+      persistedTable.runningBillingMode === savedTable.runningBillingMode &&
+      persistedTable.runningPartyId === savedTable.runningPartyId &&
+      persistedTable.runningPartyName === savedTable.runningPartyName
+    );
+    if (!snapshotMatches) {
+      return res.status(500).json({
+        error: "Restaurant table order could not be verified after saving. The running bill has not been confirmed as persisted."
+      });
+    }
+
+    res.json({ success: true, table: persistedTable, tables: persistedDb.tables || [] });
   } catch (err: any) {
     res.status(500).json({ error: "Failed to create or update table: " + (err?.message || err) });
   }
@@ -4792,6 +4869,111 @@ app.post("/api/munimji/process", async (req, res) => {
       currentDb
     );
 
+    // Deterministic safety net: explicit table-create speech must not depend
+    // on the model choosing the correct intent or action payload.
+    const rawUserCommand = String(text || response.userTranscript || "").trim();
+    const normalizedTableCommand = rawUserCommand.toLowerCase();
+    const explicitTableCreate =
+      /(?:टेबल|table)/i.test(normalizedTableCommand) &&
+      (/(?:create|new|क्रिएट|क्रियेट|तयार|बनव)/i.test(normalizedTableCommand) ||
+        /(?:add|जोड|ॲड|अॅड|एड)\s+(?:a\s+|new\s+)?(?:tables?|टेबल)/i.test(normalizedTableCommand)) &&
+      !/(?:order|ऑर्डर|bill|बिल|seed|sample|populate|नमुना)/i.test(normalizedTableCommand);
+    if (explicitTableCreate) {
+      const countText = rawUserCommand
+        .replace(/\b\d+\s*(?:seater|seat|seats|capacity|सीटर|लोक|खुर्च्या|खुरच्या)\b/gi, " ");
+      const countMatch = countText.match(/(?:^|[\s,])(\d{1,2}|एक|दोन|दो|तीन|चार|पाच|पांच|सहा|सात|आठ|नऊ|नौ|दहा|दस|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:(?:नवीन|नवे|नए|अजून|और|new|more|extra|additional|ac|vip|family|garden|terrace|main|dining|section)\s*)*(?:tables|table|टेबल्स|टेबले|टेबल)(?=$|[\s,.;:!?])/i);
+      const countWords: Record<string, number> = {
+        "एक": 1, "दोन": 2, "दो": 2, "तीन": 3, "चार": 4, "पाच": 5, "पांच": 5,
+        "सहा": 6, "सात": 7, "आठ": 8, "नऊ": 9, "नौ": 9, "दहा": 10, "दस": 10,
+        "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+        "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10
+      };
+      const countToken = countMatch?.[1]?.toLowerCase();
+      const requestedCount = countToken
+        ? (/^\d+$/.test(countToken) ? Number(countToken) : countWords[countToken])
+        : null;
+      const payloadForExpansion = requestedCount && requestedCount > 1
+        ? { ...(response.actionPayload || {}), tables: undefined, tableNumber: undefined, count: requestedCount }
+        : (response.actionPayload || {});
+      const expandedTables = expandMultiTableCreatePayload(
+        rawUserCommand,
+        payloadForExpansion,
+        Array.isArray(currentDb.tables) ? currentDb.tables : []
+      );
+      response.intent = "TABLE_CREATE";
+      response.actionPayload = expandedTables.length > 1
+        ? { action: "ADD_TABLES", tables: expandedTables }
+        : { action: "ADD_TABLE", ...expandedTables[0] };
+    }
+
+    const tableRefMatch = rawUserCommand.match(/\btable\s*(?:no\.?\s*)?(T\s*-?\s*\d+|\d+)\b/i);
+    const tableNumber = tableRefMatch
+      ? (tableRefMatch[1].toUpperCase().startsWith("T") ? tableRefMatch[1].toUpperCase().replace(/\s+/g, "") : `T-${tableRefMatch[1]}`)
+      : "";
+    const isTableSettleCommand =
+      /(?:settle|close|checkout|pay|finalize)/i.test(normalizedTableCommand) &&
+      /(?:table|टेबल)/i.test(normalizedTableCommand) &&
+      /(?:bill|invoice|amount|बिल|हिशोब)/i.test(normalizedTableCommand);
+    const isTableOrderCommand =
+      !explicitTableCreate && !isTableSettleCommand &&
+      /(?:add|put|send|order)\b.*\b(?:to|on)\s+(?:the\s+)?table\s*(?:T\s*-?\s*\d+|\d+)/i.test(rawUserCommand);
+
+    if (isTableSettleCommand && tableNumber) {
+      const paymentMethod = /\b(?:cash|नगद)/i.test(rawUserCommand) ? "cash"
+        : /\b(?:card|कार्ड)/i.test(rawUserCommand) ? "card"
+        : /\b(?:upi|gpay|phonepe)/i.test(rawUserCommand) ? "upi" : "cash";
+      response.intent = "TABLE_ORDER";
+      response.actionPayload = { action: "SETTLE_TABLE_BILL", tableNumber, paymentMethod };
+    } else if (isTableOrderCommand && tableNumber) {
+      const quantityMatch = rawUserCommand.match(/(?:add|put|send|order)\s+(\d+(?:\.\d+)?)/i);
+      const itemStart = quantityMatch ? (quantityMatch.index || 0) + quantityMatch[0].length : 0;
+      const itemEnd = tableRefMatch?.index ?? rawUserCommand.length;
+      const rawItemName = rawUserCommand.slice(itemStart, itemEnd)
+        .replace(/\b(?:to|on)\s*$/i, "").trim();
+      const catalogItem = (Array.isArray(currentDb.items) ? currentDb.items : []).find((item: any) =>
+        rawItemName && (
+          String(item.name || "").toLowerCase() === rawItemName.toLowerCase() ||
+          String(item.name || "").toLowerCase().includes(rawItemName.toLowerCase()) ||
+          rawItemName.toLowerCase().includes(String(item.name || "").toLowerCase())
+        )
+      );
+      const quantity = quantityMatch ? Number(quantityMatch[1]) : 1;
+      response.intent = "TABLE_ORDER";
+      response.actionPayload = {
+        action: "SAVE_TABLE_ORDER",
+        tableNumber,
+        items: [{
+          ...(catalogItem?.id ? { itemId: catalogItem.id } : {}),
+          itemName: catalogItem?.name || rawItemName,
+          quantity: quantity > 0 ? quantity : 1
+        }]
+      };
+    } else if (!explicitTableCreate && /(?:show|list|display|दाखव|दाखवा|लिस्ट|यादी)/i.test(normalizedTableCommand) &&
+      /(?:table|टेबल)/i.test(normalizedTableCommand)) {
+      response.intent = "TABLE_LIST";
+      const liveTables = (Array.isArray(currentDb.tables) ? currentDb.tables : []).map((t: any) => ({
+        id: t.id, tableNumber: t.tableNumber, section: t.section || "Main Dining",
+        capacity: Number(t.capacity || 4), status: t.status || "available",
+        currentOrderInvoiceNumber: t.currentOrderInvoiceNumber || undefined,
+        currentOrderTotal: Number(t.currentOrderTotal || 0),
+        runningItemsSummary: t.runningItemsSummary || "",
+        itemCount: Array.isArray(t.runningItems) ? t.runningItems.length : Array.isArray(t.currentOrderItems) ? t.currentOrderItems.length : 0,
+        customerName: t.currentOrderDraft?.partyName || ""
+      }));
+      response.displayCards = (response.displayCards || []).filter((card: any) => card.type !== "table_list");
+      response.displayCards.unshift({
+        type: "table_list", title: "Live Restaurant Tables",
+        data: {
+          totalCount: liveTables.length,
+          availableCount: liveTables.filter((t: any) => t.status === "available").length,
+          occupiedCount: liveTables.filter((t: any) => t.status === "occupied").length,
+          cleaningCount: liveTables.filter((t: any) => t.status === "cleaning").length,
+          reservedCount: liveTables.filter((t: any) => t.status === "reserved").length,
+          tables: liveTables
+        }
+      });
+    }
+
     // Auto-commit any CRUD operation (Items, Stock, Price, Parties, Expenses, Quotes, Challans, Bills) directly to the persistent database
     const crudResult = executeMunimjiUniversalCrud(
       response.actionPayload?.action || response.intent || "",
@@ -5503,6 +5685,566 @@ function executeMunimjiUniversalCrud(
       resultData = invoice;
       modified = true;
     }
+
+    else if (act.includes("OPEN_TABLE_POS")) {
+      if (!db.tables) db.tables = [];
+      const normTok = (v: string) => {
+        const c = String(v || "").trim().toUpperCase().replace(/^TABLE\s*/i, "").replace(/\s+/g, "");
+        return /^\d+$/.test(c) ? `T-${c}` : (/^T\d+$/.test(c) ? `T-${c.slice(1)}` : c);
+      };
+      const tNum = String(payload?.tableNumber || "").trim();
+      const tbl = db.tables.find((t: any) =>
+        (payload?.tableId && t.id === payload.tableId) ||
+        (tNum && (t.tableNumber.toLowerCase() === tNum.toLowerCase() || normTok(t.tableNumber) === normTok(tNum)))
+      );
+      if (!tbl) {
+        return { success: false, message: `Table '${tNum || payload?.tableId || ""}' not found.` };
+      }
+      message = `Opening Table ${tbl.tableNumber} in Sales POS.`;
+      resultData = { action: "OPEN_TABLE_POS", table: tbl, targetTab: "sales" };
+      return { success: true, message, data: resultData };
+    }
+    else if (act.includes("SEED_TABLES") || act.includes("TABLES_SEED")) {
+      if (!Array.isArray(db.tables)) db.tables = [];
+      const presets: RestaurantTable[] = [
+        { id: "tbl_1", tableNumber: "T-1", section: "AC Dining", capacity: 4, status: "available", currentOrderTotal: 0 },
+        { id: "tbl_2", tableNumber: "T-2", section: "AC Dining", capacity: 6, status: "available", currentOrderTotal: 0 },
+        { id: "tbl_3", tableNumber: "T-3", section: "Main Hall", capacity: 4, status: "available", currentOrderTotal: 0 },
+        { id: "tbl_4", tableNumber: "T-4", section: "Main Hall", capacity: 2, status: "available", currentOrderTotal: 0 },
+        { id: "tbl_5", tableNumber: "T-5", section: "Family Section", capacity: 8, status: "reserved", currentOrderTotal: 0 },
+        { id: "tbl_6", tableNumber: "T-6", section: "Garden / Terrace", capacity: 4, status: "available", currentOrderTotal: 0 }
+      ];
+      let added = 0;
+      for (const p of presets) {
+        if (!db.tables.some((t: any) => t.id === p.id || t.tableNumber.toLowerCase() === p.tableNumber.toLowerCase())) {
+          db.tables.push(p);
+          added++;
+        }
+      }
+      message = added > 0
+        ? `Created ${added} sample restaurant tables.`
+        : `Sample restaurant tables already exist (${db.tables.length} tables active).`;
+      resultData = { tables: db.tables, added };
+      modified = added > 0;
+      if (!modified) {
+        return { success: true, message, data: resultData };
+      }
+    }
+    else if (act.includes("ADD_TABLE") || act.includes("CREATE_TABLE") || act.includes("TABLE_CREATE")) {
+      if (!Array.isArray(db.tables)) db.tables = [];
+      const specs = expandMultiTableCreatePayload("", payload || {}, db.tables);
+      const created: RestaurantTable[] = [];
+      const skipped: string[] = [];
+
+      for (const spec of specs) {
+        const dup = db.tables.find((t: any) => t.tableNumber.toLowerCase() === spec.tableNumber.toLowerCase());
+        if (dup) {
+          skipped.push(spec.tableNumber);
+          continue;
+        }
+        const newTable: RestaurantTable = {
+          id: `tbl_${Date.now()}_${created.length}_${Math.random().toString(36).slice(2, 6)}`,
+          tableNumber: spec.tableNumber,
+          section: String(spec.section || "Main Dining").trim() || "Main Dining",
+          capacity: Math.max(1, Number(spec.capacity) || 4),
+          status: spec.status === "reserved" ? "reserved" : "available",
+          currentOrderTotal: 0
+        };
+        db.tables.push(newTable);
+        created.push(newTable);
+      }
+
+      if (created.length === 0) {
+        const dupList = skipped.join(", ");
+        return { success: false, message: `Table(s) '${dupList}' already exist.` };
+      }
+
+      if (created.length === 1) {
+        const t = created[0];
+        message = `Table '${t.tableNumber}' (${t.capacity} seats, ${t.section}) created successfully.`;
+        resultData = t;
+      } else {
+        const names = created.map(c => c.tableNumber).join(", ");
+        message = `Created ${created.length} tables successfully: ${names}${skipped.length > 0 ? ` (skipped existing: ${skipped.join(", ")})` : ""}.`;
+        resultData = { createdCount: created.length, tables: created, skipped };
+      }
+      modified = true;
+    }
+    else if (
+      act.includes("UPDATE_TABLE_STATUS") || act.includes("TABLE_UPDATE") ||
+      act.includes("MARK_TABLE_CLEANED") || act.includes("CLEAN_TABLE") ||
+      act.includes("RESERVE_TABLE") || act.includes("FREE_TABLE") ||
+      (intent === "TABLE_UPDATE")
+    ) {
+      if (!Array.isArray(db.tables)) db.tables = [];
+      const normTok = (v: string) => {
+        const c = String(v || "").trim().toUpperCase().replace(/^TABLE\s*/i, "").replace(/\s+/g, "");
+        return /^\d+$/.test(c) ? `T-${c}` : (/^T\d+$/.test(c) ? `T-${c.slice(1)}` : c);
+      };
+      const tNum = String(payload?.tableNumber || "").trim();
+      const tbl = db.tables.find((t: any) =>
+        (payload?.tableId && t.id === payload.tableId) ||
+        (tNum && (t.tableNumber.toLowerCase() === tNum.toLowerCase() || normTok(t.tableNumber) === normTok(tNum)))
+      );
+      if (!tbl) {
+        return { success: false, message: `Table '${tNum || payload?.tableId || ""}' not found.` };
+      }
+      if (payload?.section) tbl.section = String(payload.section).trim();
+      if (payload?.capacity && Number(payload.capacity) > 0) tbl.capacity = Number(payload.capacity);
+      if (payload?.newTableNumber) tbl.tableNumber = String(payload.newTableNumber).trim();
+
+      let targetStatus = payload?.status;
+      const commandText = String(userText || "").toLowerCase();
+      const explicitlyMarkingCleaned =
+        act.includes("MARK_TABLE_CLEANED") ||
+        ((commandText.includes("mark") || commandText.includes("set") || commandText.includes("make")) &&
+          (commandText.includes("cleaned") || commandText.includes(" as clean"))) ||
+        commandText.includes("clean table");
+
+      // A completed-cleaning command must free the table even if the model
+      // returns the intermediate "cleaning" state in its structured payload.
+      if (explicitlyMarkingCleaned) {
+        targetStatus = "available";
+      } else if (!targetStatus) {
+        if (act.includes("RESERVE")) targetStatus = "reserved";
+        else if (act.includes("CLEAN") || act.includes("FREE")) targetStatus = "available";
+      }
+      if (targetStatus && ["available", "occupied", "reserved", "cleaning"].includes(targetStatus)) {
+        tbl.status = targetStatus;
+        if (targetStatus === "available" || targetStatus === "cleaning") {
+          tbl.currentOrderId = undefined;
+          tbl.currentOrderInvoiceNumber = undefined;
+          tbl.currentOrderDraft = undefined;
+          tbl.currentOrderTotal = 0;
+          tbl.runningItemsSummary = undefined;
+          tbl.runningItems = [];
+          tbl.currentOrderItems = [];
+          tbl.runningExtraCharges = [];
+          tbl.currentOrderExtraCharges = [];
+          tbl.runningNotes = "";
+          tbl.currentOrderNotes = "";
+          tbl.currentOrderUpdatedAt = undefined;
+        }
+      }
+      message = `Table '${tbl.tableNumber}' updated to '${tbl.status}'.`;
+      resultData = tbl;
+      modified = true;
+    }
+    else if (act.includes("DELETE_TABLE") || act.includes("TABLE_DELETE") || intent === "TABLE_DELETE") {
+      if (!Array.isArray(db.tables)) db.tables = [];
+      const targets = expandMultiTableDeleteTargets("", payload || {}, db.tables);
+      if (targets.length === 0) {
+        const tNum = String(payload?.tableNumber || "").trim();
+        return { success: false, message: `Table '${tNum || payload?.tableId || ""}' not found.` };
+      }
+      const removedList: RestaurantTable[] = [];
+      const blockedList: string[] = [];
+      for (const target of targets) {
+        if (target.status === "occupied" && (target.runningItems?.length || target.currentOrderItems?.length || 0) > 0 && !payload?.force) {
+          blockedList.push(`${target.tableNumber} (₹${target.currentOrderTotal || 0})`);
+          continue;
+        }
+        const idx = db.tables.findIndex((t: any) => t.id === target.id);
+        if (idx !== -1) {
+          db.tables.splice(idx, 1);
+          removedList.push(target);
+        }
+      }
+      if (removedList.length === 0) {
+        return { success: false, message: `Table(s) ${blockedList.join(", ")} currently have active running bills. Please settle or clear them first.` };
+      }
+      message = removedList.length === 1
+        ? `Table '${removedList[0].tableNumber}' removed from floor layout.`
+        : `Removed ${removedList.length} tables (${removedList.map(r => r.tableNumber).join(", ")}) from floor layout.`;
+      resultData = removedList.length === 1 ? removedList[0] : { removedCount: removedList.length, tables: removedList, blocked: blockedList };
+      modified = true;
+    }
+    else if (act.includes("SAVE_TABLE_ORDER") || act.includes("ADD_TO_TABLE") || act.includes("TAKE_TABLE_ORDER")) {
+      if (!Array.isArray(db.tables)) db.tables = [];
+      if (!Array.isArray(db.items)) db.items = [];
+      const normTok = (v: string) => {
+        const c = String(v || "").trim().toUpperCase().replace(/^TABLE\s*/i, "").replace(/\s+/g, "");
+        return /^\d+$/.test(c) ? `T-${c}` : (/^T\d+$/.test(c) ? `T-${c.slice(1)}` : c);
+      };
+      const tNum = String(payload?.tableNumber || "").trim();
+      const tbl = db.tables.find((t: any) =>
+        (payload?.tableId && t.id === payload.tableId) ||
+        (tNum && (t.tableNumber.toLowerCase() === tNum.toLowerCase() || normTok(t.tableNumber) === normTok(tNum)))
+      );
+      if (!tbl) {
+        return { success: false, message: `Table '${tNum || payload?.tableId || ""}' not found.` };
+      }
+
+      const incomingLines = Array.isArray(payload?.items) ? payload.items : [];
+      if (incomingLines.length === 0) {
+        return { success: false, message: `Please specify at least one dish/item to add to Table ${tbl.tableNumber}.` };
+      }
+
+      const isNonGstDraft = payload?.billingMode === "non_gst" || db.business?.defaultBillingMode === "non_gst";
+      const existingLines = Array.isArray(tbl.runningItems) ? [...tbl.runningItems] : Array.isArray(tbl.currentOrderItems) ? [...tbl.currentOrderItems] : [];
+
+      for (const reqLine of incomingLines) {
+        const reqName = String(reqLine?.itemName || reqLine?.name || reqLine?.title || "").trim();
+        if (!reqName) continue;
+        const qty = parseIndianQuantity(reqLine?.quantity);
+        const catalogItem = db.items.find((it: any) =>
+          (reqLine?.itemId && it.id === reqLine.itemId) ||
+          it.name.toLowerCase() === reqName.toLowerCase() ||
+          (it.shortCode && it.shortCode.toLowerCase() === reqName.toLowerCase()) ||
+          (reqName.length > 3 && it.name.toLowerCase().includes(reqName.toLowerCase()))
+        );
+        const portion = reqLine?.portionLabel === "Half" ? "Half" as const : (reqLine?.portionLabel === "Full" ? "Full" as const : undefined);
+        const resolvedPrice = Number(reqLine?.price) > 0
+          ? Number(reqLine.price)
+          : (portion === "Half" && Number(catalogItem?.halfPrice || 0) > 0
+              ? Number(catalogItem?.halfPrice)
+              : Number(catalogItem?.salePrice || 0));
+        const gstRate = isNonGstDraft ? 0 : Number(reqLine?.gstRate ?? catalogItem?.gstRate ?? 0);
+        const itemId = catalogItem?.id || reqLine?.itemId || `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const itemName = catalogItem?.name || reqName;
+        const unit = reqLine?.unit || catalogItem?.unit || "PLATE";
+
+        const existingMatch = existingLines.find((el: any) =>
+          el.itemId === itemId && (el.portionLabel || "") === (portion || "")
+        );
+        if (existingMatch) {
+          existingMatch.quantity = Number(existingMatch.quantity || 0) + qty;
+        } else {
+          existingLines.push({
+            itemId,
+            itemName,
+            hsn: catalogItem?.hsn || "9963",
+            unit,
+            quantity: qty,
+            customPrice: resolvedPrice,
+            discount: 0,
+            discountType: "percent" as const,
+            gstRate,
+            ...(portion ? { portionLabel: portion } : {})
+          });
+        }
+      }
+
+      const lineTotalsSum = existingLines.reduce((sum: number, l: any) => {
+        const lineBase = Number(l.quantity || 0) * Number(l.customPrice || 0);
+        const lineTax = (lineBase * Number(l.gstRate || 0)) / 100;
+        return sum + lineBase + lineTax;
+      }, 0);
+      const chargesSum = (Array.isArray(tbl.runningExtraCharges) ? tbl.runningExtraCharges : Array.isArray(tbl.currentOrderExtraCharges) ? tbl.currentOrderExtraCharges : []).reduce((s: number, c: any) => s + Number(c.amount || 0), 0);
+      const newTotal = Math.round((lineTotalsSum + chargesSum) * 100) / 100;
+
+      const invNum = tbl.currentOrderInvoiceNumber || `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const custName = String(payload?.customerName || tbl.currentOrderDraft?.partyName || "Walk-in Customer").trim() || "Walk-in Customer";
+
+      tbl.status = "occupied";
+      tbl.currentOrderId = tbl.currentOrderId || `ord_${tbl.id}_${Date.now()}`;
+      tbl.currentOrderInvoiceNumber = invNum;
+      tbl.runningItems = existingLines;
+      tbl.currentOrderTotal = newTotal;
+      tbl.runningItemsSummary = existingLines.map((l: any) => `${l.quantity}x ${l.itemName || l.itemId}${l.portionLabel ? ` (${l.portionLabel})` : ""}`).join(", ");
+      tbl.runningNotes = String(payload?.notes || tbl.runningNotes || tbl.currentOrderNotes || "");
+      tbl.currentOrderUpdatedAt = new Date().toISOString();
+      tbl.currentOrderDraft = {
+        ...(tbl.currentOrderDraft || {}),
+        invoiceNumber: invNum,
+        invoiceDate: tbl.currentOrderDraft?.invoiceDate || new Date().toISOString().split("T")[0],
+        selectedPartyId: tbl.currentOrderDraft?.selectedPartyId || "walkin_customer",
+        partyName: custName,
+        partySearchText: custName,
+        billingMode: isNonGstDraft ? "non_gst" : "gst",
+        transactionType: "sale",
+        orderType: payload?.orderType || tbl.currentOrderDraft?.orderType || "dine_in",
+        notes: tbl.runningNotes
+      };
+
+      message = `Saved order on Table ${tbl.tableNumber} (${invNum}): ${tbl.runningItemsSummary} — Total ₹${newTotal}.`;
+      resultData = { table: tbl, tables: db.tables };
+      modified = true;
+    }
+    else if (act.includes("SETTLE_TABLE_BILL") || act.includes("CHECKOUT_TABLE")) {
+      if (!Array.isArray(db.tables)) db.tables = [];
+      if (!Array.isArray(db.invoices)) db.invoices = [];
+      const normTok = (v: string) => {
+        const c = String(v || "").trim().toUpperCase().replace(/^TABLE\s*/i, "").replace(/\s+/g, "");
+        return /^\d+$/.test(c) ? `T-${c}` : (/^T\d+$/.test(c) ? `T-${c.slice(1)}` : c);
+      };
+      const tNum = String(payload?.tableNumber || "").trim();
+      const tbl = db.tables.find((t: any) =>
+        (payload?.tableId && t.id === payload.tableId) ||
+        (tNum && (t.tableNumber.toLowerCase() === tNum.toLowerCase() || normTok(t.tableNumber) === normTok(tNum)))
+      );
+      if (!tbl) {
+        return { success: false, message: `Table '${tNum || payload?.tableId || ""}' not found.` };
+      }
+      const runningLines = Array.isArray(tbl.runningItems) ? tbl.runningItems : Array.isArray(tbl.currentOrderItems) ? tbl.currentOrderItems : [];
+      if (runningLines.length === 0) {
+        return { success: false, message: `Table ${tbl.tableNumber} has no running order items to settle.` };
+      }
+
+      const isNonGstBill = Boolean(payload?.isNonGst || tbl.currentOrderDraft?.billingMode === "non_gst" || db.business?.defaultBillingMode === "non_gst");
+      const invoiceItems = runningLines.map((l: any) => {
+        const qty = Number(l.quantity || 1);
+        const unitPrice = Number(l.customPrice || 0);
+        const gstRate = isNonGstBill ? 0 : Number(l.gstRate || 0);
+        const amountBeforeTax = qty * unitPrice;
+        const taxAmount = (amountBeforeTax * gstRate) / 100;
+        const halfTax = taxAmount / 2;
+
+        // Deduct stock ONLY for tracked packaged products
+        const catalogItem = (db.items || []).find((it: any) => it.id === l.itemId || (l.itemName && it.name.toLowerCase() === l.itemName.toLowerCase()));
+        if (catalogItem && catalogItem.trackStock !== false) {
+          catalogItem.stockQuantity = Math.max(0, (catalogItem.stockQuantity || 0) - qty);
+        }
+
+        return {
+          itemId: l.itemId || catalogItem?.id || "",
+          itemName: l.itemName || catalogItem?.name || "Item",
+          hsn: l.hsn || catalogItem?.hsn || "9963",
+          quantity: qty,
+          unit: l.unit || catalogItem?.unit || "PLATE",
+          price: unitPrice,
+          discount: 0,
+          gstRate,
+          amountBeforeTax,
+          taxAmount,
+          cgst: halfTax,
+          sgst: halfTax,
+          igst: 0,
+          totalAmount: amountBeforeTax + taxAmount,
+          ...(l.portionLabel ? { portionLabel: l.portionLabel } : {})
+        };
+      });
+
+      const subtotal = Math.round(invoiceItems.reduce((s: number, it: any) => s + it.amountBeforeTax, 0) * 100) / 100;
+      const taxAmount = Math.round(invoiceItems.reduce((s: number, it: any) => s + it.taxAmount, 0) * 100) / 100;
+      const extraCharges = Array.isArray(tbl.runningExtraCharges) ? tbl.runningExtraCharges : Array.isArray(tbl.currentOrderExtraCharges) ? tbl.currentOrderExtraCharges : [];
+      const chargesTotal = extraCharges.reduce((s: number, c: any) => s + Number(c.amount || 0), 0);
+      const totalAmount = Math.round((subtotal + taxAmount + chargesTotal) * 100) / 100;
+      const rawPay = String(payload?.paymentMode || payload?.paymentType || tbl.currentOrderDraft?.paymentType || "cash").toLowerCase();
+      const paymentType = (rawPay === "bank" || rawPay === "unpaid") ? rawPay as "bank" | "unpaid" : "cash";
+      const partyId = tbl.currentOrderDraft?.selectedPartyId || "walkin_customer";
+      const partyName = String(payload?.customerName || tbl.currentOrderDraft?.partyName || "Walk-in Customer").trim() || "Walk-in Customer";
+
+      const invoice: any = {
+        id: "inv_" + Date.now(),
+        invoiceNumber: tbl.currentOrderInvoiceNumber || ("INV-" + Date.now().toString().slice(-6)),
+        date: new Date().toISOString().split("T")[0],
+        partyId,
+        partyName,
+        partyGstin: tbl.currentOrderDraft?.partyGstin || "",
+        type: "sale",
+        items: invoiceItems,
+        subtotal,
+        taxAmount,
+        cgstTotal: Math.round((taxAmount / 2) * 100) / 100,
+        sgstTotal: Math.round((taxAmount / 2) * 100) / 100,
+        igstTotal: 0,
+        extraCharges,
+        totalAmount,
+        paymentType,
+        paidAmount: paymentType === "unpaid" ? 0 : totalAmount,
+        remainingAmount: paymentType === "unpaid" ? totalAmount : 0,
+        isNonGst: isNonGstBill,
+        billingMode: isNonGstBill ? "non_gst" : "gst",
+        tableId: tbl.id,
+        tableNumber: tbl.tableNumber,
+        orderType: tbl.currentOrderDraft?.orderType || "dine_in",
+        notes: tbl.runningNotes || tbl.currentOrderNotes || `Settled from Table ${tbl.tableNumber} via Digital Munimji`
+      };
+
+      if (partyId && partyId !== "walkin_customer" && paymentType === "unpaid" && db.parties) {
+        const party = db.parties.find((p: any) => p.id === partyId);
+        if (party) party.currentBalance = (party.currentBalance || 0) + totalAmount;
+      }
+
+      db.invoices.push(invoice as Invoice);
+
+      // Clear running order & transition table to 'cleaning'
+      tbl.status = "cleaning";
+      tbl.currentOrderId = undefined;
+      tbl.currentOrderInvoiceNumber = undefined;
+      tbl.currentOrderDraft = undefined;
+      tbl.currentOrderTotal = 0;
+      tbl.runningItemsSummary = undefined;
+      tbl.runningItems = [];
+          tbl.currentOrderItems = [];
+      tbl.runningExtraCharges = [];
+          tbl.currentOrderExtraCharges = [];
+      tbl.runningNotes = "";
+          tbl.currentOrderNotes = "";
+      tbl.currentOrderUpdatedAt = undefined;
+
+      message = `Settled Table ${tbl.tableNumber} bill ${invoice.invoiceNumber} (₹${totalAmount}, ${paymentType.toUpperCase()}) and marked table as Needs Cleaning.`;
+      resultData = { invoice, table: tbl };
+      modified = true;
+    }
+    else if (
+      act.includes("SALES_BILL") || act.includes("CREATE_SALES_INVOICE") || act.includes("CREATE_INVOICE") ||
+      act.includes("NEW_BILL") || act.includes("SALE_CREATE") || (intent === "SALES_BILL" && !act.includes("PURCHASE"))
+    ) {
+      if (!db.invoices) db.invoices = [];
+      const invoice: any = payload ? { ...payload } : {};
+      if (!invoice.id) invoice.id = "inv_" + Date.now();
+      if (!invoice.invoiceNumber) invoice.invoiceNumber = "INV-" + Date.now().toString().slice(-6);
+      if (!invoice.date) invoice.date = new Date().toISOString().split("T")[0];
+      if (!invoice.partyName) invoice.partyName = invoice.customerName || "Cash Customer";
+      if (!invoice.partyId) {
+        const matchedParty = (db.parties || []).find((p: any) =>
+          p.name && invoice.partyName && p.name.toLowerCase() === String(invoice.partyName).toLowerCase()
+        );
+        invoice.partyId = matchedParty ? matchedParty.id : "walkin_customer";
+        if (matchedParty && !invoice.partyGstin) invoice.partyGstin = matchedParty.gstin || "";
+      }
+      if (!invoice.partyGstin) invoice.partyGstin = "";
+      invoice.type = "sale";
+
+      const isNonGstBill = Boolean(
+        invoice.isNonGst ||
+        invoice.billingMode === "non_gst" ||
+        act.includes("NON_GST") ||
+        (payload?.billingMode === "non_gst") ||
+        (!invoice.billingMode && db.business?.defaultBillingMode === "non_gst")
+      );
+      invoice.isNonGst = isNonGstBill;
+      invoice.billingMode = isNonGstBill ? "non_gst" : "gst";
+
+      const isRestaurant = db.business?.businessType === "restaurant";
+
+      // Deduct stock (only for trackStock !== false) and normalize line GST/totals
+      if (Array.isArray(invoice.items) && db.items) {
+        for (const line of invoice.items) {
+          line.quantity = parseIndianQuantity(line.quantity);
+          const lineName = (line.itemName || line.name || line.title || line.productName || "").trim();
+          line.itemName = lineName;
+          line.name = lineName;
+
+          const prod = db.items.find((it: any) =>
+            (line.itemId && it.id === line.itemId) ||
+            (lineName && it.name.toLowerCase() === lineName.toLowerCase()) ||
+            (lineName && it.shortCode && it.shortCode.toLowerCase() === lineName.toLowerCase()) ||
+            (lineName.length > 3 && it.name.toLowerCase().includes(lineName.toLowerCase()))
+          );
+
+          if (prod) {
+            if (prod.trackStock !== false) {
+              prod.stockQuantity = Math.max(0, (prod.stockQuantity || 0) - line.quantity);
+            }
+            line.itemId = prod.id;
+            line.itemName = prod.name;
+            line.name = prod.name;
+            line.hsn = line.hsn || prod.hsn || "9999";
+            line.unit = line.unit || prod.unit || "PCS";
+            if (!line.price || Number(line.price) <= 0) {
+              line.price = line.portionLabel === "Half" && Number(prod.halfPrice || 0) > 0
+                ? Number(prod.halfPrice)
+                : Number(prod.salePrice || 0);
+            }
+            if (line.gstRate === undefined) line.gstRate = prod.gstRate || 0;
+          } else if (lineName) {
+            const newId = "item_" + Date.now() + "_" + Math.floor(Math.random() * 1000);
+            const unitType = line.unit || (isRestaurant ? "PLATE" : (lineName.toLowerCase().includes("oil") || lineName.toLowerCase().includes("milk") ? "LTR" : "PCS"));
+            const salePrice = Number(line.price || 100);
+            const newProd: any = {
+              id: newId,
+              name: lineName,
+              hsn: isNonGstBill ? "" : (line.hsn || "9999"),
+              purchasePrice: Math.round(salePrice * 0.85),
+              salePrice,
+              mrp: salePrice,
+              stockQuantity: isRestaurant ? 0 : Math.max(0, 100 - line.quantity),
+              minStockAlert: 5,
+              gstRate: isNonGstBill ? 0 : (line.gstRate || 0),
+              unit: unitType,
+              ...(isRestaurant ? { dietaryType: "veg", isAvailable: true, trackStock: false } : {})
+            };
+            db.items.push(newProd);
+            line.itemId = newId;
+            line.hsn = newProd.hsn;
+            line.unit = unitType;
+          }
+
+          line.price = Number(line.price || 0);
+          line.amountBeforeTax = Math.round(line.price * line.quantity * 100) / 100;
+          if (isNonGstBill) {
+            line.gstRate = 0;
+            line.taxAmount = 0;
+            line.cgst = 0;
+            line.sgst = 0;
+            line.igst = 0;
+            line.totalAmount = line.amountBeforeTax;
+          } else {
+            line.gstRate = Number(line.gstRate || 0);
+            line.taxAmount = Math.round(((line.amountBeforeTax * line.gstRate) / 100) * 100) / 100;
+            line.cgst = Math.round((line.taxAmount / 2) * 100) / 100;
+            line.sgst = Math.round((line.taxAmount / 2) * 100) / 100;
+            line.igst = 0;
+            line.totalAmount = Math.round((line.amountBeforeTax + line.taxAmount) * 100) / 100;
+          }
+        }
+      } else {
+        invoice.items = [];
+      }
+
+      const calcSubtotal = Math.round((invoice.items || []).reduce((s: number, l: any) => s + Number(l.amountBeforeTax || 0), 0) * 100) / 100;
+      const calcTax = isNonGstBill ? 0 : Math.round((invoice.items || []).reduce((s: number, l: any) => s + Number(l.taxAmount || 0), 0) * 100) / 100;
+      const calcTotal = Math.round((calcSubtotal + calcTax) * 100) / 100;
+
+      invoice.subtotal = Number(invoice.subtotal || calcSubtotal);
+      invoice.taxAmount = isNonGstBill ? 0 : Number(invoice.taxAmount ?? calcTax);
+      invoice.cgstTotal = isNonGstBill ? 0 : Math.round((invoice.taxAmount / 2) * 100) / 100;
+      invoice.sgstTotal = isNonGstBill ? 0 : Math.round((invoice.taxAmount / 2) * 100) / 100;
+      invoice.igstTotal = 0;
+      invoice.totalAmount = Number(invoice.totalAmount || calcTotal) || calcTotal;
+
+      const rawPay = String(invoice.paymentType || invoice.paymentMode || "cash").toLowerCase();
+      invoice.paymentType = (rawPay === "bank" || rawPay === "unpaid") ? rawPay : "cash";
+      invoice.paidAmount = invoice.paidAmount !== undefined
+        ? Number(invoice.paidAmount)
+        : (invoice.paymentType === "unpaid" ? 0 : invoice.totalAmount);
+      invoice.remainingAmount = invoice.remainingAmount !== undefined
+        ? Number(invoice.remainingAmount)
+        : Math.max(0, Math.round((invoice.totalAmount - invoice.paidAmount) * 100) / 100);
+      if (!invoice.notes) invoice.notes = "Generated by Digital Munimji";
+
+      // Update customer credit balance if unpaid
+      if (invoice.partyId && invoice.partyId !== "walkin_customer" && db.parties) {
+        const party = db.parties.find((p: any) => p.id === invoice.partyId);
+        if (party && (invoice.paymentType === "unpaid" || invoice.remainingAmount > 0)) {
+          party.currentBalance = (party.currentBalance || 0) + (invoice.remainingAmount || invoice.totalAmount || 0);
+        }
+      }
+
+      // If linked to a restaurant table, mark that table as cleaning & clear running order
+      if ((invoice.tableId || invoice.tableNumber) && Array.isArray(db.tables)) {
+        const linkedTable = db.tables.find((t: any) =>
+          (invoice.tableId && t.id === invoice.tableId) ||
+          (invoice.tableNumber && t.tableNumber.toLowerCase() === String(invoice.tableNumber).toLowerCase())
+        );
+        if (linkedTable) {
+          invoice.tableId = linkedTable.id;
+          invoice.tableNumber = linkedTable.tableNumber;
+          linkedTable.status = "cleaning";
+          linkedTable.currentOrderId = undefined;
+          linkedTable.currentOrderInvoiceNumber = undefined;
+          linkedTable.currentOrderDraft = undefined;
+          linkedTable.currentOrderTotal = 0;
+          linkedTable.runningItemsSummary = undefined;
+          linkedTable.runningItems = [];
+          linkedTable.currentOrderItems = [];
+          linkedTable.runningExtraCharges = [];
+          linkedTable.currentOrderExtraCharges = [];
+          linkedTable.runningNotes = "";
+          linkedTable.currentOrderNotes = "";
+          linkedTable.currentOrderUpdatedAt = undefined;
+        }
+      }
+
+      db.invoices.push(invoice as Invoice);
+      message = `Sales bill ${invoice.invoiceNumber} (₹${invoice.totalAmount || 0}) saved successfully.`;
+      resultData = invoice;
+      modified = true;
+    }
+
 
     // 11. PURCHASE INVOICE / BILL
     else if (act.includes("PURCHASE_BILL") || act.includes("CREATE_PURCHASE_INVOICE") || act.includes("RECORD_PURCHASE") || intent === "PURCHASE_BILL") {

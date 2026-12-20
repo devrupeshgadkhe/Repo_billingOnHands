@@ -596,6 +596,28 @@ export interface TableKotLogEntry {
   summary: string;
 }
 
+export interface RestaurantTableOrderDraft {
+  invoiceNumber?: string;
+  invoiceDate?: string;
+  selectedPartyId?: string;
+  partySearchText?: string;
+  partyName?: string;
+  partyGstin?: string;
+  notes?: string;
+  paymentType?: 'cash' | 'bank' | 'unpaid';
+  paidAmount?: number;
+  cashTendered?: number;
+  customPaidAmount?: boolean;
+  billingMode?: 'gst' | 'non_gst';
+  transactionType?: 'sale' | 'purchase' | 'sale_return' | 'purchase_return';
+  originalInvoiceNumber?: string;
+  sourceChallanId?: string;
+  sourceChallanNumber?: string;
+  sourceQuotationId?: string;
+  sourceQuotationNumber?: string;
+  orderType?: 'dine_in' | 'takeaway' | 'delivery';
+}
+
 export interface RestaurantTable {
   id: string;
   tableNumber: string;
@@ -603,6 +625,15 @@ export interface RestaurantTable {
   capacity: number;
   status: 'available' | 'occupied' | 'reserved' | 'cleaning';
   currentOrderId?: string;
+  /** Stable bill number retained while this table's running order remains active. */
+  currentOrderInvoiceNumber?: string;
+  /** Invoice and customer form state for the unsettled table bill. */
+  currentOrderDraft?: RestaurantTableOrderDraft;
+  /** Legacy table snapshots retained for backward-compatible cart recovery. */
+  currentOrderItems?: any[];
+  currentOrderExtraCharges?: Array<{ title: string; amount: number }>;
+  currentOrderNotes?: string;
+  currentOrderUpdatedAt?: string;
   currentOrderTotal?: number;
   runningItemsSummary?: string;
   runningItems?: TableRunningOrderItem[];

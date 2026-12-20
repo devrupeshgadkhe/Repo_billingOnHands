@@ -71,6 +71,8 @@ interface InvoicingViewProps {
   permissions?: any;
   tables?: RestaurantTable[];
   selectedTableForPOS?: RestaurantTable | null;
+  tablePOSOpenKey?: number;
+  onSelectTableForPOS?: (table: RestaurantTable | null) => void;
   onClearTableForPOS?: () => void;
   onSaveTable?: (table: RestaurantTable) => Promise<void>;
   sessionRole?: string;
@@ -147,6 +149,8 @@ export default function InvoicingView({
   permissions,
   tables = [],
   selectedTableForPOS = null,
+  tablePOSOpenKey = 0,
+  onSelectTableForPOS,
   onClearTableForPOS,
   onSaveTable,
   sessionRole,
@@ -219,10 +223,16 @@ export default function InvoicingView({
   const [extraCharges, setExtraCharges] = useState<Array<{ title: string; amount: number }>>([]);
   const [showExtraChargesSection, setShowExtraChargesSection] = useState(false);
 
+  // Only percentage-labelled service charges are auto-managed. A manually
+  // entered charge named simply "Service Charge" must survive table saves,
+  // business-setting hydration, and order-type changes.
+  const isManagedServiceChargeTitle = (title: string) =>
+    /^service charge\s*\(\s*\d+(?:\.\d+)?%\s*\)$/i.test((title || "").trim());
+
   const isManagedChargeTitle = (title: string) => {
     const t = (title || "").toLowerCase().trim();
     return (
-      t.startsWith("service charge") ||
+      isManagedServiceChargeTitle(t) ||
       t.startsWith("packaging / parcel charge") ||
       t.startsWith("parcel charge") ||
       t.startsWith("home delivery charge") ||
@@ -268,7 +278,7 @@ export default function InvoicingView({
 
     if (orderType !== 'dine_in' || svcPercent <= 0) {
       setExtraCharges(prev => {
-        const filtered = prev.filter(c => !c.title.toLowerCase().trim().startsWith("service charge"));
+        const filtered = prev.filter(c => !isManagedServiceChargeTitle(c.title));
         return filtered.length === prev.length ? prev : filtered;
       });
       return;
@@ -288,7 +298,7 @@ export default function InvoicingView({
 
     if (runningSubtotal <= 0) {
       setExtraCharges(prev => {
-        const filtered = prev.filter(c => !c.title.toLowerCase().trim().startsWith("service charge"));
+        const filtered = prev.filter(c => !isManagedServiceChargeTitle(c.title));
         return filtered.length === prev.length ? prev : filtered;
       });
       return;
@@ -298,7 +308,7 @@ export default function InvoicingView({
     const expectedAmount = Math.round(((runningSubtotal * svcPercent) / 100) * 100) / 100;
 
     setExtraCharges(prev => {
-      const existingIdx = prev.findIndex(c => c.title.toLowerCase().trim().startsWith("service charge"));
+      const existingIdx = prev.findIndex(c => isManagedServiceChargeTitle(c.title));
       if (existingIdx >= 0) {
         const cur = prev[existingIdx];
         if (cur.title === expectedTitle && Math.abs((cur.amount || 0) - expectedAmount) < 0.01) {
@@ -639,29 +649,44 @@ export default function InvoicingView({
 
   // Track initialization & active table loads so background state refreshes never wipe the cart
   const initSignatureRef = useRef<string>("");
-  const lastLoadedTablePosRef = useRef<RestaurantTable | null>(null);
+  const lastLoadedTablePosRef = useRef<string>("");
   const selectedTableIdRef = useRef<string>(selectedTableId);
   useEffect(() => {
     selectedTableIdRef.current = selectedTableId;
   }, [selectedTableId]);
 
   const loadTableOrderIntoPOS = (incomingTable: RestaurantTable) => {
-    const tbl = tables.find(t => t.id === incomingTable.id) || incomingTable;
+    const tableFromCurrentState = tables.find(t => t.id === incomingTable.id);
+    const incomingUpdatedAt = Date.parse(incomingTable.runningOrderUpdatedAt || "");
+    const currentUpdatedAt = Date.parse(tableFromCurrentState?.runningOrderUpdatedAt || "");
+    // Prefer the server-refreshed selection unless the live table collection
+    // demonstrably contains a newer order snapshot.
+    const tbl = tableFromCurrentState && currentUpdatedAt > incomingUpdatedAt
+      ? tableFromCurrentState
+      : incomingTable;
+    const savedDraft = tbl.currentOrderDraft;
     setSelectedTableId(tbl.id);
-    setOrderType('dine_in');
+    setInvoiceNumber(savedDraft?.invoiceNumber || tbl.currentOrderInvoiceNumber || invoiceNumber);
+    setInvoiceDate(savedDraft?.invoiceDate || new Date().toISOString().split("T")[0]);
+    setOrderType(savedDraft?.orderType || 'dine_in');
+    setTxSubtype(savedDraft?.transactionType || "sale");
+    setOriginalInvoiceNumber(savedDraft?.originalInvoiceNumber || "");
+    setPaymentType(savedDraft?.paymentType || "cash");
+    setPaidAmt(Number(savedDraft?.paidAmount) || 0);
+    setCashTendered(Number(savedDraft?.cashTendered) || Number(savedDraft?.paidAmount) || 0);
+    setCustomPaidAmount(Boolean(savedDraft?.customPaidAmount));
+    setSourceChallanId(savedDraft?.sourceChallanId);
+    setSourceChallanNumber(savedDraft?.sourceChallanNumber);
+    setSourceQuotationId(savedDraft?.sourceQuotationId);
+    setSourceQuotationNumber(savedDraft?.sourceQuotationNumber);
 
-    if (tbl.runningBillingMode === 'gst' || tbl.runningBillingMode === 'non_gst') {
-      setBillingMode(tbl.runningBillingMode);
-    }
+    const restoredBillingMode = savedDraft?.billingMode || tbl.runningBillingMode;
+    if (restoredBillingMode === 'gst' || restoredBillingMode === 'non_gst') setBillingMode(restoredBillingMode);
 
-    if (tbl.runningPartyId && tbl.runningPartyId !== "walkin_customer") {
-      const matchedParty = parties.find(p => p.id === tbl.runningPartyId);
-      setSelectedPartyId(tbl.runningPartyId);
-      setPartySearchText(matchedParty?.name || tbl.runningPartyName || `Table ${tbl.tableNumber} (Dine-In)`);
-    } else {
-      setSelectedPartyId("walkin_customer");
-      setPartySearchText(tbl.runningPartyName || `Table ${tbl.tableNumber} (Dine-In)`);
-    }
+    const restoredPartyId = savedDraft?.selectedPartyId || tbl.runningPartyId || "walkin_customer";
+    const matchedParty = parties.find(p => p.id === restoredPartyId);
+    setSelectedPartyId(restoredPartyId);
+    setPartySearchText(savedDraft?.partySearchText || savedDraft?.partyName || matchedParty?.name || tbl.runningPartyName || `Table ${tbl.tableNumber} (Dine-In)`);
 
     const restoredItems = restoreRunningLinesFromTable(tbl, items, getEffectiveItemGstRate);
     setInvoiceLines(restoredItems);
@@ -671,7 +696,7 @@ export default function InvoicingView({
       : [];
     setExtraCharges(restoredExtras);
     setShowExtraChargesSection(restoredExtras.length > 0);
-    const restoredNotes = tbl.runningNotes || "";
+    const restoredNotes = savedDraft?.notes ?? tbl.runningNotes ?? "";
     setNotes(restoredNotes);
     setShowNotes(restoredNotes.trim().length > 0);
     setCustomPaidAmount(false);
@@ -822,15 +847,20 @@ export default function InvoicingView({
     }
   }, [type, invoiceToEdit, isReturnMode, parties, relevantParties, selectedTableForPOS]);
 
-  // Synchronize incoming table selection from TablesView and restore its running order
+  // Restore a table only after the item catalog is ready. This avoids marking
+  // an early, partially hydrated snapshot as loaded and losing catalog recovery.
   useEffect(() => {
-    if (selectedTableForPOS && selectedTableForPOS !== lastLoadedTablePosRef.current) {
-      lastLoadedTablePosRef.current = selectedTableForPOS;
-      loadTableOrderIntoPOS(selectedTableForPOS);
-    } else if (!selectedTableForPOS) {
-      lastLoadedTablePosRef.current = null;
+    if (!selectedTableForPOS) {
+      lastLoadedTablePosRef.current = "";
+      return;
     }
-  }, [selectedTableForPOS]);
+    if (items.length === 0) return;
+    const restoreKey = selectedTableForPOS.id + "::" + tablePOSOpenKey;
+    if (restoreKey !== lastLoadedTablePosRef.current) {
+      lastLoadedTablePosRef.current = restoreKey;
+      loadTableOrderIntoPOS(selectedTableForPOS);
+    }
+  }, [selectedTableForPOS, items, tablePOSOpenKey]);
 
   // Subtype toggle handler
   const handleToggleSubtype = (newSub: 'sale' | 'purchase' | 'sale_return' | 'purchase_return') => {
@@ -1486,13 +1516,20 @@ export default function InvoicingView({
 
     // Determine party details
     const defaultWalkinLabel = type === "purchase" ? "Walk-in Supplier (Cash Purchase)" : "Walk-in Customer (Cash Sale)";
-    let resolvedPartyName = activeParty?.name || partySearchText.trim() || defaultWalkinLabel;
-    let resolvedPartyGstin = activeParty?.gstin || "";
+    const savedTableDraft = isRestaurantMode ? selectedTableForPOS?.currentOrderDraft : undefined;
+    const isSameSavedParty = Boolean(savedTableDraft && savedTableDraft.selectedPartyId === selectedPartyId && savedTableDraft.partySearchText === partySearchText);
+    let resolvedPartyName = activeParty?.name || (isSameSavedParty ? savedTableDraft?.partyName : undefined) || partySearchText.trim() || defaultWalkinLabel;
+    let resolvedPartyGstin = activeParty?.gstin || (isSameSavedParty ? savedTableDraft?.partyGstin : undefined) || "";
     let resolvedPartyId = effectivePartyId;
 
     if (effectivePartyId === "walkin_customer") {
       const existingCash = (relevantParties || []).find(p => (p.name || "").toLowerCase().includes("cash") || (p.name || "").toLowerCase().includes("walk-in") || (p.name || "").toLowerCase().includes("counter"));
-      if (existingCash) {
+      const typedRestaurantCustomer = isRestaurantMode && partySearchText.trim() && !/^(walk[\s-]?in|cash sale|counter sale)/i.test(partySearchText.trim());
+      if (typedRestaurantCustomer) {
+        resolvedPartyId = "walkin_customer";
+        resolvedPartyName = partySearchText.trim();
+        resolvedPartyGstin = isSameSavedParty ? (savedTableDraft?.partyGstin || "") : "";
+      } else if (existingCash) {
         resolvedPartyId = existingCash.id;
         resolvedPartyName = existingCash.name;
         resolvedPartyGstin = existingCash.gstin || "";
@@ -1557,6 +1594,8 @@ export default function InvoicingView({
             ...tbl,
             status: "cleaning",
             currentOrderId: undefined,
+            currentOrderInvoiceNumber: undefined,
+            currentOrderDraft: undefined,
             currentOrderTotal: 0,
             runningItemsSummary: "Bill Settled - Ready for Cleaning",
             runningItems: [],
@@ -1573,7 +1612,8 @@ export default function InvoicingView({
           });
         }
         setSelectedTableId("");
-        if (onClearTableForPOS) onClearTableForPOS();
+        if (onSelectTableForPOS) onSelectTableForPOS(null);
+                         else if (onClearTableForPOS) onClearTableForPOS();
       }
 
       // If we were editing, return to previous view
@@ -1618,6 +1658,14 @@ export default function InvoicingView({
   };
 
   const buildRunningTablePayload = (tbl: RestaurantTable): RestaurantTable => {
+    const runningInvoiceNumber = String(
+      tbl.currentOrderInvoiceNumber ||
+      tbl.currentOrderDraft?.invoiceNumber ||
+      invoiceNumber ||
+      `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`
+    ).trim();
+    if (invoiceNumber !== runningInvoiceNumber) setInvoiceNumber(runningInvoiceNumber);
+
     const serializedRunningItems: TableRunningOrderItem[] = invoiceLines
       .filter(l => (l.itemId || l.itemName) && (l.quantity || 0) > 0)
       .map(l => {
@@ -1642,6 +1690,28 @@ export default function InvoicingView({
       ...tbl,
       status: "occupied",
       currentOrderId: tbl.currentOrderId || `kot_${tbl.id}_${Date.now()}`,
+      currentOrderInvoiceNumber: runningInvoiceNumber,
+      currentOrderDraft: {
+        invoiceNumber: runningInvoiceNumber,
+        invoiceDate,
+        selectedPartyId,
+        partySearchText,
+        partyName: selectedPartyId === "walkin_customer" ? (partySearchText.trim() || activeParty?.name || "") : (activeParty?.name || partySearchText || ""),
+        partyGstin: activeParty?.gstin || "",
+        notes,
+        paymentType,
+        paidAmount: paidAmt,
+        cashTendered,
+        customPaidAmount,
+        billingMode,
+        transactionType: txSubtype,
+        originalInvoiceNumber,
+        sourceChallanId,
+        sourceChallanNumber,
+        sourceQuotationId,
+        sourceQuotationNumber,
+        orderType
+      },
       currentOrderTotal: computedInvoiceDetails.grandTotal,
       runningItemsSummary: summary,
       runningItems: serializedRunningItems,
@@ -1659,6 +1729,7 @@ export default function InvoicingView({
   };
 
   const handleOpenKOTModal = async () => {
+    if (!isRestaurantMode) return;
     if (invoiceLines.length === 0) {
       setErrorText("Please add at least 1 food item to generate a Kitchen Order Ticket (KOT).");
       return;
@@ -1669,13 +1740,17 @@ export default function InvoicingView({
       if (tbl) {
         try {
           await onSaveTable(buildRunningTablePayload(tbl));
-        } catch {}
+        } catch (err: any) {
+          setErrorText(err?.message || "The running table order could not be saved. Please retry before generating the KOT.");
+          return;
+        }
       }
     }
     setIsKotModalOpen(true);
   };
 
   const handleSaveRunningTableKOT = async () => {
+    if (!isRestaurantMode) return;
     if (!selectedTableId) {
       setErrorText("Please select a dining table to attach this running kitchen order.");
       return;
@@ -1686,10 +1761,14 @@ export default function InvoicingView({
     }
     const tbl = tables.find(t => t.id === selectedTableId);
     if (!tbl || !onSaveTable) return;
-    await onSaveTable(buildRunningTablePayload(tbl));
-    playPOSSound('success');
-    setQuickNotification(`Table ${tbl.tableNumber} is now marked Occupied with ₹${computedInvoiceDetails.grandTotal.toFixed(2)} running kitchen order!`);
-    setTimeout(() => setQuickNotification(""), 3500);
+    try {
+      await onSaveTable(buildRunningTablePayload(tbl));
+      playPOSSound('success');
+      setQuickNotification(`Table ${tbl.tableNumber} is now marked Occupied with ₹${computedInvoiceDetails.grandTotal.toFixed(2)} running kitchen order!`);
+      setTimeout(() => setQuickNotification(""), 3500);
+    } catch (err: any) {
+      setErrorText(err?.message || "Failed to save the running table order. Please retry.");
+    }
   };
 
   // Safe check if catalog registry is blank (parties can default to Walk-in Cash)
@@ -1985,9 +2064,20 @@ export default function InvoicingView({
                           Boolean(found.runningItemsSummary);
                         const isSwitchingTables = Boolean(selectedTableId && selectedTableId !== found.id);
                         if (hasRunningOrder || isSwitchingTables) {
+                          const currentLines = invoiceLines.filter(line => Number(line.quantity) > 0);
+                          const currentTable = tables.find(t => t.id === selectedTableId);
+                          const currentHasSavedOrder = Boolean(currentTable && (currentTable.status === "occupied" || Number(currentTable.currentOrderTotal || 0) > 0 || (currentTable.runningItems?.length || currentTable.currentOrderItems?.length)));
+                          if (isSwitchingTables && currentLines.length > 0 && !currentHasSavedOrder) {
+                            setErrorText("Save the current cart before switching tables to avoid losing the order.");
+                            return;
+                          }
+                          lastLoadedTablePosRef.current = found.id + "::" + tablePOSOpenKey;
                           loadTableOrderIntoPOS(found);
+                          if (onSelectTableForPOS) onSelectTableForPOS(found);
                         } else {
                           setSelectedTableId(val);
+                          lastLoadedTablePosRef.current = found.id + "::" + tablePOSOpenKey;
+                          if (onSelectTableForPOS) onSelectTableForPOS(found);
                           setOrderType('dine_in');
                           setPartySearchText(`Table ${found.tableNumber} (Dine-In)`);
                           setSelectedPartyId("walkin_customer");
@@ -2011,6 +2101,29 @@ export default function InvoicingView({
                   >
                     View Tables
                   </button>
+                </div>
+              )}
+              {orderType === 'dine_in' && tables.some(t => t.status === "occupied" || ((Array.isArray(t.runningItems) ? t.runningItems : t.currentOrderItems || []).some(line => Number(line.quantity ?? (line as any)?.qty) > 0)) || Number(t.currentOrderTotal || 0) > 0) && (
+                <div id="pos-running-tables-bar" className="w-full flex flex-wrap items-center gap-1.5 pt-2 border-t border-amber-200/70">
+                  <span className="text-[11px] font-bold text-amber-900 mr-1">Running Tables:</span>
+                  {tables.filter(t => t.status === "occupied" || ((Array.isArray(t.runningItems) ? t.runningItems : t.currentOrderItems || []).some(line => Number(line.quantity ?? (line as any)?.qty) > 0)) || Number(t.currentOrderTotal || 0) > 0).map(rt => {
+                    const isCurrent = selectedTableId === rt.id;
+                    return (
+                      <button key={rt.id} type="button" data-running-table-id={rt.id} onClick={() => {
+                        const currentLines = invoiceLines.filter(line => Number(line.quantity) > 0);
+                        const currentTable = tables.find(t => t.id === selectedTableId);
+                        const currentHasSavedOrder = Boolean(currentTable && (currentTable.status === "occupied" || Number(currentTable.currentOrderTotal || 0) > 0 || (currentTable.runningItems?.length || currentTable.currentOrderItems?.length)));
+                        if (selectedTableId && selectedTableId !== rt.id && currentLines.length > 0 && !currentHasSavedOrder) { setErrorText("Save the current cart before switching tables to avoid losing the order."); return; }
+                        lastLoadedTablePosRef.current = rt.id + "::" + tablePOSOpenKey;
+                        loadTableOrderIntoPOS(rt);
+                        if (onSelectTableForPOS) onSelectTableForPOS(rt);
+                      }} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer flex items-center gap-1.5 ${isCurrent ? "bg-amber-800 text-white border-amber-900 shadow-xs" : "bg-white hover:bg-amber-100 text-amber-950 border-amber-300"}`}>
+                        <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />
+                        <span>{rt.tableNumber}</span>
+                        <span>· ₹{(Number(rt.currentOrderTotal) || 0).toFixed(0)}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>

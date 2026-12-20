@@ -91,7 +91,7 @@ async function run() {
     await page.goto(baseUrl, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: /Restaurant/i }).first().click();
     await page.locator('input[placeholder*="Restaurant"]').fill("Spice Garden Bistro");
-    await page.locator("label", { hasText: /Load Sample Industry Items/i }).click();
+    await page.locator("label", { hasText: /Load Sample Data/i }).click();
     await page.locator("label", { hasText: /I understand & confirm/i }).locator('input[type="checkbox"]').check();
     await page.getByRole("button", { name: /Confirm & Lock Business Mode/i }).click();
 
@@ -154,6 +154,11 @@ async function run() {
     await page.waitForTimeout(800);
     assert.equal(await page.locator("tbody tr").count(), expectedRows, "Cart rows must stay visible right after Save to Table");
     assert.equal((await page.locator("#pos-grand-total-amount").innerText()).trim(), expectedTotal);
+    const dbAfterSaveToTable = await page.evaluate(async () => (await fetch("/api/db", { cache: "no-store" })).json());
+    const savedT1 = dbAfterSaveToTable.tables.find((t: any) => t.id === "tbl_1");
+    assert.ok(savedT1.currentOrderInvoiceNumber, "Running table must retain its invoice number");
+    assert.equal(savedT1.currentOrderDraft?.invoiceNumber, savedT1.currentOrderInvoiceNumber, "Draft and table invoice numbers must match");
+    assert.equal(savedT1.currentOrderDraft?.notes, "Less spicy", "Invoice draft notes must persist with the table");
 
     // 5. Navigate back to Tables -> Click View Order / Bill on T-1 -> Verify full retention
     await page.locator("#sidebar-tables-btn").click();
@@ -213,6 +218,8 @@ async function run() {
     assert.equal(t1Cleared.status, "cleaning");
     assert.equal((t1Cleared.runningItems || []).length, 0);
     assert.equal(t1Cleared.currentOrderTotal, 0);
+    assert.equal(t1Cleared.currentOrderInvoiceNumber, undefined, "Settled table must clear its invoice number");
+    assert.equal(t1Cleared.currentOrderDraft, undefined, "Settled table must clear its saved invoice draft");
 
     // Close print preview modal if open
     const closePreview = page.locator('button[title="Close Preview"]');

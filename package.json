@@ -12,7 +12,7 @@
   "main": "main.cjs",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "node scripts/ensure-icons.cjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --external:vite --sourcemap --outfile=dist/server.cjs",
+    "build": "node scripts/ensure-icons.cjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --external:vite --external:argon2 --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "clean": "node clean.cjs",
     "lint": "tsc --noEmit",
@@ -22,6 +22,9 @@
     "postinstall": "node patch-electron-builder.cjs || true",
     "electron:pack": "npm run clean && npm run build && node pack.cjs",
     "electron:build": "npm run clean && npm run build && electron-builder --win --x64",
+    "test:release-channel": "node scripts/test-release-channel.cjs",
+    "test:table-orders": "tsx --test src/utils/tableOrderUtils.test.ts",
+    "test:electron": "node scripts/electron-smoke-test.cjs",
     "test:cloud": "tsx --test src/server/cloud/*.test.ts",
     "cloud:dev": "tsx src/server/cloud/cloudServerEntry.ts",
     "build:cloud": "esbuild src/server/cloud/cloudServerEntry.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/cloud-server.cjs",
@@ -119,8 +122,20 @@
       "package.json",
       "build/**/*",
       "public/**/*",
-      "assets/**/*"
+      "assets/**/*",
+      "release-channel.cjs",
+      "!node_modules/electron/**/*",
+      "!node_modules/electron-builder/**/*",
+      "!node_modules/@playwright/test/**/*",
+      "!node_modules/playwright/**/*",
+      "!node_modules/playwright-core/**/*",
+      "!node_modules/tsx/**/*",
+      "!node_modules/typescript/**/*",
+      "!node_modules/@types/**/*",
+      "!node_modules/@vitejs/plugin-react/**/*",
+      "!node_modules/@tailwindcss/vite/**/*"
     ],
-    "asar": true
+    "asar": true,
+    "npmRebuild": false
   }
 }

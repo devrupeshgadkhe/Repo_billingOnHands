@@ -68,7 +68,7 @@ jobs:
           retention-days: 14
 
       - name: Build isolated Beta Windows installer
-        run: npx electron-builder --win --x64 --publish never
+        run: npx electron-builder --config electron-builder.beta.cjs --win --x64 --publish never
 
       - name: Verify installer and generate update metadata
         shell: pwsh

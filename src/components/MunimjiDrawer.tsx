@@ -27,7 +27,8 @@ import {
   Minimize2,
   ExternalLink,
   Camera,
-  Upload
+  Upload,
+  UtensilsCrossed
 } from "lucide-react";
 const munimji3DAvatar = "/munimji-3d.jpg";
 import {
@@ -36,7 +37,7 @@ import {
   MunimjiResponse,
   MunimjiDisplayCard
 } from "../services/munimjiClient";
-import { DatabaseState, Invoice } from "../types";
+import { DatabaseState, Invoice, RestaurantTable } from "../types";
 import CameraScannerModal from "./CameraScannerModal.js";
 
 export type MunimjiLang = "mr" | "hi" | "en";
@@ -60,6 +61,7 @@ interface MunimjiDrawerProps {
   onApplyBillToEditor?: (billData: any) => void;
   onOpenInvoice?: (invoice: Invoice) => void;
   onNavigateTab?: (tab: string) => void;
+  onOpenTablePOS?: (table: RestaurantTable) => void;
 }
 
 // Multilingual UI Translations (Marathi, Hindi, English)
@@ -499,7 +501,8 @@ export default function MunimjiDrawer({
   onRefreshDb,
   onApplyBillToEditor,
   onOpenInvoice,
-  onNavigateTab
+  onNavigateTab,
+  onOpenTablePOS
 }: MunimjiDrawerProps) {
   // Sizing mode (Normal wide vs Maximized Full Screen)
   const [isMaximized, setIsMaximized] = useState<boolean>(() => {
@@ -1982,6 +1985,127 @@ export default function MunimjiDrawer({
                               💡 {card.data?.recommendation}
                             </p>
                           )}
+                        </div>
+                      )}
+
+                      {/* Card: RESTAURANT TABLES LIST */}
+                      {card.type === "table_list" && (
+                        <div>
+                          <div className="flex items-center justify-between border-b pb-2 mb-2.5">
+                            <div className="flex items-center gap-2">
+                              <UtensilsCrossed className="w-4 h-4 text-amber-600" />
+                              <span className="font-bold text-sm text-slate-900">{card.title}</span>
+                            </div>
+                            <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                              {Array.isArray(card.data?.tables) ? card.data.tables.length : 0} Tables
+                            </span>
+                          </div>
+
+                          {Array.isArray(card.data?.tables) && card.data.tables.length > 0 ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2.5">
+                              {card.data.tables.map((tbl: any) => {
+                                const isOccupied = tbl.status === "occupied";
+                                const isCleaning = tbl.status === "cleaning";
+                                const isReserved = tbl.status === "reserved";
+                                const badgeClass = isOccupied
+                                  ? "bg-amber-100 text-amber-900 border-amber-300"
+                                  : isCleaning
+                                  ? "bg-sky-100 text-sky-900 border-sky-300"
+                                  : isReserved
+                                  ? "bg-purple-100 text-purple-900 border-purple-300"
+                                  : "bg-emerald-100 text-emerald-900 border-emerald-300";
+
+                                return (
+                                  <div key={tbl.id || tbl.tableNumber} className={`p-2.5 rounded-xl border text-xs ${badgeClass}`}>
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <span className="font-extrabold text-sm">{tbl.tableNumber}</span>
+                                      <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/80">
+                                        {tbl.status}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] opacity-85 mb-1.5">
+                                      {tbl.section || "Main Dining"} • {tbl.capacity || 4} seats
+                                    </div>
+                                    {isOccupied && (
+                                      <div className="bg-white/80 rounded-lg p-1.5 mb-2 text-[11px]">
+                                        <div className="font-bold text-slate-900">
+                                          Running Bill: ₹{Number(tbl.currentOrderTotal || 0).toFixed(2)}
+                                        </div>
+                                        {tbl.runningItemsSummary && (
+                                          <div className="text-slate-600 truncate">{tbl.runningItemsSummary}</div>
+                                        )}
+                                      </div>
+                                    )}
+                                    <div className="flex items-center gap-1.5">
+                                      {onOpenTablePOS && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const fullTbl = dbState?.tables?.find(t => t.id === tbl.id || t.tableNumber === tbl.tableNumber) || tbl;
+                                            onOpenTablePOS(fullTbl as RestaurantTable);
+                                            onClose();
+                                          }}
+                                          className="flex-1 py-1 px-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold transition-colors"
+                                        >
+                                          {isOccupied ? "Open Bill" : "Take Order"}
+                                        </button>
+                                      )}
+                                      {isCleaning && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleExecuteCardAction("UPDATE_TABLE_STATUS", { tableId: tbl.id, tableNumber: tbl.tableNumber, status: "available" })}
+                                          className="py-1 px-2 bg-sky-700 hover:bg-sky-800 text-white rounded-lg text-[11px] font-bold transition-colors"
+                                        >
+                                          Mark Cleaned
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-slate-500 mb-2">No dining tables configured yet.</p>
+                          )}
+
+                          {onNavigateTab && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onNavigateTab("tables");
+                                onClose();
+                              }}
+                              className="w-full py-1.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg transition-colors text-center"
+                            >
+                              {language === "en" ? "Open Restaurant Tables Floor" : "रेस्टॉरंट टेबल्स पेज उघडा"}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Card: PROMOTIONAL OFFER / SCHEME */}
+                      {card.type === "offer_card" && (
+                        <div>
+                          <div className="flex items-center justify-between border-b pb-2 mb-2">
+                            <div className="flex items-center gap-2">
+                              <Tag className="w-4 h-4 text-emerald-600" />
+                              <span className="font-bold text-sm text-slate-900">{card.title}</span>
+                            </div>
+                          </div>
+                          <div className="text-xs text-slate-700 space-y-1.5">
+                            {Array.isArray(card.data?.offers) ? (
+                              card.data.offers.map((of: any, oi: number) => (
+                                <div key={oi} className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+                                  <span className="font-bold text-emerald-950">{of.title}</span>
+                                  <span className="text-[11px] font-extrabold text-emerald-700">{of.type}</span>
+                                </div>
+                              ))
+                            ) : (
+                              <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 font-semibold text-emerald-950">
+                                {card.data?.title || "Active Store Scheme"}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       )}
 

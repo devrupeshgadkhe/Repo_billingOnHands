@@ -19,6 +19,17 @@ interface TablesViewProps {
   business?: any;
 }
 
+function hasUnsettledTableOrder(table: RestaurantTable): boolean {
+  const summary = String(table.runningItemsSummary || "").trim().toLowerCase();
+  const summaryHasItems = Boolean(summary && !summary.startsWith("bill settled"));
+  return (table.runningItems?.length || 0) > 0 ||
+    summaryHasItems ||
+    Boolean(table.currentOrderId) ||
+    Boolean(table.currentOrderInvoiceNumber) ||
+    Boolean(table.currentOrderDraft) ||
+    Number(table.currentOrderTotal || 0) > 0;
+}
+
 export default function TablesView({
   tables,
   onSaveTable,
@@ -29,7 +40,7 @@ export default function TablesView({
   sessionRole,
   business
 }: TablesViewProps) {
-  const { showAlert } = useDialog();
+  const { showAlert, showConfirm } = useDialog();
   const canManageTables = permissions ? permissions.create !== false : sessionRole !== "waiter";
   const canDeleteTables = permissions ? permissions.delete !== false : sessionRole !== "waiter";
   const [activeQrTable, setActiveQrTable] = useState<RestaurantTable | null>(null);
@@ -82,12 +93,25 @@ export default function TablesView({
   };
 
   const handleMarkCleaned = async (t: RestaurantTable) => {
+    const hasUnsettledItems = hasUnsettledTableOrder(t);
+    if (hasUnsettledItems) {
+      const confirmed = await showConfirm({
+        title: "Clear Running Table Order?",
+        message: `Table ${t.tableNumber} still has items that have not been checked out. Marking it as Available will permanently clear those items from this running order. Continue only if the bill has been settled or the order should be discarded.`,
+        confirmText: "Clear Items & Mark Available",
+        cancelText: "Keep Order",
+        variant: "danger"
+      });
+      if (!confirmed) return;
+    }
     setActionBusyId(t.id);
     try {
       await onSaveTable({
         ...t,
         status: "available",
         currentOrderId: undefined,
+        currentOrderInvoiceNumber: undefined,
+        currentOrderDraft: undefined,
         currentOrderTotal: 0,
         runningItemsSummary: "",
         runningItems: [],
@@ -131,6 +155,21 @@ export default function TablesView({
     }
 
     setFormError(null);
+    const clearsRunningOrder = Boolean(
+      editingTable &&
+      (status === "available" || status === "cleaning") &&
+      hasUnsettledTableOrder(editingTable)
+    );
+    if (clearsRunningOrder && editingTable) {
+      const confirmed = await showConfirm({
+        title: "Unsettled Items Will Be Deleted",
+        message: `Table ${editingTable.tableNumber} has a running order that has not been checked out. Changing its status to ${status === "available" ? "Available" : "Needs Cleaning"} will delete all saved items, extra charges, and order notes. Do you want to continue?`,
+        confirmText: "Delete Items & Change Status",
+        cancelText: "Cancel",
+        variant: "danger"
+      });
+      if (!confirmed) return;
+    }
     setIsSubmitting(true);
 
     const isClearedStatus = status === "available" || status === "cleaning";
@@ -141,6 +180,8 @@ export default function TablesView({
       capacity: Math.max(1, Number(capacity) || 4),
       status,
       currentOrderId: isClearedStatus ? undefined : editingTable?.currentOrderId,
+      currentOrderInvoiceNumber: isClearedStatus ? undefined : editingTable?.currentOrderInvoiceNumber,
+      currentOrderDraft: isClearedStatus ? undefined : editingTable?.currentOrderDraft,
       currentOrderTotal: isClearedStatus ? 0 : (editingTable?.currentOrderTotal || 0),
       runningItemsSummary: isClearedStatus ? "" : (editingTable?.runningItemsSummary || ""),
       runningItems: isClearedStatus ? [] : (editingTable?.runningItems || []),
@@ -399,6 +440,17 @@ export default function TablesView({
                     <button
                       type="button"
                       onClick={async () => {
+                        const hasUnsettledItems = hasUnsettledTableOrder(t);
+                        if (hasUnsettledItems) {
+                          const confirmed = await showConfirm({
+                            title: "Delete Table With Running Order?",
+                            message: `Table ${t.tableNumber} has items that have not been checked out. Deleting this table will also remove its saved running order. Continue?`,
+                            confirmText: "Delete Table & Items",
+                            cancelText: "Keep Table",
+                            variant: "danger"
+                          });
+                          if (!confirmed) return;
+                        }
                         setActionBusyId(t.id);
                         try {
                           await onDeleteTable(t.id);

@@ -28,8 +28,6 @@ const path = require("node:path");
     process.exitCode = 1;
   } finally {
     fs.rmSync(userData, { recursive: true, force: true });
-    // The test server owns timers and a listening socket; terminate this
-    // short-lived verification process after its assertions complete.
     setTimeout(() => process.exit(process.exitCode || 0), 100);
   }
 })();

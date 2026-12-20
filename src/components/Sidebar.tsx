@@ -218,7 +218,7 @@ export default function Sidebar({
         </div>
 
         {/* Navigation menu items */}
-        <nav id="v-sidebar-menu" className="flex-1 p-3 space-y-1 overflow-y-auto">
+        <nav id="v-sidebar-menu" className="flex-1 min-h-0 p-3 space-y-1 overflow-y-auto">
           {filteredMenuItems.map(item => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;

@@ -49,3 +49,15 @@ test("cloud config requires an explicit bounded proxy hop count", () => {
     }), /CLOUD_TRUST_PROXY_HOPS/);
   }
 });
+
+
+test("cloud config adds exact Vercel Preview and production hostnames without wildcard CORS", () => {
+  const config = readCloudServerConfig({
+    ...validEnvironment,
+    VERCEL_URL: "billing-on-hand-preview.vercel.app",
+    VERCEL_PROJECT_PRODUCTION_URL: "billing-on-hands-cloud-migration.vercel.app"
+  });
+  assert.ok(config.allowedOrigins.includes("https://billing-on-hand-preview.vercel.app"));
+  assert.ok(config.allowedOrigins.includes("https://billing-on-hands-cloud-migration.vercel.app"));
+  assert.ok(!config.allowedOrigins.includes("*"));
+});
