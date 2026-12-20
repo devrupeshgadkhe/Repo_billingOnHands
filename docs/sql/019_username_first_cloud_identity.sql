@@ -43,8 +43,8 @@ AS $$
   SELECT u.id, u.password_hash, u.status
   FROM public.app_users AS u
   WHERE u.email_normalized = lower(trim(p_email))
-     OR u.username_normalized = lower(trim(p_identifier))
-  ORDER BY CASE WHEN u.username_normalized = lower(trim(p_identifier)) THEN 0 ELSE 1 END
+     OR u.username_normalized = lower(trim(p_email))
+  ORDER BY CASE WHEN u.username_normalized = lower(trim(p_email)) THEN 0 ELSE 1 END
   LIMIT 1;
 $$;
 
