@@ -1415,6 +1415,9 @@ function writeDb(data: DatabaseState) {
     scheduleAutoBackup(data);
   } catch (error) {
     console.error("Error writing database", error);
+    // Never let API handlers report success when the local database was not persisted.
+    // Throwing lets Express return an error response to the caller instead.
+    throw new Error("Database write failed; changes were not saved.");
   }
 }
 
