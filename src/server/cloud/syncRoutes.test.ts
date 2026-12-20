@@ -585,6 +585,18 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
     assert.equal((await inactivePushRes.json() as Record<string, unknown>).code, "DEVICE_INACTIVE");
     assert.equal(state.inbox.has("mut-inactive-device-0001"), false);
 
+    const inactiveBootstrapRes = await fetch(
+      `${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/bootstrap`,
+      {
+        method: "POST",
+        headers: { ...cookieHeaders, "Idempotency-Key": "boot-inactive-device-0001" },
+        body: JSON.stringify({ clientId: CLIENT_ID, deviceId: "DEV-COUNTER-2", snapshot })
+      }
+    );
+    assert.equal(inactiveBootstrapRes.status, 403);
+    assert.equal((await inactiveBootstrapRes.json() as Record<string, unknown>).code, "DEVICE_INACTIVE");
+    assert.equal(state.idempotency.has("boot-inactive-device-0001"), false);
+
     secondDevice.status = "revoked";
     const revokedPullRes = await fetch(
       `${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/pull?afterSeq=0&deviceId=DEV-COUNTER-2`,
