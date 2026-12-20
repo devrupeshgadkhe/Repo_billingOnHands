@@ -537,11 +537,16 @@ export async function pushSyncBatchInTransaction(
     return { status: 403, body: { error: "This sync device has been revoked.", code: "DEVICE_REVOKED" } };
   }
   if (!deviceRow.rows[0]) {
-    await client.query(
-      "INSERT INTO public.client_sync_devices (tenant_id, shop_id, client_id, device_id, device_name, platform, last_seen_at) " +
-        "VALUES ($1, $2, $3, $4, $4, 'desktop', now()) ON CONFLICT (tenant_id, shop_id, device_id) DO NOTHING",
-      [context.tenantId, context.shopId, params.clientId, params.deviceId]
-    );
+    return {
+      status: 403,
+      body: {
+        error: "This device is not registered for cloud sync. Register the device before pushing changes.",
+        code: "DEVICE_NOT_REGISTERED"
+      }
+    };
+  }
+  if (deviceRow.rows[0].status !== "active") {
+    return { status: 403, body: { error: "This sync device is not active.", code: "DEVICE_INACTIVE" } };
   }
 
   const results: SyncPushItemResult[] = [];
