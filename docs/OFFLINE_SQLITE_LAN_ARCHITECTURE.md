@@ -63,6 +63,8 @@ WAL does not make a database file safe for direct multi-computer access over a n
 
 ## LAN safety requirements
 
+**Current blocker:** the local monolithic API still has wildcard CORS and no global server-side session/permission gate. UI login or hiding buttons is not API authorization. Existing waiter-access binding must not be treated as a secure LAN Host mode. Do not expose the local API to the LAN until a server-side authenticated route boundary, per-device pairing, and permission checks are implemented and tested.
+
 - Explicit Host setup and Client pairing.
 - Host listens on the LAN interface only when LAN mode is enabled; Single PC remains loopback-only.
 - Authenticated, per-device LAN sessions and role-based authorization.
