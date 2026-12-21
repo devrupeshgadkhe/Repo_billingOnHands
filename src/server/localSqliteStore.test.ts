@@ -130,3 +130,55 @@ test("refuses a database whose stored payload checksum does not match", () => {
     /integrity check failed/
   );
 });
+
+
+test("refuses a write when the durable state row is missing", () => {
+  const paths = fixture();
+  const store = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: { business: {}, items: [] }
+  });
+  store.close();
+
+  const db = new DatabaseSync(paths.databasePath);
+  db.prepare("DELETE FROM boh_local_state WHERE id = 1").run();
+  db.close();
+
+  const reopened = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: { business: {}, items: [] }
+  });
+  try {
+    assert.throws(
+      () => reopened.write({ business: { name: "Must not report success" }, items: [] }),
+      /state row is missing/
+    );
+  } finally {
+    reopened.close();
+  }
+});
+
+test("refuses a database created by a newer schema version", () => {
+  const paths = fixture();
+  const store = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: { business: {}, items: [] }
+  });
+  store.close();
+
+  const db = new DatabaseSync(paths.databasePath);
+  db.prepare("UPDATE boh_local_state SET schema_version = 999 WHERE id = 1").run();
+  db.close();
+
+  assert.throws(
+    () => openLocalSqliteStore({
+      databasePath: paths.databasePath,
+      legacyJsonPath: paths.legacyJsonPath,
+      initialState: { business: {}, items: [] }
+    }),
+    /newer application version/
+  );
+});
