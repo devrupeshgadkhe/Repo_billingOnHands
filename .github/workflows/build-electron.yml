@@ -103,6 +103,11 @@ jobs:
         run: |
           npx --no-install electron-builder --win --x64 --publish never
 
+      - name: Smoke test Electron with SQLite local storage enabled
+        env:
+          BOH_LOCAL_STORAGE_DRIVER: sqlite
+        run: npm run test:electron
+
       - name: Ensure latest.yml Metadata Exists
         shell: bash
         run: |
