@@ -42,8 +42,8 @@ class DispatchClient implements CloudPgClient {
       rows = [{ id: itemA, name: "Test Item", hsn: "1234", base_unit: "PCS", track_stock: true }];
     } else if (sql.includes("SELECT id FROM public.godowns")) {
       rows = this.validGodowns ? [{ id: godownId }] : [];
-    } else if (sql.includes("RETURNING updated_at")) {
-      rows = [{ updated_at: "2026-12-21T10:01:00.000Z" }];
+    } else if (sql.includes("RETURNING to_char(updated_at")) {
+      rows = [{ updated_at: "2026-12-21T10:01:00.000000Z" }];
     } else if (sql.includes("INSERT INTO public.challan_lines") && sql.includes("RETURNING id")) {
       rows = [{ id: "new-line-1" }];
     } else if (sql.includes("FROM public.stock_movements") && sql.includes("source_type='challan'")) {
