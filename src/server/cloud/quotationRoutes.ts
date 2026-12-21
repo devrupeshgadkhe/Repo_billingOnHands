@@ -39,7 +39,7 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
           const rows = await client.query(
             "SELECT q.id,q.quotation_number,q.quotation_date,q.valid_until,q.party_id,q.party_name_snapshot," +
             "q.status,q.subtotal::text,q.discount_total::text,q.tax_total::text,q.total_amount::text,q.notes,q.terms," +
-            "q.converted_invoice_id,q.created_at " +
+            "q.converted_invoice_id,q.created_at,q.updated_at " +
             "FROM public.quotations q WHERE q.tenant_id=$1 AND q.shop_id=$2 " +
             "AND ($3='' OR position(lower($3) in lower(q.quotation_number))>0 OR position(lower($3) in lower(q.party_name_snapshot))>0) " +
             "AND ($4='' OR q.status=$4) ORDER BY q.quotation_date DESC,q.created_at DESC LIMIT 200",
@@ -260,6 +260,58 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
       res.setHeader("Cache-Control", "no-store");
       if (!result) { res.status(404).json({ error: "Quotation was not found in this shop." }); return; }
       res.json(result);
+    } catch (error) { if (!sendDbError(error, res)) next(error); }
+  });
+
+
+  // Status transitions are row-locked and version-checked so concurrent users
+  // cannot overwrite a newer quotation decision.
+  router.post("/tenants/:tenantId/shops/:shopId/quotations/:quotationId/status", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, quotationId } = req.params;
+      if (!UUID.test(tenantId) || !UUID.test(shopId) || !UUID.test(quotationId)) {
+        res.status(400).json({ error: "Valid tenant, shop and quotation IDs are required." }); return;
+      }
+      const body = req.body as Record<string, unknown> | null;
+      if (!body || typeof body !== "object" || Array.isArray(body) ||
+          Object.keys(body).some(key => !["status", "expectedUpdatedAt"].includes(key))) {
+        res.status(400).json({ error: "A valid quotation status change is required." }); return;
+      }
+      const nextStatus = typeof body.status === "string" ? body.status : "";
+      const expectedUpdatedAt = typeof body.expectedUpdatedAt === "string" ? body.expectedUpdatedAt : "";
+      if (!["sent", "accepted", "rejected", "cancelled"].includes(nextStatus) ||
+          !expectedUpdatedAt || Number.isNaN(Date.parse(expectedUpdatedAt))) {
+        res.status(400).json({ error: "Status and expected quotation version are required." }); return;
+      }
+      const result = await withAuthorizedShopTransaction(
+        pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "quotation.manage",
+        async client => {
+          const locked = await client.query<{ status: string; updated_at: string }>(
+            "SELECT status,updated_at FROM public.quotations WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",
+            [tenantId, shopId, quotationId]
+          );
+          const current = locked.rows[0];
+          if (!current) return { status: 404, body: { error: "Quotation was not found in this shop." } };
+          if (new Date(current.updated_at).getTime() !== Date.parse(expectedUpdatedAt)) {
+            return { status: 409, body: { error: "This quotation changed after it was opened. Refresh before changing its status." } };
+          }
+          const allowed: Record<string, string[]> = {
+            draft: ["sent", "cancelled"],
+            sent: ["accepted", "rejected", "cancelled"],
+            accepted: ["cancelled"]
+          };
+          if (!allowed[current.status]?.includes(nextStatus)) {
+            return { status: 409, body: { error: "This quotation cannot move from " + current.status + " to " + nextStatus + "." } };
+          }
+          const updated = await client.query<{ updated_at: string }>(
+            "UPDATE public.quotations SET status=$4,updated_at=clock_timestamp() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 RETURNING updated_at",
+            [tenantId, shopId, quotationId, nextStatus]
+          );
+          return { status: 200, body: { quotationId, status: nextStatus, updatedAt: updated.rows[0]?.updated_at ?? null } };
+        }
+      );
+      res.setHeader("Cache-Control", "no-store");
+      res.status(result.status).json(result.body);
     } catch (error) { if (!sendDbError(error, res)) next(error); }
   });
 
