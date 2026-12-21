@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
@@ -455,19 +456,42 @@ test("loyalty redemption is rejected for dispatched Delivery Challan conversions
   assert.equal(result.pool.client.calls.length, 0);
 });
 
+
 test("invoice creation replays the original response for an identical idempotency key without repeating writes", async () => {
+  const request = {
+    documentType: "sale", invoiceNumber: "INV-REPLAY-001", invoiceDate: "2026-12-21",
+    partyId, godownId, billingMode: "gst", notes: "", sourceChallanId: null,
+    lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "18" }],
+    payments: []
+  };
+  const requestHash = createHash("sha256").update(JSON.stringify(request)).digest("hex");
   const replayBody = { invoice: { id: "90000000-0000-4000-8000-000000000002", invoiceNumber: "INV-REPLAY-001", totalAmount: "118.00" } };
   const result = await postInvoice({
-    documentType: "sale", invoiceNumber: "INV-REPLAY-001", invoiceDate: "2026-12-21",
+    documentType: request.documentType, invoiceNumber: request.invoiceNumber, invoiceDate: request.invoiceDate,
     partyId, godownId, billingMode: "gst",
     lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "18" }]
   }, "invoice-replay-key-000001", "manager", [], null, "0", {
-    request_hash: "a".repeat(64), response_status: 201, response_body: replayBody
+    request_hash: requestHash, response_status: 201, response_body: replayBody
   });
 
-  // The hash is derived from the normalized request, so the mock's existing
-  // key is populated below by a request-specific test setup in the client.
+  assert.equal(result.status, 201);
+  assert.deepEqual(result.body, replayBody);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoice_lines")), false);
+  assert.equal(result.pool.client.calls.includes("COMMIT"), true);
+});
+
+test("invoice creation rejects an idempotency key reused for a different request without repeating writes", async () => {
+  const result = await postInvoice({
+    documentType: "sale", invoiceNumber: "INV-CONFLICT-001", invoiceDate: "2026-12-21",
+    partyId, godownId, billingMode: "gst",
+    lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "18" }]
+  }, "invoice-conflict-key-0001", "manager", [], null, "0", {
+    request_hash: "a".repeat(64), response_status: 201, response_body: { invoice: { id: "previous-invoice" } }
+  });
+
   assert.equal(result.status, 409);
+  assert.match(String((result.body as { error?: string }).error), /Idempotency key conflict/);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices")), false);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoice_lines")), false);
 });
