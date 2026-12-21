@@ -72,7 +72,7 @@ export function createOffersRouter(pool:CloudPgPool,sessionMiddleware:RequestHan
  router.patch("/tenants/:tenantId/shops/:shopId/offers/:offerId/status",async(req,res,next)=>{
   try{const {tenantId,shopId,offerId}=req.params;if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(offerId)||typeof req.body?.isActive!=="boolean"){res.status(400).json({error:"Valid IDs and an isActive boolean are required."});return;}
    const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"offers.manage",async client=>{
-    const row=await client.query("UPDATE public.offer_schemes SET is_active=$4,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 RETURNING id,is_active",[tenantId,shopId,offerId,req.body.isActive]);if(!row.rows.length)throw Object.assign(new Error("Promotion scheme was not found."),{status:404});return {id:row.rows[0].id,isActive:row.rows[0].is_active};
+    const row=await client.query<{id:string;is_active:boolean}>("UPDATE public.offer_schemes SET is_active=$4,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 RETURNING id,is_active",[tenantId,shopId,offerId,req.body.isActive]);if(!row.rows.length)throw Object.assign(new Error("Promotion scheme was not found."),{status:404});return {id:row.rows[0].id,isActive:row.rows[0].is_active};
    });res.json(result);
   }catch(e){const status=(e as any)?.status;if(status){res.status(status).json({error:(e as Error).message});return;}next(e);}
  });
