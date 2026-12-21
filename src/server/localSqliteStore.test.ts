@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { openLocalSqliteStore } from "./localSqliteStore.js";
 
 function fixture() {
@@ -116,7 +117,6 @@ test("refuses a database whose stored payload checksum does not match", () => {
   });
   store.close();
 
-  const { DatabaseSync } = require("node:sqlite");
   const db = new DatabaseSync(paths.databasePath);
   db.prepare("UPDATE boh_local_state SET payload_json = ? WHERE id = 1").run("{\"business\":{}}");
   db.close();
