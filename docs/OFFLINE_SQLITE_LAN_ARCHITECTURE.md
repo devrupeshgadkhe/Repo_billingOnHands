@@ -1,6 +1,6 @@
 # Offline Local Database and LAN Architecture
 
-Status: implementation in progress; SQLite is not yet the active application store.
+Status: SQLite compatibility adapter and guarded application integration are implemented. JSON remains the default until the packaged Electron SQLite smoke test and migration validation pass.
 
 ## Goals
 
@@ -80,6 +80,10 @@ WAL does not make a database file safe for direct multi-computer access over a n
 4. **LAN Host/Client** — controlled network binding, pairing, authentication, permissions and reconnect behavior.
 5. **Concurrency and data integrity** — concurrent billing/stock/payment tests and recovery tests.
 6. **Normalized SQLite schema** — incremental, reversible migrations after the compatibility layer is stable.
+
+## Current opt-in integration
+
+Set \`BOH_LOCAL_STORAGE_DRIVER=sqlite\` in the Electron process environment to use the SQLite adapter. The Windows CI Electron smoke test sets this flag explicitly and verifies that the app renders and its local API health endpoint responds. The flag is not enabled by default for existing customer installations yet.
 
 ## Release gate
 
