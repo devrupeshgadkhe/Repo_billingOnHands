@@ -104,9 +104,9 @@ test("authorized shop user can create a pending delivery challan", async ({ page
     }
     if (path.endsWith("/delivery-challans/" + createdId) && method === "GET") {
       return route.fulfill({ json: {
-        challan: { id: createdId, challan_number: "DC-CREATE-001", challan_date: "2026-12-21", purpose: "dispatch", party_name_snapshot: "E2E Customer", status: "pending", total_amount: "105.00", billing_mode: "gst" },
+        challan: { id: createdId, challan_number: "DC-CREATE-001", challan_date: "2026-12-21", purpose: "dispatch", party_name_snapshot: "E2E Customer", status: "pending", total_amount: "115.00", billing_mode: "gst" },
         lines: [{ id: "88888888-8888-4888-8888-888888888888", line_number: 1, item_name_snapshot: "E2E Product", quantity: "1.000", unit: "PCS", unit_price: "100.0000", gst_rate: "5.000", amount_before_tax: "100.00", tax_amount: "5.00", total_amount: "105.00" }],
-        charges: []
+        charges: [{ id: "99999999-9999-4999-8999-999999999999", charge_type: "packing", payer: "sender", amount: "10.00", notes: "" }]
       } });
     }
     return route.fulfill({ status: 404, json: { error: "Unexpected challan create E2E request: " + method + " " + path } });
@@ -126,6 +126,7 @@ test("authorized shop user can create a pending delivery challan", async ({ page
 
   await expect(page.getByText("Delivery Challan DC-CREATE-001 saved as pending")).toBeVisible();
   await expect(page.getByRole("heading", { name: "DC-CREATE-001" })).toBeVisible();
+  await expect(page.getByText("packing · sender · ₹10.00")).toBeVisible();
   expect(savedPayload).not.toBeNull();
   expect(savedPayload?.partyId).toBe(partyId);
   expect(savedPayload?.challanNumber).toBe("DC-CREATE-001");
