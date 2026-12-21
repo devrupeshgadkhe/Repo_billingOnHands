@@ -46,6 +46,6 @@ export default function CloudQuotations({tenantId,shopId}:Props){
    <div className="cw-wide cw-section"><b>Estimated total: ₹{total.toFixed(2)}</b><button className="cw-primary" disabled={busy}>{busy?"Saving…":"Save quotation"}</button></div>
   </form>
   <div className="cw-section"><div><h3>Recent quotations</h3><p>Latest 200 quotations for this business location.</p></div></div>
-  <div className="cw-table-wrap"><table className="cw-table"><thead><tr><th>Quotation</th><th>Date</th><th>Customer</th><th>Status</th><th>Total</th></tr></thead><tbody>{quotations.map(q=><tr key={q.id}><td>{q.quotation_number}</td><td>{String(q.quotation_date).slice(0,10)}</td><td>{q.party_name_snapshot||"—"}</td><td>{q.status}</td><td>₹{Number(q.total_amount).toFixed(2)}</td></tr>)}{!quotations.length&&<tr><td colSpan={5}>No quotations found.</td></tr>}</tbody></table></div>
+  <div className="cw-table"><table className="cw-table"><thead><tr><th>Quotation</th><th>Date</th><th>Customer</th><th>Status</th><th>Total</th></tr></thead><tbody>{quotations.map(q=><tr key={q.id}><td>{q.quotation_number}</td><td>{String(q.quotation_date).slice(0,10)}</td><td>{q.party_name_snapshot||"—"}</td><td>{q.status}</td><td>₹{Number(q.total_amount).toFixed(2)}</td></tr>)}{!quotations.length&&<tr><td colSpan={5}>No quotations found.</td></tr>}</tbody></table></div>
  </div>;
 }
