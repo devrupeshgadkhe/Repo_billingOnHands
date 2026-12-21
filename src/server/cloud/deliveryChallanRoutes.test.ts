@@ -308,7 +308,7 @@ async function sendChallanEdit(pool: DispatchPool, body: Record<string, unknown>
   try {
     await new Promise<void>(resolve => server.once("listening", resolve));
     const address = server.address() as AddressInfo;
-    const response = await fetch(\`http://127.0.0.1:\${address.port}/tenants/\${tenantId}/shops/\${shopId}/delivery-challans/\${challanId}\`, {
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/delivery-challans/${challanId}`, {
       method: "PUT",
       headers: { "content-type": "application/json", "idempotency-key": key },
       body: JSON.stringify(body)
