@@ -43,7 +43,8 @@ class PartyRouteClient implements CloudPgClient {
       rows = this.existingIdempotency ? [] : [{ id: "50000000-0000-4000-8000-000000000001" }];
     } else if (sql.includes("SELECT request_hash, response_status, response_body")) {
       rows = this.existingIdempotency ? [this.existingIdempotency] : [];
-    } else if (sql.startsWith("SELECT id, name, loyalty_points::text")) rows = [{ id: partyId, name: "Acme Stores", loyalty_points: "125" }];
+    } else if (sql.startsWith("SELECT id, name FROM public.parties")) rows = [{ id: partyId, name: "Acme Stores" }];
+    else if (sql.startsWith("SELECT COALESCE(SUM(points_delta), 0)::text AS balance")) rows = [{ balance: "125" }];
     else if (sql.startsWith("SELECT id,entry_date,entry_type,points_delta::text")) rows = [{ id: "50000000-0000-4000-8000-000000000002", entry_date: "2026-12-20", entry_type: "earned", points_delta: "25", points_balance_after: "125", source_reference: "INV-100", description: "Points earned on sale" }];
     else if (sql.startsWith("INSERT INTO public.parties")) rows = [partyRow];
     return { rows: rows as Row[], rowCount: rows.length };
