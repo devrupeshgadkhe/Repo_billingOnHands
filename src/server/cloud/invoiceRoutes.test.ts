@@ -21,6 +21,8 @@ class InvoiceRouteClient implements CloudPgClient {
   constructor(
     readonly role = "viewer",
     readonly offers: InvoiceOfferCandidate[] = [],
+    readonly loyaltyConfig: unknown = null,
+    readonly loyaltyBalance = "0",
   ) {}
 
   async query<Row = unknown>(sql: string, values?: readonly unknown[]): Promise<CloudQueryResult<Row>> {
@@ -38,6 +40,8 @@ class InvoiceRouteClient implements CloudPgClient {
       applied_offer_name: "Snack promo 10%", applied_offer_type: "percentage_discount", applied_offer_discount: "10.00"
     }];
     else if (sql.includes("FROM public.shops")) rows = [{ business_type: "general", timezone: "Asia/Kolkata" }];
+    else if (sql.includes("FROM public.shop_settings")) rows = this.loyaltyConfig === null ? [] : [{ setting_value: this.loyaltyConfig }];
+    else if (sql.includes("SUM(points_delta)") && sql.includes("loyalty_ledger_entries")) rows = [{ balance: this.loyaltyBalance }];
     else if (sql.includes("FROM public.parties")) rows = [{ id: partyId, name: "Test Customer", gstin: null, state: "Maharashtra", party_type: "customer" }];
     else if (sql.includes("FROM public.godowns")) rows = [{ id: godownId }];
     else if (sql.includes("FROM public.business_profiles")) rows = [{ state: "Maharashtra" }];
@@ -55,8 +59,8 @@ class InvoiceRouteClient implements CloudPgClient {
 class InvoiceRoutePool implements CloudPgPool {
   readonly client: InvoiceRouteClient;
   connections = 0;
-  constructor(role = "viewer", offers: InvoiceOfferCandidate[] = []) {
-    this.client = new InvoiceRouteClient(role, offers);
+  constructor(role = "viewer", offers: InvoiceOfferCandidate[] = [], loyaltyConfig: unknown = null, loyaltyBalance = "0") {
+    this.client = new InvoiceRouteClient(role, offers, loyaltyConfig, loyaltyBalance);
   }
   async connect() { this.connections += 1; return this.client; }
 }
@@ -66,8 +70,10 @@ async function postInvoice(
   key = "invoice-route-test-000001",
   role = "viewer",
   offers: InvoiceOfferCandidate[] = [],
+  loyaltyConfig: unknown = null,
+  loyaltyBalance = "0",
 ) {
-  const pool = new InvoiceRoutePool(role, offers);
+  const pool = new InvoiceRoutePool(role, offers, loyaltyConfig, loyaltyBalance);
   const app = express();
   app.use(express.json());
   const testSession: RequestHandler = (_req, res, next) => {
@@ -256,4 +262,71 @@ test("invoice history returns the applied promotion snapshot for display", async
   assert.equal(items[0]?.applied_offer_type, "percentage_discount");
   assert.equal(items[0]?.applied_offer_discount, "10.00");
   assert.ok(result.pool.client.calls.some(sql => sql.includes("LEFT JOIN LATERAL") && sql.includes("public.invoice_applied_offers")));
+});
+
+test("sales invoice awards configured points on gross merchandise value and records an atomic ledger entry", async () => {
+  const loyaltyConfig = {
+    enabled: true,
+    pointsPer100Rupees: 1.5,
+    redemptionRate: 1,
+    minPointsToRedeem: 10,
+    maxRedemptionPercentage: 50,
+    expiryDays: 365
+  };
+  const result = await postInvoice({
+    documentType: "sale",
+    invoiceNumber: "INV-LOYALTY-EARN-001",
+    invoiceDate: "2026-12-21",
+    partyId,
+    godownId,
+    billingMode: "gst",
+    lines: [{ itemId, quantity: "2", unitPrice: "100", discountAmount: "25", gstRate: "18" }]
+  }, "invoice-loyalty-earn-0001", "manager", [], loyaltyConfig, "4.250");
+
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  const invoice = (result.body as { invoice: Record<string, unknown> }).invoice;
+  assert.equal(invoice.pointsEarned, "3.000");
+
+  const invoiceInsert = result.pool.client.statements.find(entry => entry.sql.startsWith("INSERT INTO public.invoices"));
+  assert.ok(invoiceInsert?.sql.includes("points_earned"));
+  assert.equal(invoiceInsert?.values?.[23], "3.000");
+
+  const ledgerInsert = result.pool.client.statements.find(entry => entry.sql.startsWith("INSERT INTO public.loyalty_ledger_entries"));
+  assert.ok(ledgerInsert);
+  assert.deepEqual(ledgerInsert?.values?.slice(3), [
+    "2026-12-21", "earned", "3.000", "7.250",
+    "90000000-0000-4000-8000-000000000002", "INV-LOYALTY-EARN-001",
+    "Points earned on sales invoice INV-LOYALTY-EARN-001", userId
+  ]);
+  const lockIndex = result.pool.client.calls.findIndex(sql => sql.includes("FROM public.parties") && sql.includes("FOR UPDATE"));
+  const balanceIndex = result.pool.client.calls.findIndex(sql => sql.includes("SUM(points_delta)") && sql.includes("loyalty_ledger_entries"));
+  const ledgerIndex = result.pool.client.calls.findIndex(sql => sql.startsWith("INSERT INTO public.loyalty_ledger_entries"));
+  assert.ok(lockIndex >= 0 && balanceIndex > lockIndex && ledgerIndex > balanceIndex);
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
+});
+
+test("sales invoice does not award points when the shop has disabled its loyalty program", async () => {
+  const loyaltyConfig = {
+    enabled: false,
+    pointsPer100Rupees: 2,
+    redemptionRate: 1,
+    minPointsToRedeem: 10,
+    maxRedemptionPercentage: 50,
+    expiryDays: 365
+  };
+  const result = await postInvoice({
+    documentType: "sale",
+    invoiceNumber: "INV-LOYALTY-OFF-001",
+    invoiceDate: "2026-12-21",
+    partyId,
+    godownId,
+    billingMode: "gst",
+    lines: [{ itemId, quantity: "1", unitPrice: "500", discountAmount: "0", gstRate: "0" }]
+  }, "invoice-loyalty-off-0001", "manager", [], loyaltyConfig);
+
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  const invoice = (result.body as { invoice: Record<string, unknown> }).invoice;
+  assert.equal(invoice.pointsEarned, "0.000");
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.loyalty_ledger_entries")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.includes("FOR UPDATE") && sql.includes("public.parties")), false);
 });
