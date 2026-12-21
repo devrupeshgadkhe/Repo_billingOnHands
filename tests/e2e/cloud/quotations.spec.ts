@@ -26,6 +26,18 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
     if (path.endsWith("/quotations") && method === "GET") {
       return route.fulfill({ json: { items: quotations } });
     }
+    if (path.endsWith("/quotations/" + "77777777-7777-4777-8777-777777777777") && method === "GET") {
+      return route.fulfill({ json: {
+        quotation: { id: "77777777-7777-4777-8777-777777777777", quotation_number: quotations[0].quotation_number, quotation_date: quotations[0].quotation_date, valid_until: quotations[0].valid_until, party_id: partyId, status: "draft", subtotal: "100.00", discount_total: "0.00", tax_total: "5.00", total_amount: "105.00", notes: "", terms: "", updated_at: "2026-12-21T10:00:00.000Z" },
+        lines: [{ item_id: itemId, item_name_snapshot: "Test Product", hsn_snapshot: "1234", quantity: "1.000", unit: "PCS", unit_price: "100.0000", discount_amount: "0.00", gst_rate: "5.000" }],
+        extraCharges: []
+      } });
+    }
+    if (path.endsWith("/quotations/" + "77777777-7777-4777-8777-777777777777") && method === "PUT") {
+      const body = route.request().postDataJSON();
+      quotations[0].quotation_number = body.quotationNumber;
+      return route.fulfill({ json: { quotation: { quotationNumber: body.quotationNumber, totalAmount: "105.00" } } });
+    }
     if (path.endsWith("/quotations") && method === "POST") {
       const body = route.request().postDataJSON();
       const quotation = {
@@ -54,4 +66,10 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await expect(page.getByText(/Quotation QTN-E2E-001 saved/)).toBeVisible();
   await expect(page.locator(".cw-table").getByText("QTN-E2E-001")).toBeVisible();
   await expect(page.locator(".cw-table").getByText("Test Customer")).toBeVisible();
+  await page.getByRole("button", { name: "Edit QTN-E2E-001" }).click();
+  await expect(page.getByRole("button", { name: "Update quotation" })).toBeVisible();
+  await page.getByLabel("Quotation number").fill("QTN-E2E-001-EDIT");
+  await page.getByRole("button", { name: "Update quotation" }).click();
+  await expect(page.getByText(/Quotation QTN-E2E-001-EDIT updated/)).toBeVisible();
+  await expect(page.locator(".cw-table").getByText("QTN-E2E-001-EDIT")).toBeVisible();
 });
