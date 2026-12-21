@@ -59,3 +59,68 @@ test("stock operator can inspect and dispatch a cloud delivery challan", async (
   await expect(page.getByText("Delivery Challan dispatched successfully.")).toBeVisible();
   await expect(page.locator(".cw-status").filter({ hasText: /^dispatched$/ })).toBeVisible();
 });
+
+
+test("authorized shop user can create a pending delivery challan", async ({ page }) => {
+  const itemId = "66666666-6666-4666-8666-666666666666";
+  const godownId = "55555555-5555-4555-8555-555555555555";
+  const partyId = "44444444-4444-4444-8444-444444444444";
+  const createdId = "33333333-3333-4333-8333-333333333333";
+  let savedPayload: Record<string, unknown> | null = null;
+
+  await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "challan-create-e2e-csrf" } }));
+  await page.route("**/api/context/tenants", route => route.fulfill({
+    json: { tenants: [{ tenant_id: tenantId, tenant_name: "Challan Create E2E", tenant_slug: "challan-create-e2e", tenant_role: "owner" }] }
+  }));
+  await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
+    json: { shops: [{ shop_id: shopId, shop_name: "Challan Create Shop", shop_code: "DC-CREATE", business_type: "general", operation_mode: "retail", currency_code: "INR", shop_role: "owner" }] }
+  }));
+  await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    if (path.endsWith("/items") && method === "GET") {
+      return route.fulfill({ json: { items: [{ id: itemId, name: "E2E Product", hsn: "1234", baseUnit: "PCS", salePrice: "100.00", gstRate: "5.000" }] } });
+    }
+    if (path.endsWith("/parties?type=customer") && method === "GET") {
+      return route.fulfill({ json: { items: [{ id: partyId, name: "E2E Customer", partyType: "customer" }] } });
+    }
+    if (path.endsWith("/godowns") && method === "GET") {
+      return route.fulfill({ json: { items: [{ id: godownId, name: "Main Godown", is_default: true }] } });
+    }
+    if (path.endsWith("/delivery-challans") && method === "GET") {
+      return route.fulfill({ json: { items: savedPayload ? [{
+        id: createdId, challan_number: "DC-CREATE-001", challan_date: "2026-12-21", purpose: "dispatch",
+        party_name_snapshot: "E2E Customer", status: "pending", total_amount: "105.00", billing_mode: "gst"
+      }] : [] } });
+    }
+    if (path.endsWith("/delivery-challans") && method === "POST") {
+      savedPayload = route.request().postDataJSON() as Record<string, unknown>;
+      return route.fulfill({ status: 201, json: { challan: { id: createdId, challanNumber: "DC-CREATE-001", totalAmount: "105.00", status: "pending" } } });
+    }
+    if (path.endsWith("/delivery-challans/" + createdId) && method === "GET") {
+      return route.fulfill({ json: {
+        challan: { id: createdId, challan_number: "DC-CREATE-001", challan_date: "2026-12-21", purpose: "dispatch", party_name_snapshot: "E2E Customer", status: "pending", total_amount: "105.00", billing_mode: "gst" },
+        lines: [{ id: "88888888-8888-4888-8888-888888888888", line_number: 1, item_name_snapshot: "E2E Product", quantity: "1.000", unit: "PCS", unit_price: "100.0000", gst_rate: "5.000", amount_before_tax: "100.00", tax_amount: "5.00", total_amount: "105.00" }],
+        charges: []
+      } });
+    }
+    return route.fulfill({ status: 404, json: { error: "Unexpected challan create E2E request: " + method + " " + path } });
+  });
+
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "Challan Create Shop" })).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Delivery Challans" }).click();
+  await page.getByRole("button", { name: "New challan" }).click();
+  await page.getByLabel("Challan number").fill("DC-CREATE-001");
+  await page.getByLabel("Product").selectOption(itemId);
+  await page.getByLabel("Godown / location").selectOption(godownId);
+  await page.getByRole("button", { name: "Save pending challan" }).click();
+
+  await expect(page.getByText("Delivery Challan DC-CREATE-001 saved as pending")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "DC-CREATE-001" })).toBeVisible();
+  expect(savedPayload).not.toBeNull();
+  expect(savedPayload?.partyId).toBe(partyId);
+  expect(savedPayload?.lines).toEqual([{
+    itemId, godownId, quantity: "1", unitPrice: "100.00", gstRate: "5.000", lineNotes: ""
+  }]);
+});
