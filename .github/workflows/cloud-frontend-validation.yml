@@ -4,6 +4,8 @@ name: Cloud Frontend Validation
 on:
   push:
     branches:
+      - main
+      - master
       - cloud-migration-phase1
     paths:
       - "src/cloud/**"
@@ -44,6 +46,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: TypeScript validation
         run: npm run lint
+      - name: Cloud API unit and integration-safe tests
+        run: npm run test:cloud
       - name: Production build (local and cloud entries)
         run: npm run build
       - name: Install Chromium for browser tests
