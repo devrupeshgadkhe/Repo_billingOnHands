@@ -43,8 +43,11 @@ function parseConfig(value: unknown): CloudLoyaltyConfig | null {
 }
 
 function readStoredConfig(value: unknown): CloudLoyaltyConfig {
+  if (value === undefined || value === null) return DEFAULT_CLOUD_LOYALTY_CONFIG;
   const parsed = typeof value === "string" ? (() => { try { return JSON.parse(value); } catch { return null; } })() : value;
-  return parseConfig(parsed) ?? DEFAULT_CLOUD_LOYALTY_CONFIG;
+  const config = parseConfig(parsed);
+  if (!config) throw new Error("Stored loyalty settings are invalid; update them before using loyalty features.");
+  return config;
 }
 
 export function createLoyaltySettingsRouter(
