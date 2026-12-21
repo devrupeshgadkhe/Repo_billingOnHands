@@ -187,6 +187,10 @@ test("pending challan cancellation changes status without touching stock", async
     assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.stock_balances SET quantity=quantity+")), false);
     assert.equal(pool.client.calls.some(sql => sql.includes("INSERT INTO public.stock_movements")), false);
     assert.equal(pool.client.calls.some(sql => sql.includes("SET status='cancelled'")), true);
+    const auditIndex = pool.client.calls.findIndex(sql => sql.startsWith("INSERT INTO public.audit_logs") && sql.includes("delivery_challan.cancelled"));
+    assert.notEqual(auditIndex, -1);
+    assert.deepEqual(JSON.parse(String(pool.client.queryValues[auditIndex]?.[5])), { status: "pending" });
+    assert.deepEqual(JSON.parse(String(pool.client.queryValues[auditIndex]?.[6])), { status: "cancelled", reversedStockMovements: 0 });
     assert.equal(pool.client.calls.at(-1), "COMMIT");
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -223,6 +227,10 @@ test("dispatched challan cancellation reverses the original stock movement", asy
     assert.notEqual(reversalInsertIndex, -1);
     assert.equal(pool.client.queryValues[reversalInsertIndex]?.[8], "movement-1");
     assert.equal(pool.client.calls.some(sql => sql.includes("SET status='cancelled'")), true);
+    const auditIndex = pool.client.calls.findIndex(sql => sql.startsWith("INSERT INTO public.audit_logs") && sql.includes("delivery_challan.cancelled"));
+    assert.notEqual(auditIndex, -1);
+    assert.deepEqual(JSON.parse(String(pool.client.queryValues[auditIndex]?.[5])), { status: "dispatched" });
+    assert.deepEqual(JSON.parse(String(pool.client.queryValues[auditIndex]?.[6])), { status: "cancelled", reversedStockMovements: 1 });
     assert.equal(pool.client.calls.at(-1), "COMMIT");
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
