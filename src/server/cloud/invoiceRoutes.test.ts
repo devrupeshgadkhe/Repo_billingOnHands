@@ -350,12 +350,12 @@ test("sales invoice redeems loyalty points atomically, discounts taxable lines a
   assert.deepEqual(insert?.values?.slice(23), ["3.000", "20.000", "20.00"]);
   const ledger = result.pool.client.statements.filter(x => x.sql.startsWith("INSERT INTO public.loyalty_ledger_entries"));
   assert.equal(ledger.length, 2);
-  assert.equal(ledger[0]?.values?.[4], "redeemed");
-  assert.equal(ledger[0]?.values?.[5], "-20.000");
-  assert.equal(ledger[0]?.values?.[6], "80.000");
-  assert.equal(ledger[1]?.values?.[4], "earned");
-  assert.equal(ledger[1]?.values?.[5], "3.000");
-  assert.equal(ledger[1]?.values?.[6], "83.000");
+  assert.match(ledger[0]?.sql ?? "", /'redeemed'/);
+  assert.equal(ledger[0]?.values?.[4], "-20.000");
+  assert.equal(ledger[0]?.values?.[5], "80.000");
+  assert.match(ledger[1]?.sql ?? "", /'earned'/);
+  assert.equal(ledger[1]?.values?.[4], "3.000");
+  assert.equal(ledger[1]?.values?.[5], "83.000");
 });
 
 test("loyalty redemption rejects insufficient balance and non-sales documents", async () => {
