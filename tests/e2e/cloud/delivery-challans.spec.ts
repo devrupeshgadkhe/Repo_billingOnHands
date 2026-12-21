@@ -51,7 +51,7 @@ test("stock operator can inspect and dispatch a cloud delivery challan", async (
   await page.getByRole("navigation").getByRole("button", { name: "Delivery Challans" }).click();
   await expect(page.getByRole("heading", { name: "Delivery Challans", level: 2 })).toBeVisible();
   await expect(page.locator(".cw-table").getByText("DC-E2E-001")).toBeVisible();
-  await page.getByRole("button", { name: "View" }).click();
+  await page.getByRole("button", { name: "View", exact: true }).click();
   await expect(page.getByRole("heading", { name: "DC-E2E-001" })).toBeVisible();
   await expect(page.getByText("Test Product")).toBeVisible();
   page.on("dialog", dialog => dialog.accept());
