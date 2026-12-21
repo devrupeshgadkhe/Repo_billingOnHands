@@ -20,7 +20,7 @@ class DispatchClient implements CloudPgClient {
 
   constructor(
     private readonly sufficientStock = false,
-    private readonly challanStatus: "pending" | "dispatched" = "pending"
+    private readonly challanStatus: "pending" | "dispatched" | "converted" | "cancelled" = "pending"
   ) {}
 
   async query<Row = unknown>(sql: string, values: readonly unknown[] = []): Promise<CloudQueryResult<Row>> {
@@ -55,7 +55,7 @@ class DispatchClient implements CloudPgClient {
 
 class DispatchPool implements CloudPgPool {
   readonly client: DispatchClient;
-  constructor(sufficientStock = false, challanStatus: "pending" | "dispatched" = "pending") {
+  constructor(sufficientStock = false, challanStatus: "pending" | "dispatched" | "converted" | "cancelled" = "pending") {
     this.client = new DispatchClient(sufficientStock, challanStatus);
   }
   async connect() { return this.client; }
@@ -230,4 +230,39 @@ test("optional challan party and delivery text rejects non-strings and oversized
   assert.equal(readOptionalChallanText("   ", 20), null);
   assert.throws(() => readOptionalChallanText({ label: "Receiver" }, 20), /text field is invalid/);
   assert.throws(() => readOptionalChallanText("x".repeat(21), 20), /text field is invalid/);
+});
+
+test("converted and already-cancelled challans cannot be cancelled or mutate stock", async () => {
+  for (const [status, key] of [["converted", "challan-cancel-converted-001"], ["cancelled", "challan-cancel-repeat-001"]] as const) {
+    const pool = new DispatchPool(false, status);
+    const app = express();
+    const testSession: RequestHandler = (_req, res, next) => {
+      res.locals.cloudUserId = userId;
+      next();
+    };
+    app.use(express.json());
+    app.use(createDeliveryChallanRouter(pool, testSession));
+    app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      res.status(500).json({ error: error instanceof Error ? error.message : "unexpected error" });
+    });
+
+    const server = app.listen(0, "127.0.0.1");
+    try {
+      await new Promise<void>(resolve => server.once("listening", resolve));
+      const address = server.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/delivery-challans/${challanId}/cancel`, {
+        method: "POST",
+        headers: { "idempotency-key": key }
+      });
+
+      assert.equal(response.status, 409);
+      assert.match((await response.json() as { error: string }).error, /Only a pending or dispatched challan can be cancelled/);
+      assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.stock_balances SET quantity=quantity+")), false);
+      assert.equal(pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.stock_movements")), false);
+      assert.equal(pool.client.calls.some(sql => sql.includes("SET status='cancelled'")), false);
+      assert.equal(pool.client.calls.at(-1), "COMMIT");
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+  }
 });
