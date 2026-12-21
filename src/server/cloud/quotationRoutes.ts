@@ -59,7 +59,7 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
       const key = req.get("idempotency-key");
       if (!key || !IDEMPOTENCY.test(key)) { res.status(400).json({ error: "A valid Idempotency-Key header is required." }); return; }
       const body = req.body as Record<string, unknown> | null;
-      const allowed = new Set(["quotationNumber","quotationDate","validUntil","partyId","notes","terms","lines"]);
+      const allowed = new Set(["quotationNumber","quotationDate","validUntil","partyId","notes","terms","lines","extraCharges","discountAmount"]);
       if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(k => !allowed.has(k))) {
         res.status(400).json({ error: "A quotation with supported properties is required." }); return;
       }
@@ -102,8 +102,21 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
       } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Quotation lines are invalid." }); return; }
 
       if (!lines.some(line => line.itemId)) { res.status(400).json({ error: "At least one catalog item is required in a quotation." }); return; }
+      const discountAmount = String(body.discountAmount ?? "0");
+      if (!MONEY.test(discountAmount)) { res.status(400).json({ error: "Overall discount must be a valid non-negative amount." }); return; }
+      if (!Array.isArray(body.extraCharges ?? []) || (body.extraCharges ?? []).length > 50) { res.status(400).json({ error: "Extra charges must contain no more than 50 entries." }); return; }
+      let extraCharges: { title: string; amount: string }[];
+      try { extraCharges = (body.extraCharges ?? []).map((value, index) => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Extra charge " + (index + 1) + " is invalid.");
+        const row = value as Record<string, unknown>;
+        if (Object.keys(row).some(field => !["title","amount"].includes(field))) throw new TypeError("Extra charge " + (index + 1) + " contains unsupported properties.");
+        const title = typeof row.title === "string" ? row.title.trim() : "";
+        const amount = String(row.amount ?? "");
+        if (!title || title.length > 100 || !MONEY.test(amount) || Number(amount) <= 0) throw new TypeError("Extra charge " + (index + 1) + " must have a title and positive amount.");
+        return { title, amount };
+      }); } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Extra charges are invalid." }); return; }
 
-      const canonical = { quotationNumber, quotationDate, validUntil, partyId, notes, terms, lines };
+      const canonical = { quotationNumber, quotationDate, validUntil, partyId, notes, terms, lines, discountAmount, extraCharges };
       const hash = createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
       const userId = String(res.locals.cloudUserId);
       const result = await withAuthorizedShopTransaction(
@@ -165,11 +178,18 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
           const subtotal = round2(prepared.reduce((sum, line) => sum + Number(line.quantity) * Number(line.unitPrice), 0));
           const discount = round2(prepared.reduce((sum, line) => sum + Number(line.discountAmount), 0));
           const tax = round2(prepared.reduce((sum, line) => sum + line.tax, 0));
-          const total = round2(subtotal - discount + tax);
+          const extraChargesTotal = round2(extraCharges.reduce((sum, charge) => sum + Number(charge.amount), 0));
+          const overallDiscount = Number(discountAmount);
+          if (overallDiscount > subtotal - discount) {
+            const out = { error: "Overall discount cannot exceed the taxable subtotal." };
+            await client.query("UPDATE public.idempotency_keys SET response_status=400,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3", [tenantId, shopId, key, JSON.stringify(out)]);
+            return { status: 400, body: out };
+          }
+          const total = round2(subtotal - discount - overallDiscount + tax + extraChargesTotal);
           const saved = await client.query<{ id: string }>(
             "INSERT INTO public.quotations(tenant_id,shop_id,quotation_number,quotation_date,valid_until,party_id,party_name_snapshot,party_phone_snapshot,party_address_snapshot,party_gstin_snapshot,status,subtotal,discount_total,tax_total,total_amount,notes,terms,created_by) " +
             "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'draft',$11,$12,$13,$14,$15,$16,$17) RETURNING id",
-            [tenantId, shopId, quotationNumber, quotationDate, validUntil, partyId, party.name, party.phone, party.address, party.gstin, subtotal.toFixed(2), discount.toFixed(2), tax.toFixed(2), total.toFixed(2), notes, terms, userId]
+            [tenantId, shopId, quotationNumber, quotationDate, validUntil, partyId, party.name, party.phone, party.address, party.gstin, subtotal.toFixed(2), (discount + overallDiscount).toFixed(2), tax.toFixed(2), total.toFixed(2), notes, terms, userId]
           );
           const quotationId = saved.rows[0]?.id;
           if (!quotationId) throw new Error("Quotation could not be saved.");
@@ -181,7 +201,13 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
               [tenantId, shopId, quotationId, index + 1, line.itemId, line.item?.name ?? line.itemName, line.item?.hsn ?? line.hsn, line.quantity, line.item?.base_unit ?? line.unit, line.unitPrice, line.discountAmount, line.gstRate, line.tax.toFixed(2), line.total.toFixed(2), JSON.stringify({ amountBeforeTax: line.taxable })]
             );
           }
-          const response = { quotation: { id: quotationId, quotationNumber, quotationDate, validUntil, status: "draft", subtotal: subtotal.toFixed(2), discountTotal: discount.toFixed(2), taxTotal: tax.toFixed(2), totalAmount: total.toFixed(2) } };
+          for (const charge of extraCharges) {
+            await client.query(
+              "INSERT INTO public.quotation_charges(tenant_id,shop_id,quotation_id,title,amount) VALUES($1,$2,$3,$4,$5)",
+              [tenantId, shopId, quotationId, charge.title, charge.amount]
+            );
+          }
+          const response = { quotation: { id: quotationId, quotationNumber, quotationDate, validUntil, status: "draft", subtotal: subtotal.toFixed(2), discountTotal: (discount + overallDiscount).toFixed(2), taxTotal: tax.toFixed(2), extraChargesTotal: extraChargesTotal.toFixed(2), totalAmount: total.toFixed(2) } };
           await client.query("UPDATE public.idempotency_keys SET response_status=201,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3", [tenantId, shopId, key, JSON.stringify(response)]);
           return { status: 201, body: response };
         }
