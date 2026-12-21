@@ -36,6 +36,12 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
         extraCharges: []
       } });
     }
+    if (path.endsWith("/quotations/77777777-7777-4777-8777-777777777777/status") && method === "POST") {
+      const body = route.request().postDataJSON();
+      quotations[0].status = body.status;
+      quotations[0].updated_at = "2026-12-21T11:00:00.000Z";
+      return route.fulfill({ json: { quotationId: quotations[0].id, status: body.status, updatedAt: quotations[0].updated_at } });
+    }
     if (path.endsWith("/quotations/" + "77777777-7777-4777-8777-777777777777") && method === "PUT") {
       const body = route.request().postDataJSON();
       quotations[0].quotation_number = body.quotationNumber;
@@ -50,7 +56,8 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
         valid_until: body.validUntil,
         party_name_snapshot: "Test Customer",
         status: "draft",
-        total_amount: "105.00"
+        total_amount: "105.00",
+        updated_at: "2026-12-21T10:00:00.000Z"
       };
       quotations.unshift(quotation);
       return route.fulfill({ status: 201, json: { quotation: { id: quotation.id, quotationNumber: quotation.quotation_number, quotationDate: quotation.quotation_date, validUntil: quotation.valid_until, status: quotation.status, subtotal: "100.00", discountTotal: "0.00", taxTotal: "5.00", totalAmount: "105.00" } } });
@@ -80,6 +87,10 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await page.getByRole("button", { name: "Update quotation" }).click();
   await expect(page.getByText(/Quotation QTN-E2E-001-EDIT updated/)).toBeVisible();
   await expect(page.locator(".cw-table").getByText("QTN-E2E-001-EDIT")).toBeVisible();
+  await page.getByRole("button", { name: "Mark sent" }).click();
+  await expect(page.locator(".cw-table").getByText("sent")).toBeVisible();
+  await page.getByRole("button", { name: "Accept" }).click();
+  await expect(page.locator(".cw-table").getByText("accepted")).toBeVisible();
   await page.getByRole("button", { name: "Convert QTN-E2E-001-EDIT to invoice" }).click();
   await expect(page.getByRole("heading", { name: "Convert quotation to sales invoice" })).toBeVisible();
   await page.getByLabel("Invoice number").fill("SALE-QTN-E2E-001");
