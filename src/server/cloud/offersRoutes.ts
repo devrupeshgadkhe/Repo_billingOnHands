@@ -21,9 +21,13 @@ function validate(body:unknown):{value:OfferInput|null;error:string}{
  }
  for(const k of ["discountPercent","cashbackPercent"])if(typeof b[k]==="number"&&(b[k] as number)>100)return {value:null,error:k+" cannot exceed 100."};
  if(b.type==="buy_x_get_y"&&(!(Number(b.buyQuantity)>0)||!(Number(b.freeQuantity)>0)))return {value:null,error:"Buy quantity and free quantity must be greater than zero."};
+ if(b.type==="buy_x_get_y"&&!(typeof b.freeItemId==="string"&&b.freeItemId.trim())&&!(typeof b.freeItemName==="string"&&b.freeItemName.trim()))return {value:null,error:"A free item ID or free item name is required."};
+ if(b.type==="percentage_discount"&&(typeof b.discountPercent!=="number"||b.discountPercent<=0))return {value:null,error:"A percentage discount greater than zero is required."};
+ if((b.type==="flat_discount"||b.type==="bill_slab_discount")&&(typeof b.discountAmount!=="number"||b.discountAmount<=0))return {value:null,error:"A discount amount greater than zero is required."};
+ if(b.type==="cashback"&&!(Number(b.cashbackPercent)>0||Number(b.cashbackAmount)>0))return {value:null,error:"A cashback percentage or amount greater than zero is required."};
  if(b.startDate!==undefined&&!validDate(b.startDate))return {value:null,error:"Start date must be a valid YYYY-MM-DD date."};
  if(b.endDate!==undefined&&b.endDate!==""&&!validDate(b.endDate))return {value:null,error:"End date must be a valid YYYY-MM-DD date."};
- if(typeof b.startDate==="string"&&typeof b.endDate==="string"&&b.endDate&&b.endDate<b.startDate)return {value:null,error:"End date cannot be earlier than start date."};
+ if(typeof b.startDate==="string"&&typeof b.endDate==="string"&&b.endDate&&b.endDate<=b.startDate)return {value:null,error:"End date must be later than the start date."};
  if(b.freeItemId!==undefined&&b.freeItemId!==""&&(typeof b.freeItemId!=="string"||!UUID.test(b.freeItemId)))return {value:null,error:"Free item ID is invalid."};
  if(b.isActive!==undefined&&typeof b.isActive!=="boolean")return {value:null,error:"Active status must be true or false."};
  if(b.notes!==undefined&&(typeof b.notes!=="string"||b.notes.length>2000))return {value:null,error:"Notes cannot exceed 2000 characters."};
