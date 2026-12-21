@@ -188,7 +188,7 @@ test("quotation update replaces draft lines and charges atomically with a fresh 
     extraCharges: [{ title: "Packing", amount: "10" }]
   };
   const result = await request("PUT", quotationPath + "/" + id, update, "shop_owner");
-  assert.equal(result.status, 200);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal((result.body as any).quotation.quotationNumber, "QTN-API-001-EDIT");
   assert.equal((result.body as any).quotation.totalAmount, "110.00");
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET")), true);
@@ -202,7 +202,7 @@ test("quotation update requires the quotation capability", async () => {
   const result = await request("PUT", quotationPath + "/" + id, {
     ...validDraft, expectedUpdatedAt: "2026-12-21T10:00:00.000Z"
   });
-  assert.equal(result.status, 403);
+  assert.equal(result.status, 403, JSON.stringify(result.body));
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET")), false);
   assert.equal(result.pool.client.calls.at(-1), "ROLLBACK");
 });
@@ -212,6 +212,6 @@ test("quotation update rejects a stale editor version without writing", async ()
   const result = await request("PUT", quotationPath + "/" + id, {
     ...validDraft, expectedUpdatedAt: "2026-12-20T10:00:00.000Z"
   }, "shop_owner");
-  assert.equal(result.status, 409);
+  assert.equal(result.status, 409, JSON.stringify(result.body));
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET")), false);
 });
