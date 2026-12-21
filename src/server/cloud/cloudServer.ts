@@ -16,6 +16,7 @@ import { createSyncRouter } from "./syncRoutes.ts";
 import { createStaffRouter } from "./staffRoutes.ts";
 import { createQuotationRouter } from "./quotationRoutes.ts";
 import { createDeliveryChallanRouter } from "./deliveryChallanRoutes.ts";
+import { createOffersRouter } from "./offersRoutes.ts";
 import { CloudAuthorizationError, CloudSubscriptionError } from "./tenantTransaction.ts";
 import { prepareVerifiedPostgresConnection } from "./postgresTls.ts";
 import type {
@@ -139,6 +140,7 @@ export function createCloudApplication(
   app.use("/api/v2", createStaffRouter(cloudPool));
   app.use("/api/v2", createQuotationRouter(cloudPool));
   app.use("/api/v2", createDeliveryChallanRouter(cloudPool));
+  app.use("/api/v2", createOffersRouter(cloudPool));
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Cloud API endpoint not found." });
