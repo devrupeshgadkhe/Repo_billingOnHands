@@ -77,7 +77,7 @@ test("authorized shop user can create a pending delivery challan", async ({ page
     json: { tenants: [{ tenant_id: tenantId, tenant_name: "Challan Create E2E", tenant_slug: "challan-create-e2e", tenant_role: "owner" }] }
   }));
   await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
-    json: { shops: [{ shop_id: shopId, shop_name: "Challan Create Shop", shop_code: "DC-CREATE", business_type: "general", operation_mode: "retail", currency_code: "INR", shop_role: "owner" }] }
+    json: { shops: [{ shop_id: shopId, shop_name: "Challan Create Shop", shop_code: "DC-CREATE", business_type: "general", operation_mode: "retail", currency_code: "INR", shop_role: "shop_owner" }] }
   }));
   await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
     const requestUrl = new URL(route.request().url());
