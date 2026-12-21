@@ -24,6 +24,7 @@ class QuotationRouteClient implements CloudPgClient {
     else if (sql.startsWith("INSERT INTO public.quotations")) rows = [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }];
     else if (sql.startsWith("SELECT name,phone,address,gstin FROM public.parties")) rows = [{ name: "Test Customer", phone: "", address: "", gstin: "" }];
     else if (sql.startsWith("SELECT id,name,hsn,base_unit FROM public.items")) rows = [{ id: "55555555-5555-4555-8555-555555555555", name: "Test item", hsn: "1234", base_unit: "PCS" }];
+    else if (sql.includes("FROM public.quotations WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE")) rows = [{ status: "draft", updated_at: "2026-12-21T10:00:00.000Z" }];
     else if (sql.includes("FROM public.quotations q WHERE q.tenant_id=$1 AND q.shop_id=$2 AND q.id=$3")) rows = [{
       id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", quotation_number: "QTN-API-001",
       quotation_date: "2026-12-21", valid_until: null, party_id: "66666666-6666-4666-8666-666666666666",
@@ -175,4 +176,42 @@ test("quotation detail requires the quotation capability", async () => {
   const result = await request("GET", quotationPath + "/" + id);
   assert.equal(result.status, 403);
   assert.equal(result.pool.client.calls.some(sql => sql.includes("FROM public.quotations q WHERE")), false);
+});
+
+test("quotation update replaces draft lines and charges atomically with a fresh version", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const update = {
+    ...validDraft,
+    quotationNumber: "QTN-API-001-EDIT",
+    expectedUpdatedAt: "2026-12-21T10:00:00.000Z",
+    discountAmount: "5",
+    extraCharges: [{ title: "Packing", amount: "10" }]
+  };
+  const result = await request("PUT", quotationPath + "/" + id, update, "shop_owner");
+  assert.equal(result.status, 200);
+  assert.equal((result.body as any).quotation.quotationNumber, "QTN-API-001-EDIT");
+  assert.equal((result.body as any).quotation.totalAmount, "110.00");
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET")), true);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("DELETE FROM public.quotation_lines")), true);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("DELETE FROM public.quotation_charges")), true);
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
+});
+
+test("quotation update requires the quotation capability", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("PUT", quotationPath + "/" + id, {
+    ...validDraft, expectedUpdatedAt: "2026-12-21T10:00:00.000Z"
+  });
+  assert.equal(result.status, 403);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET")), false);
+  assert.equal(result.pool.client.calls.at(-1), "ROLLBACK");
+});
+
+test("quotation update rejects a stale editor version without writing", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("PUT", quotationPath + "/" + id, {
+    ...validDraft, expectedUpdatedAt: "2026-12-20T10:00:00.000Z"
+  }, "shop_owner");
+  assert.equal(result.status, 409);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET")), false);
 });
