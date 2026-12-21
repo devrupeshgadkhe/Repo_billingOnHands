@@ -377,3 +377,37 @@ test("loyalty redemption rejects insufficient balance and non-sales documents", 
   assert.equal(purchase.status, 400);
   assert.equal(purchase.pool.connections, 0);
 });
+
+
+test("loyalty redemption enforces the configured minimum and maximum discount", async () => {
+  const config = { enabled: true, pointsPer100Rupees: 1, redemptionRate: 1, minPointsToRedeem: 10, maxRedemptionPercentage: 50, expiryDays: 365 };
+  const base = {
+    documentType: "sale", invoiceDate: "2026-12-21", partyId, godownId, billingMode: "gst",
+    lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "0" }]
+  };
+  const belowMinimum = await postInvoice({
+    ...base, invoiceNumber: "INV-LOYALTY-MIN-001", pointsToRedeem: "9.999"
+  }, "invoice-loyalty-min-00001", "manager", [], config, "100.000");
+  assert.equal(belowMinimum.status, 400);
+  assert.match(String((belowMinimum.body as { error?: string }).error), /Minimum redemption/);
+  assert.equal(belowMinimum.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices")), false);
+
+  const aboveMaximum = await postInvoice({
+    ...base, invoiceNumber: "INV-LOYALTY-CAP-001", pointsToRedeem: "60"
+  }, "invoice-loyalty-cap-00001", "manager", [], config, "100.000");
+  assert.equal(aboveMaximum.status, 400);
+  assert.match(String((aboveMaximum.body as { error?: string }).error), /maximum allowed invoice discount/);
+  assert.equal(aboveMaximum.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices")), false);
+});
+
+test("loyalty redemption is rejected when the shop loyalty program is disabled", async () => {
+  const config = { enabled: false, pointsPer100Rupees: 1, redemptionRate: 1, minPointsToRedeem: 10, maxRedemptionPercentage: 50, expiryDays: 365 };
+  const result = await postInvoice({
+    documentType: "sale", invoiceNumber: "INV-LOYALTY-DISABLED-REDEEM", invoiceDate: "2026-12-21",
+    partyId, godownId, billingMode: "gst", pointsToRedeem: "10",
+    lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "0" }]
+  }, "invoice-loyalty-disabled-0001", "manager", [], config, "100.000");
+  assert.equal(result.status, 400);
+  assert.match(String((result.body as { error?: string }).error), /Loyalty is disabled/);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices")), false);
+});
