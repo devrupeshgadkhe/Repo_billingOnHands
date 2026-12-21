@@ -9,30 +9,42 @@ const tenantId = "10000000-0000-4000-8000-000000000001";
 const shopId = "20000000-0000-4000-8000-000000000001";
 const userId = "30000000-0000-4000-8000-000000000001";
 
-class QuotationRouteClient implements CloudPgClient {\n  constructor(private readonly role = "viewer") {}
+class QuotationRouteClient implements CloudPgClient {
   readonly calls: string[] = [];
   released = false;
+  constructor(private readonly role = "viewer") {}
+
   async query<Row = unknown>(sql: string): Promise<CloudQueryResult<Row>> {
     this.calls.push(sql);
     let rows: unknown[] = [];
     if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
-    else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: {} }];\n    else if (sql.startsWith("INSERT INTO public.idempotency_keys")) rows = [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }];\n    else if (sql.startsWith("INSERT INTO public.quotations")) rows = [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }];
+    else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: {} }];
+    else if (sql.startsWith("INSERT INTO public.idempotency_keys")) rows = [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }];
+    else if (sql.startsWith("INSERT INTO public.quotations")) rows = [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }];
+    else if (sql.startsWith("SELECT name,phone,address,gstin FROM public.parties")) rows = [{ name: "Test Customer", phone: "", address: "", gstin: "" }];
+    else if (sql.startsWith("SELECT id,name,hsn,base_unit FROM public.items")) rows = [{ id: "55555555-5555-4555-8555-555555555555", name: "Test item", hsn: "1234", base_unit: "PCS" }];
     return { rows: rows as Row[], rowCount: rows.length };
   }
+
   release() { this.released = true; }
 }
+
 class QuotationRoutePool implements CloudPgPool {
-  readonly client = new QuotationRouteClient();
+  readonly client: QuotationRouteClient;
   connections = 0;
+  constructor(role = "viewer") { this.client = new QuotationRouteClient(role); }
   async connect() { this.connections += 1; return this.client; }
 }
 
-async function request(method: string, path: string, body?: unknown) {
-  const pool = new QuotationRoutePool();
+async function request(method: string, path: string, body?: unknown, role = "viewer") {
+  const pool = new QuotationRoutePool(role);
   const app = express();
   app.use(express.json());
-  const testSession: RequestHandler = (_req, res, next) => { res.locals.cloudUserId = userId; next(); };
+  const testSession: RequestHandler = (_req, res, next) => {
+    res.locals.cloudUserId = userId;
+    next();
+  };
   app.use(createQuotationRouter(pool, testSession));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     res.status(error instanceof Error && error.name === "CloudAuthorizationError" ? 403 : 500)
@@ -53,32 +65,32 @@ async function request(method: string, path: string, body?: unknown) {
   }
 }
 
+const quotationPath = `/tenants/${tenantId}/shops/${shopId}/quotations`;
+const validDraft = {
+  quotationNumber: "QTN-API-001",
+  quotationDate: "2026-12-21",
+  partyId: null,
+  lines: [{ itemName: "Custom service", hsn: "", quantity: "2", unit: "PCS", unitPrice: "50", discountAmount: "0", gstRate: "5" }]
+};
+
 test("quotation creation rejects malformed documents before opening a database transaction", async () => {
-  const result = await request("POST", `/tenants/${tenantId}/shops/${shopId}/quotations`, []);
+  const result = await request("POST", quotationPath, []);
   assert.equal(result.status, 400);
   assert.equal(result.pool.connections, 0);
   assert.equal(result.pool.client.calls.length, 0);
 });
 
 test("quotation creation requires the quotation capability before any business write", async () => {
-  const result = await request("POST", `/tenants/${tenantId}/shops/${shopId}/quotations`, {
-    quotationNumber: "QTN-001",
-    quotationDate: "2026-12-21",
-    lines: [{ itemName: "Test item", hsn: "", quantity: "1", unit: "PCS", unitPrice: "100", discountAmount: "0", gstRate: "0" }]
-  });
+  const result = await request("POST", quotationPath, validDraft);
   assert.equal(result.status, 403);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotations")), false);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotation_lines")), false);
+  assert.equal(result.pool.client.calls.at(-1), "ROLLBACK");
   assert.equal(result.pool.client.released, true);
 });
 
 test("quotation creation persists a validated draft with calculated totals", async () => {
-  const result = await request("POST", `/tenants/${tenantId}/shops/${shopId}/quotations`, {
-    quotationNumber: "QTN-API-001",
-    quotationDate: "2026-12-21",
-    lines: [{ itemName: "Custom service", hsn: "", quantity: "2", unit: "PCS", unitPrice: "50", discountAmount: "0", gstRate: "5" }]
-  }, "shop_owner");
-
+  const result = await request("POST", quotationPath, validDraft, "shop_owner");
   assert.equal(result.status, 201);
   assert.equal((result.body as any).quotation.quotationNumber, "QTN-API-001");
   assert.equal((result.body as any).quotation.subtotal, "100.00");
@@ -88,4 +100,10 @@ test("quotation creation persists a validated draft with calculated totals", asy
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotation_lines")), true);
   assert.equal(result.pool.client.calls.at(-1), "COMMIT");
   assert.equal(result.pool.client.released, true);
+});
+
+test("quotation dates reject impossible calendar values", async () => {
+  const result = await request("POST", quotationPath, { ...validDraft, quotationDate: "2026-02-30" }, "shop_owner");
+  assert.equal(result.status, 400);
+  assert.equal(result.pool.connections, 0);
 });
