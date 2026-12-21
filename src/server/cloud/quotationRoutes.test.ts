@@ -9,7 +9,7 @@ const tenantId = "10000000-0000-4000-8000-000000000001";
 const shopId = "20000000-0000-4000-8000-000000000001";
 const userId = "30000000-0000-4000-8000-000000000001";
 
-class QuotationRouteClient implements CloudPgClient {
+class QuotationRouteClient implements CloudPgClient {\n  constructor(private readonly role = "viewer") {}
   readonly calls: string[] = [];
   released = false;
   async query<Row = unknown>(sql: string): Promise<CloudQueryResult<Row>> {
@@ -17,7 +17,7 @@ class QuotationRouteClient implements CloudPgClient {
     let rows: unknown[] = [];
     if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
-    else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: "viewer", permissions: {} }];
+    else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: {} }];\n    else if (sql.startsWith("INSERT INTO public.idempotency_keys")) rows = [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }];\n    else if (sql.startsWith("INSERT INTO public.quotations")) rows = [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }];
     return { rows: rows as Row[], rowCount: rows.length };
   }
   release() { this.released = true; }
@@ -69,5 +69,23 @@ test("quotation creation requires the quotation capability before any business w
   assert.equal(result.status, 403);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotations")), false);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotation_lines")), false);
+  assert.equal(result.pool.client.released, true);
+});
+
+test("quotation creation persists a validated draft with calculated totals", async () => {
+  const result = await request("POST", `/tenants/${tenantId}/shops/${shopId}/quotations`, {
+    quotationNumber: "QTN-API-001",
+    quotationDate: "2026-12-21",
+    lines: [{ itemName: "Custom service", hsn: "", quantity: "2", unit: "PCS", unitPrice: "50", discountAmount: "0", gstRate: "5" }]
+  }, "shop_owner");
+
+  assert.equal(result.status, 201);
+  assert.equal((result.body as any).quotation.quotationNumber, "QTN-API-001");
+  assert.equal((result.body as any).quotation.subtotal, "100.00");
+  assert.equal((result.body as any).quotation.taxTotal, "5.00");
+  assert.equal((result.body as any).quotation.totalAmount, "105.00");
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotations")), true);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotation_lines")), true);
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
   assert.equal(result.pool.client.released, true);
 });
