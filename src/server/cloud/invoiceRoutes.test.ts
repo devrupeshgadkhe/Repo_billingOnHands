@@ -293,8 +293,9 @@ test("sales invoice awards configured points on gross merchandise value and reco
 
   const ledgerInsert = result.pool.client.statements.find(entry => entry.sql.startsWith("INSERT INTO public.loyalty_ledger_entries"));
   assert.ok(ledgerInsert);
+  assert.match(ledgerInsert?.sql ?? "", /'earned'/);
   assert.deepEqual(ledgerInsert?.values?.slice(3), [
-    "2026-12-21", "earned", "3.000", "7.250",
+    "2026-12-21", "3.000", "7.250",
     "90000000-0000-4000-8000-000000000002", "INV-LOYALTY-EARN-001",
     "Points earned on sales invoice INV-LOYALTY-EARN-001", userId
   ]);
