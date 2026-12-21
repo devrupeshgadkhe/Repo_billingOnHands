@@ -131,6 +131,12 @@ jobs:
       - name: Run Delivery Challan Cloud parity schema tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/012_delivery_challan_cloud_parity.sql
 
+      - name: Apply Delivery Challan invoice conversion integrity migration
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/025_delivery_challan_invoice_integrity.sql
+
+      - name: Run Delivery Challan invoice conversion integrity tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/013_delivery_challan_invoice_integrity.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
