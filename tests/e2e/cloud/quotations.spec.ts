@@ -1,0 +1,57 @@
+import { test, expect } from "@playwright/test";
+
+const tenantId = "11111111-1111-4111-8111-111111111111";
+const shopId = "22222222-2222-4222-8222-222222222222";
+const itemId = "55555555-5555-4555-8555-555555555555";
+const partyId = "66666666-6666-4666-8666-666666666666";
+
+test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
+  const quotations: any[] = [];
+  await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "quotation-e2e-csrf" } }));
+  await page.route("**/api/context/tenants", route => route.fulfill({
+    json: { tenants: [{ tenant_id: tenantId, tenant_name: "Quotation E2E", tenant_slug: "quotation-e2e", tenant_role: "owner" }] }
+  }));
+  await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
+    json: { shops: [{ shop_id: shopId, shop_name: "Quotation E2E Shop", shop_code: "QTN-E2E", business_type: "general", operation_mode: "retail", currency_code: "INR", shop_role: "shop_owner" }] }
+  }));
+  await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    if (path.endsWith("/items") && method === "GET") {
+      return route.fulfill({ json: { items: [{ id: itemId, name: "Test Product", hsn: "1234", baseUnit: "PCS", salePrice: "100.00", gstRate: "5.000" }] } });
+    }
+    if (path.endsWith("/parties") && method === "GET") {
+      return route.fulfill({ json: { items: [{ id: partyId, name: "Test Customer", partyType: "customer" }], total: 1 } });
+    }
+    if (path.endsWith("/quotations") && method === "GET") {
+      return route.fulfill({ json: { items: quotations } });
+    }
+    if (path.endsWith("/quotations") && method === "POST") {
+      const body = route.request().postDataJSON();
+      const quotation = {
+        id: "77777777-7777-4777-8777-777777777777",
+        quotation_number: body.quotationNumber,
+        quotation_date: body.quotationDate,
+        valid_until: body.validUntil,
+        party_name_snapshot: "Test Customer",
+        status: "draft",
+        total_amount: "105.00"
+      };
+      quotations.unshift(quotation);
+      return route.fulfill({ status: 201, json: { quotation: { id: quotation.id, quotationNumber: quotation.quotation_number, quotationDate: quotation.quotation_date, validUntil: quotation.valid_until, status: quotation.status, subtotal: "100.00", discountTotal: "0.00", taxTotal: "5.00", totalAmount: "105.00" } } });
+    }
+    return route.fulfill({ status: 404, json: { error: "Unexpected quotation E2E request: " + method + " " + path } });
+  });
+
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "Quotation E2E Shop" })).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Quotations" }).click();
+  await expect(page.getByRole("heading", { name: "Quotations", level: 2 })).toBeVisible();
+  await page.getByLabel("Quotation number").fill("QTN-E2E-001");
+  await page.getByLabel("Customer").selectOption(partyId);
+  await page.getByLabel("Product").selectOption(itemId);
+  await page.getByRole("button", { name: "Save quotation" }).click();
+  await expect(page.getByText(/Quotation QTN-E2E-001 saved/)).toBeVisible();
+  await expect(page.locator(".cw-table").getByText("QTN-E2E-001")).toBeVisible();
+  await expect(page.locator(".cw-table").getByText("Test Customer")).toBeVisible();
+});
