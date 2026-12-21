@@ -36,3 +36,5 @@
   .cr-print-only h2{font-size:18px;margin:0 0 8px}
   .cr-print-only p{margin:4px 0}
 }
+
+.cw-product-form select,.cw-product-form textarea{width:100%;border:1px solid #dce3ed;border-radius:9px;background:#fff;color:#172033;font:inherit;font-size:12px;padding:8px 10px;outline:none}.cw-product-form select{height:36px}.cw-product-form textarea{min-height:76px;resize:vertical}.cw-product-form select:focus,.cw-product-form textarea:focus{border-color:#6b9df8;box-shadow:0 0 0 3px #3b82f61a}.cw-product-form>.cw-section{grid-column:1/-1}
