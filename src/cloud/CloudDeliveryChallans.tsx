@@ -45,7 +45,7 @@ export default function CloudDeliveryChallans({tenantId,shopId}:Props){
    <label>Challan number<input required maxLength={80} value={challanNumber} onChange={e=>setChallanNumber(e.target.value)}/></label>
    <label>Date<input required type="date" value={challanDate} onChange={e=>setChallanDate(e.target.value)}/></label>
    <label>Purpose<select value={purpose} onChange={e=>setPurpose(e.target.value)}>{["dispatch","approval","job_work","branch_transfer","exhibition","other"].map(x=><option key={x} value={x}>{x.replace(/_/g," ")}</option>)}</select></label>
-   <label>Customer<select required value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Select customer</option>{parties.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+   <label>Customer<select required={!editingId} value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Select customer</option>{parties.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
    <label>Party name snapshot<input maxLength={200} value={partyName} onChange={e=>setPartyName(e.target.value)}/></label>
    <label className="cw-wide">Party address snapshot<input maxLength={1000} value={partyAddress} onChange={e=>setPartyAddress(e.target.value)}/></label>
    <label>Billing mode<select value={billingMode} onChange={e=>{setBillingMode(e.target.value);if(e.target.value==="non_gst")setLines(old=>old.map(l=>({...l,gstRate:"0"})));}}><option value="gst">GST</option><option value="non_gst">Non-GST</option></select></label>
