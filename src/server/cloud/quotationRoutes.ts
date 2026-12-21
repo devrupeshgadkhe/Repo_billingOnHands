@@ -6,7 +6,8 @@ import type { CloudPgPool } from "./tenantTransaction.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY = /^[A-Za-z0-9._:-]{16,128}$/;
-const MONEY = /^(?:0|[1-9]\d{0,13})(?:\.\d{1,4})?$/;
+const MONEY = /^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/;
+const PRICE = /^(?:0|[1-9]\d{0,13})(?:\.\d{1,4})?$/;
 const QTY = /^(?:0|[1-9]\d{0,12})(?:\.\d{1,3})?$/;
 type QuoteLine = { itemId: string | null; itemName: string; hsn: string; quantity: string; unit: string; unitPrice: string; discountAmount: string; gstRate: string };
 
@@ -68,7 +69,7 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
       const partyId = body.partyId === undefined || body.partyId === "" || body.partyId === null ? null : String(body.partyId);
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
       const terms = typeof body.terms === "string" ? body.terms.trim() : "";
-      const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z"));
+      const validDate = (value: string) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const parsed = new Date(value + "T00:00:00Z"); return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value; };
       if (!quotationNumber || quotationNumber.length > 80 || !validDate(quotationDate) ||
           (validUntil !== null && (!validDate(validUntil) || validUntil < quotationDate)) ||
           (partyId !== null && !UUID.test(partyId)) || notes.length > 2000 || terms.length > 5000) {
@@ -82,6 +83,8 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
         lines = body.lines.map((value, index) => {
           if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Quotation line " + (index + 1) + " is invalid.");
           const row = value as Record<string, unknown>;
+          const lineFields = new Set(["itemId","itemName","hsn","quantity","unit","unitPrice","discountAmount","gstRate"]);
+          if (Object.keys(row).some(field => !lineFields.has(field))) throw new TypeError("Quotation line " + (index + 1) + " contains unsupported properties.");
           const itemId = row.itemId === undefined || row.itemId === null || row.itemId === "" ? null : String(row.itemId);
           const itemName = typeof row.itemName === "string" ? row.itemName.trim() : "";
           const hsn = typeof row.hsn === "string" ? row.hsn.trim() : "";
@@ -89,7 +92,7 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
           const unitPrice = String(row.unitPrice ?? ""), discountAmount = String(row.discountAmount ?? "0"), gstRate = String(row.gstRate ?? "0");
           if ((itemId !== null && !UUID.test(itemId)) || !itemName || itemName.length > 200 || hsn.length > 20 ||
               !QTY.test(quantity) || Number(quantity) <= 0 || !unit || unit.length > 20 ||
-              !MONEY.test(unitPrice) || !MONEY.test(discountAmount) ||
+              !PRICE.test(unitPrice) || !MONEY.test(discountAmount) ||
               !/^(?:0|[1-9]\d{0,2})(?:\.\d{1,3})?$/.test(gstRate) || Number(gstRate) > 100 ||
               Number(discountAmount) > Number(quantity) * Number(unitPrice)) {
             throw new TypeError("Quotation line " + (index + 1) + " has invalid item, quantity, unit, price, discount or GST.");
@@ -127,7 +130,7 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
           let party = { name: "", phone: "", address: "", gstin: "" };
           if (partyId) {
             const found = await client.query<{ name: string; phone: string; address: string; gstin: string }>(
-              "SELECT name,phone,address,gstin FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",
+              "SELECT name,phone,address,gstin FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true AND party_type IN ('customer','both')",
               [tenantId, shopId, partyId]
             );
             if (!found.rows[0]) {
