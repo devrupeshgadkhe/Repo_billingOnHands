@@ -17,7 +17,7 @@ import { DatabaseSync } from "node:sqlite";
 const LOCAL_SCHEMA_VERSION = 1;
 const STATE_ROW_ID = 1;
 
-export interface LocalSqliteStoreOptions<T extends Record<string, unknown>> {
+export interface LocalSqliteStoreOptions<T extends object> {
   databasePath: string;
   legacyJsonPath: string;
   initialState: T;
@@ -29,7 +29,7 @@ export interface LocalSqliteMigrationResult {
   schemaVersion: number;
 }
 
-export interface LocalSqliteStore<T extends Record<string, unknown>> {
+export interface LocalSqliteStore<T extends object> {
   readonly databasePath: string;
   readonly migration: LocalSqliteMigrationResult;
   read(): T;
@@ -41,7 +41,7 @@ function checksum(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-function parseState<T extends Record<string, unknown>>(raw: string, source: string): T {
+function parseState<T extends object>(raw: string, source: string): T {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -54,7 +54,7 @@ function parseState<T extends Record<string, unknown>>(raw: string, source: stri
   return parsed as T;
 }
 
-function serializeState(state: Record<string, unknown>): string {
+function serializeState(state: object): string {
   if (!state || typeof state !== "object" || Array.isArray(state)) {
     throw new Error("Local database state must be a JSON object.");
   }
@@ -72,7 +72,7 @@ function createLegacyBackup(legacyJsonPath: string): string | null {
   return backupPath;
 }
 
-export function openLocalSqliteStore<T extends Record<string, unknown>>(
+export function openLocalSqliteStore<T extends object>(
   options: LocalSqliteStoreOptions<T>
 ): LocalSqliteStore<T> {
   const databasePath = path.resolve(options.databasePath);
