@@ -23,8 +23,11 @@ function save(client:CloudPgClient,t:string,s:string,k:string,status:number,body
 function round2(n:number){return Math.round((n+Number.EPSILON)*100)/100;}
 type ChallanInvoiceMatchLine = { itemId: string; quantity: string; unitPrice: string; gstRate: string; discountAmount: string };
 type SourceChallanLine = { item_id: string | null; godown_id: string | null; quantity: string; unit_price: string; gst_rate: string };
-export function shouldPostInvoiceStock(documentType: string, sourceChallanId: string | null): boolean {
+export function shouldCheckInvoiceStockAvailability(documentType: string, sourceChallanId: string | null): boolean {
  return documentType === "sale" && sourceChallanId === null;
+}
+export function shouldPostInvoiceStock(documentType: string, sourceChallanId: string | null): boolean {
+ return sourceChallanId === null;
 }
 export function challanLinesMatchInvoice(lines: ChallanInvoiceMatchLine[], sourceLines: SourceChallanLine[], godownId: string): boolean {
  return sourceLines.length === lines.length && lines.every((line,index)=>{
@@ -133,7 +136,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
      return{...line,item,taxable,tax,cgst,sgst,igst,total:round2(taxable+tax)};
     });
     const required=new Map<string,number>();
-    if(shouldPostInvoiceStock(documentType,sourceChallanId))for(const line of prepared)if(line.item.track_stock)required.set(line.itemId,(required.get(line.itemId)??0)+Number(line.quantity));
+    if(shouldCheckInvoiceStockAvailability(documentType,sourceChallanId))for(const line of prepared)if(line.item.track_stock)required.set(line.itemId,(required.get(line.itemId)??0)+Number(line.quantity));
     const balances=new Map<string,number>();
     for(const [itemId,qty] of required){
      const row=await client.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",[tenantId,shopId,itemId,godownId]);
