@@ -367,3 +367,13 @@ test("challan edit rejects inactive stock locations without replacing existing l
   assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.stock_balances") || sql.startsWith("INSERT INTO public.stock_movements")), false);
   assert.equal(pool.client.calls.at(-1), "COMMIT");
 });
+
+
+test("challan edit requires an expected updated timestamp before opening a transaction", async () => {
+  const pool = new DispatchPool();
+  const body = { ...validEditBody, expectedUpdatedAt: undefined };
+  const { response } = await sendChallanEdit(pool, body, "challan-edit-no-timestamp-01");
+  assert.equal(response.status, 400);
+  assert.match((await response.json() as { error: string }).error, /expectedUpdatedAt/);
+  assert.equal(pool.client.calls.length, 0);
+});
