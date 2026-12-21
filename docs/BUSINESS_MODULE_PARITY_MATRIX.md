@@ -50,7 +50,7 @@ Mounted in `src/server/cloud/cloudServer.ts`:
 - Selective sync.
 - Staff.
 
-No dedicated Cloud route is currently mounted for quotations, delivery challans, offers/loyalty, godown transfers, complete settings/backup or E-Way/E-Invoice.
+A dedicated Cloud quotation route is now mounted for create/list. Status lifecycle and quotation-to-invoice conversion are still missing. No dedicated Cloud route is currently mounted for delivery challans, offers/loyalty or godown transfers; complete settings/backup and E-Way/E-Invoice are also not established.
 
 ## Storage and runtime
 
