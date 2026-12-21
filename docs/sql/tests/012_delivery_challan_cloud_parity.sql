@@ -24,7 +24,7 @@ BEGIN
     'gst_rate','amount_before_tax','tax_amount','total_amount'
   ] LOOP
     IF NOT EXISTS (
-      SELECT 1 FROM information_schema.columns
+      SELECT 1 FROM information_schema.columns c
       WHERE c.table_schema='public' AND c.table_name='challan_lines'
         AND c.column_name = v_column_name
     ) THEN
