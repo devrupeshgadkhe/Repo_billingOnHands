@@ -120,7 +120,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
      return{amount,paymentMode:paymentMode as Payment["paymentMode"],referenceNumber,notes:paymentNotes};
     });
    }catch(error){res.status(400).json({error:error instanceof Error?error.message:"Invoice details are invalid."});return;}
-   const canonical={documentType,invoiceNumber,invoiceDate,partyId,godownId,billingMode,notes,sourceChallanId,lines,payments,pointsToRedeem:formatMilliPoints(pointsToRedeemMilli)};
+   const canonical={documentType,invoiceNumber,invoiceDate,partyId,godownId,billingMode,notes,sourceChallanId,lines,payments,...(body.pointsToRedeem===undefined?{}:{pointsToRedeem:formatMilliPoints(pointsToRedeemMilli)})};
    const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
    const capability=documentType==="sale"?"sales.create":"purchase.create";
    const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},capability,async client=>{
