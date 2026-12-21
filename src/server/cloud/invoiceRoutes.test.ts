@@ -4,6 +4,7 @@ import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
 import { challanLinesMatchInvoice, createInvoiceRouter, shouldCheckInvoiceStockAvailability, shouldPostInvoiceStock } from "./invoiceRoutes.ts";
 import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
+import type { InvoiceOfferCandidate } from "./invoiceOfferEngine.ts";
 
 const tenantId = "10000000-0000-4000-8000-000000000001";
 const shopId = "20000000-0000-4000-8000-000000000001";
@@ -14,14 +15,30 @@ const itemId = "60000000-0000-4000-8000-000000000001";
 
 class InvoiceRouteClient implements CloudPgClient {
   readonly calls: string[] = [];
+  readonly statements: Array<{ sql: string; values?: readonly unknown[] }> = [];
   released = false;
 
-  async query<Row = unknown>(sql: string): Promise<CloudQueryResult<Row>> {
+  constructor(
+    readonly role = "viewer",
+    readonly offers: InvoiceOfferCandidate[] = [],
+  ) {}
+
+  async query<Row = unknown>(sql: string, values?: readonly unknown[]): Promise<CloudQueryResult<Row>> {
     this.calls.push(sql);
+    this.statements.push({ sql, values });
     let rows: unknown[] = [];
     if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
-    else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: "viewer", permissions: {} }];
+    else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: null }];
+    else if (sql.includes("FROM public.shops")) rows = [{ business_type: "general", timezone: "Asia/Kolkata" }];
+    else if (sql.includes("FROM public.parties")) rows = [{ id: partyId, name: "Test Customer", gstin: null, state: "Maharashtra", party_type: "customer" }];
+    else if (sql.includes("FROM public.godowns")) rows = [{ id: godownId }];
+    else if (sql.includes("FROM public.business_profiles")) rows = [{ state: "Maharashtra" }];
+    else if (sql.includes("FROM public.items")) rows = [{ id: itemId, name: "Sample item", hsn: null, base_unit: "pcs", purchase_price: "50.00", sale_price: "100.00", gst_rate: "18.000", track_stock: false, category: "snacks", brand: "acme" }];
+    else if (sql.includes("FROM public.offer_schemes")) rows = this.offers;
+    else if (sql.startsWith("INSERT INTO public.idempotency_keys")) rows = [{ id: "90000000-0000-4000-8000-000000000001" }];
+    else if (sql.startsWith("INSERT INTO public.invoices")) rows = [{ id: "90000000-0000-4000-8000-000000000002" }];
+    else if (sql.startsWith("INSERT INTO public.invoice_lines")) rows = [{ id: "90000000-0000-4000-8000-000000000003" }];
     return { rows: rows as Row[], rowCount: rows.length };
   }
 
@@ -29,13 +46,21 @@ class InvoiceRouteClient implements CloudPgClient {
 }
 
 class InvoiceRoutePool implements CloudPgPool {
-  readonly client = new InvoiceRouteClient();
+  readonly client: InvoiceRouteClient;
   connections = 0;
+  constructor(role = "viewer", offers: InvoiceOfferCandidate[] = []) {
+    this.client = new InvoiceRouteClient(role, offers);
+  }
   async connect() { this.connections += 1; return this.client; }
 }
 
-async function postInvoice(body: unknown, key = "invoice-route-test-000001") {
-  const pool = new InvoiceRoutePool();
+async function postInvoice(
+  body: unknown,
+  key = "invoice-route-test-000001",
+  role = "viewer",
+  offers: InvoiceOfferCandidate[] = [],
+) {
+  const pool = new InvoiceRoutePool(role, offers);
   const app = express();
   app.use(express.json());
   const testSession: RequestHandler = (_req, res, next) => {
@@ -134,4 +159,60 @@ test("invoice stock is posted only for ordinary sales, never for challan convers
   assert.equal(shouldPostInvoiceStock("sale", null), true);
   assert.equal(shouldPostInvoiceStock("sale", "70000000-0000-4000-8000-000000000001"), false);
   assert.equal(shouldPostInvoiceStock("purchase", null), true);
+});
+
+
+test("sale invoice applies an eligible offer, recalculates GST and persists an auditable allocation", async () => {
+  const promotion: InvoiceOfferCandidate = {
+    id: "80000000-0000-4000-8000-000000000001",
+    name: "Snack promo 10%",
+    offer_type: "percentage_discount",
+    target_type: "all_items",
+    target_id: null,
+    discount_type: "percentage",
+    discount_value: "10",
+    minimum_quantity: "0",
+    minimum_invoice_value: "0",
+    maximum_discount: null,
+    starts_at: "2026-12-01",
+    ends_at: "2026-12-31",
+    priority: 1,
+  };
+  const result = await postInvoice({
+    documentType: "sale",
+    invoiceNumber: "INV-OFFER-001",
+    invoiceDate: "2026-12-21",
+    partyId,
+    godownId,
+    billingMode: "gst",
+    lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "18" }],
+  }, "invoice-offer-test-000001", "manager", [promotion]);
+
+  assert.equal(result.status, 201);
+  const invoice = (result.body as { invoice: Record<string, unknown> }).invoice;
+  assert.equal(invoice.discountTotal, "10.00");
+  assert.equal(invoice.taxTotal, "16.20");
+  assert.equal(invoice.totalAmount, "106.20");
+  assert.deepEqual(invoice.appliedOffer, {
+    id: promotion.id,
+    name: promotion.name,
+    type: promotion.offer_type,
+    discountAmount: "10.00",
+  });
+
+  const invoiceInsert = result.pool.client.statements.find(entry => entry.sql.startsWith("INSERT INTO public.invoices"));
+  assert.equal(invoiceInsert?.values?.[9], "10.00");
+  assert.equal(invoiceInsert?.values?.[10], "16.20");
+  assert.equal(invoiceInsert?.values?.[14], "106.20");
+
+  const appliedOfferInsert = result.pool.client.statements.find(entry => entry.sql.startsWith("INSERT INTO public.invoice_applied_offers"));
+  assert.ok(appliedOfferInsert);
+  assert.equal(appliedOfferInsert?.values?.[8], "10.00");
+  const lineInsert = result.pool.client.statements.find(entry => entry.sql.startsWith("INSERT INTO public.invoice_lines"));
+  assert.equal(lineInsert?.values?.[10], "10.00");
+  assert.equal(lineInsert?.values?.[12], "90.00");
+  assert.equal(lineInsert?.values?.[13], "16.20");
+  assert.equal(result.pool.client.calls.at(-1)?.startsWith("UPDATE public.idempotency_keys"), true);
+  assert.equal(result.pool.client.calls.includes("COMMIT"), true);
+  assert.equal(result.pool.client.released, true);
 });
