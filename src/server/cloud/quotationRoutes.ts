@@ -262,5 +262,138 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
     } catch (error) { if (!sendDbError(error, res)) next(error); }
   });
 
+
+  // Updates are limited to drafts. The row lock and updated_at precondition
+  // prevent edits from overwriting a concurrent change or a converted quote.
+  router.put("/tenants/:tenantId/shops/:shopId/quotations/:quotationId", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, quotationId } = req.params;
+      if (!UUID.test(tenantId) || !UUID.test(shopId) || !UUID.test(quotationId)) {
+        res.status(400).json({ error: "Valid tenant, shop and quotation IDs are required." }); return;
+      }
+      const body = req.body as Record<string, unknown> | null;
+      const allowed = new Set(["quotationNumber","quotationDate","validUntil","partyId","notes","terms","lines","extraCharges","discountAmount","expectedUpdatedAt"]);
+      if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(k => !allowed.has(k))) {
+        res.status(400).json({ error: "A quotation with supported properties is required." }); return;
+      }
+      const quotationNumber = typeof body.quotationNumber === "string" ? body.quotationNumber.trim() : "";
+      const quotationDate = typeof body.quotationDate === "string" ? body.quotationDate : "";
+      const validUntil = body.validUntil === undefined || body.validUntil === "" || body.validUntil === null ? null : String(body.validUntil);
+      const partyId = body.partyId === undefined || body.partyId === "" || body.partyId === null ? null : String(body.partyId);
+      const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+      const terms = typeof body.terms === "string" ? body.terms.trim() : "";
+      const expectedUpdatedAt = typeof body.expectedUpdatedAt === "string" ? body.expectedUpdatedAt : "";
+      const validDate = (value: string) => { if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false; const parsed = new Date(value + "T00:00:00Z"); return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value; };
+      if (!quotationNumber || quotationNumber.length > 80 || !validDate(quotationDate) ||
+          (validUntil !== null && (!validDate(validUntil) || validUntil < quotationDate)) ||
+          !partyId || !UUID.test(partyId) || notes.length > 2000 || terms.length > 5000 ||
+          !expectedUpdatedAt || Number.isNaN(Date.parse(expectedUpdatedAt))) {
+        res.status(400).json({ error: "Quotation number, dates, customer, expectedUpdatedAt and notes must be valid." }); return;
+      }
+      if (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 200) {
+        res.status(400).json({ error: "A quotation must contain between 1 and 200 lines." }); return;
+      }
+      let lines: QuoteLine[];
+      try {
+        lines = body.lines.map((value: unknown, index: number) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Quotation line " + (index + 1) + " is invalid.");
+          const row = value as Record<string, unknown>;
+          const fields = new Set(["itemId","itemName","hsn","quantity","unit","unitPrice","discountAmount","gstRate"]);
+          if (Object.keys(row).some(field => !fields.has(field))) throw new TypeError("Quotation line " + (index + 1) + " contains unsupported properties.");
+          const itemId = row.itemId === undefined || row.itemId === null || row.itemId === "" ? null : String(row.itemId);
+          const itemName = typeof row.itemName === "string" ? row.itemName.trim() : "";
+          const hsn = typeof row.hsn === "string" ? row.hsn.trim() : "";
+          const quantity = String(row.quantity ?? ""), unit = typeof row.unit === "string" ? row.unit.trim() : "";
+          const unitPrice = String(row.unitPrice ?? ""), discountAmount = String(row.discountAmount ?? "0"), gstRate = String(row.gstRate ?? "0");
+          if ((itemId !== null && !UUID.test(itemId)) || !itemName || itemName.length > 200 || hsn.length > 20 ||
+              !QTY.test(quantity) || Number(quantity) <= 0 || !unit || unit.length > 20 || !PRICE.test(unitPrice) ||
+              !MONEY.test(discountAmount) || !/^(?:0|[1-9]\\d{0,2})(?:\\.\\d{1,3})?$/.test(gstRate) ||
+              Number(gstRate) > 100 || Number(discountAmount) > Number(quantity) * Number(unitPrice)) {
+            throw new TypeError("Quotation line " + (index + 1) + " has invalid item, quantity, unit, price, discount or GST.");
+          }
+          return { itemId, itemName, hsn, quantity, unit, unitPrice, discountAmount, gstRate };
+        });
+      } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Quotation lines are invalid." }); return; }
+      if (!lines.some(line => line.itemId)) { res.status(400).json({ error: "At least one catalog item is required in a quotation." }); return; }
+      const discountAmount = String(body.discountAmount ?? "0");
+      const rawCharges: unknown = body.extraCharges ?? [];
+      if (!MONEY.test(discountAmount) || !Array.isArray(rawCharges) || rawCharges.length > 50) {
+        res.status(400).json({ error: "Overall discount or extra charges are invalid." }); return;
+      }
+      let extraCharges: { title: string; amount: string }[];
+      try {
+        extraCharges = rawCharges.map((value: unknown, index: number) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Extra charge " + (index + 1) + " is invalid.");
+          const row = value as Record<string, unknown>;
+          if (Object.keys(row).some(field => !["title","amount"].includes(field))) throw new TypeError("Extra charge contains unsupported properties.");
+          const title = typeof row.title === "string" ? row.title.trim() : "";
+          const amount = String(row.amount ?? "");
+          if (!title || title.length > 100 || !MONEY.test(amount) || Number(amount) <= 0) throw new TypeError("Extra charge " + (index + 1) + " must have a title and positive amount.");
+          return { title, amount };
+        });
+      } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Extra charges are invalid." }); return; }
+
+      const result = await withAuthorizedShopTransaction(
+        pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "quotation.manage",
+        async client => {
+          const locked = await client.query<{ status: string; updated_at: string }>(
+            "SELECT status,updated_at FROM public.quotations WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",
+            [tenantId, shopId, quotationId]
+          );
+          const current = locked.rows[0];
+          if (!current) return { status: 404, body: { error: "Quotation was not found in this shop." } };
+          if (current.status !== "draft") return { status: 409, body: { error: "Only draft quotations can be edited." } };
+          if (new Date(current.updated_at).getTime() !== Date.parse(expectedUpdatedAt)) {
+            return { status: 409, body: { error: "This quotation changed after it was opened. Reload it before saving." } };
+          }
+          const party = await client.query<{ name: string; phone: string; address: string; gstin: string }>(
+            "SELECT name,phone,address,gstin FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true AND party_type IN ('customer','both')",
+            [tenantId, shopId, partyId]
+          );
+          if (!party.rows[0]) return { status: 400, body: { error: "Selected customer was not found in this shop." } };
+          const ids = [...new Set(lines.flatMap(line => line.itemId ? [line.itemId] : []))];
+          const items = await client.query<{ id: string; name: string; hsn: string; base_unit: string }>(
+            "SELECT id,name,hsn,base_unit FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=ANY($3::uuid[]) AND is_active=true",
+            [tenantId, shopId, ids]
+          );
+          const itemMap = new Map(items.rows.map(item => [item.id, item]));
+          if (itemMap.size !== ids.length) return { status: 400, body: { error: "Every linked item must be active and belong to this shop." } };
+          const prepared = lines.map(line => {
+            const item = line.itemId ? itemMap.get(line.itemId) : undefined;
+            const taxable = round2(Number(line.quantity) * Number(line.unitPrice) - Number(line.discountAmount));
+            const tax = round2(taxable * Number(line.gstRate) / 100);
+            return { ...line, item, taxable, tax, total: round2(taxable + tax) };
+          });
+          const subtotal = round2(prepared.reduce((sum, line) => sum + Number(line.quantity) * Number(line.unitPrice), 0));
+          const lineDiscount = round2(prepared.reduce((sum, line) => sum + Number(line.discountAmount), 0));
+          const overallDiscount = Number(discountAmount);
+          if (overallDiscount > subtotal - lineDiscount) return { status: 400, body: { error: "Overall discount cannot exceed the taxable subtotal." } };
+          const tax = round2(prepared.reduce((sum, line) => sum + line.tax, 0));
+          const chargesTotal = round2(extraCharges.reduce((sum, charge) => sum + Number(charge.amount), 0));
+          const total = round2(subtotal - lineDiscount - overallDiscount + tax + chargesTotal);
+          await client.query(
+            "UPDATE public.quotations SET quotation_number=$4,quotation_date=$5,valid_until=$6,party_id=$7,party_name_snapshot=$8,party_phone_snapshot=$9,party_address_snapshot=$10,party_gstin_snapshot=$11,subtotal=$12,discount_total=$13,tax_total=$14,total_amount=$15,notes=$16,terms=$17,updated_at=clock_timestamp() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",
+            [tenantId, shopId, quotationId, quotationNumber, quotationDate, validUntil, party.rows[0].name, party.rows[0].phone, party.rows[0].address, party.rows[0].gstin, subtotal.toFixed(2), (lineDiscount + overallDiscount).toFixed(2), tax.toFixed(2), total.toFixed(2), notes, terms]
+          );
+          await client.query("DELETE FROM public.quotation_lines WHERE tenant_id=$1 AND shop_id=$2 AND quotation_id=$3", [tenantId, shopId, quotationId]);
+          await client.query("DELETE FROM public.quotation_charges WHERE tenant_id=$1 AND shop_id=$2 AND quotation_id=$3", [tenantId, shopId, quotationId]);
+          for (let index = 0; index < prepared.length; index++) {
+            const line = prepared[index]!;
+            await client.query(
+              "INSERT INTO public.quotation_lines(tenant_id,shop_id,quotation_id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity,unit,unit_price,discount_amount,gst_rate,tax_amount,total_amount,extra_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)",
+              [tenantId, shopId, quotationId, index + 1, line.itemId, line.item?.name ?? line.itemName, line.item?.hsn ?? line.hsn, line.quantity, line.item?.base_unit ?? line.unit, line.unitPrice, line.discountAmount, line.gstRate, line.tax.toFixed(2), line.total.toFixed(2), JSON.stringify({ amountBeforeTax: line.taxable })]
+            );
+          }
+          for (const charge of extraCharges) {
+            await client.query("INSERT INTO public.quotation_charges(tenant_id,shop_id,quotation_id,title,amount) VALUES($1,$2,$3,$4,$5)", [tenantId, shopId, quotationId, charge.title, charge.amount]);
+          }
+          return { status: 200, body: { quotation: { id: quotationId, quotationNumber, quotationDate, validUntil, status: "draft", subtotal: subtotal.toFixed(2), discountTotal: (lineDiscount + overallDiscount).toFixed(2), taxTotal: tax.toFixed(2), extraChargesTotal: chargesTotal.toFixed(2), totalAmount: total.toFixed(2) } } };
+        }
+      );
+      res.setHeader("Cache-Control", "no-store");
+      res.status(result.status).json(result.body);
+    } catch (error) { if (!sendDbError(error, res)) next(error); }
+  });
+
   return router;
 }
