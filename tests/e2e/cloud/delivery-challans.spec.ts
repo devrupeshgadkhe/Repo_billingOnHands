@@ -80,7 +80,8 @@ test("authorized shop user can create a pending delivery challan", async ({ page
     json: { shops: [{ shop_id: shopId, shop_name: "Challan Create Shop", shop_code: "DC-CREATE", business_type: "general", operation_mode: "retail", currency_code: "INR", shop_role: "owner" }] }
   }));
   await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
-    const path = new URL(route.request().url()).pathname;
+    const requestUrl = new URL(route.request().url());
+    const path = requestUrl.pathname;
     const method = route.request().method();
     if (path.endsWith("/items") && method === "GET") {
       return route.fulfill({ json: { items: [{ id: itemId, name: "E2E Product", hsn: "1234", baseUnit: "PCS", salePrice: "100.00", gstRate: "5.000" }] } });
@@ -94,12 +95,12 @@ test("authorized shop user can create a pending delivery challan", async ({ page
     if (path.endsWith("/delivery-challans") && method === "GET") {
       return route.fulfill({ json: { items: savedPayload ? [{
         id: createdId, challan_number: "DC-CREATE-001", challan_date: "2026-12-21", purpose: "dispatch",
-        party_name_snapshot: "E2E Customer", status: "pending", total_amount: "105.00", billing_mode: "gst"
+        party_name_snapshot: "E2E Customer", status: "pending", total_amount: "115.00", billing_mode: "gst"
       }] : [] } });
     }
     if (path.endsWith("/delivery-challans") && method === "POST") {
       savedPayload = route.request().postDataJSON() as Record<string, unknown>;
-      return route.fulfill({ status: 201, json: { challan: { id: createdId, challanNumber: "DC-CREATE-001", totalAmount: "105.00", status: "pending" } } });
+      return route.fulfill({ status: 201, json: { challan: { id: createdId, challanNumber: "DC-CREATE-001", totalAmount: "115.00", status: "pending" } } });
     }
     if (path.endsWith("/delivery-challans/" + createdId) && method === "GET") {
       return route.fulfill({ json: {
@@ -118,12 +119,17 @@ test("authorized shop user can create a pending delivery challan", async ({ page
   await page.getByLabel("Challan number").fill("DC-CREATE-001");
   await page.getByLabel("Product").selectOption(itemId);
   await page.getByLabel("Godown / location").selectOption(godownId);
+  await page.getByLabel("Amount").fill("10.00");
+  await page.getByRole("button", { name: "Add charge" }).click();
+  await expect(page.getByText("Estimated total: ₹115.00")).toBeVisible();
   await page.getByRole("button", { name: "Save pending challan" }).click();
 
   await expect(page.getByText("Delivery Challan DC-CREATE-001 saved as pending")).toBeVisible();
   await expect(page.getByRole("heading", { name: "DC-CREATE-001" })).toBeVisible();
   expect(savedPayload).not.toBeNull();
   expect(savedPayload?.partyId).toBe(partyId);
+  expect(savedPayload?.challanNumber).toBe("DC-CREATE-001");
+  expect(savedPayload?.charges).toEqual([{ chargeType: "packing", payer: "sender", amount: "10.00", notes: "" }]);
   expect(savedPayload?.lines).toEqual([{
     itemId, godownId, quantity: "1", unitPrice: "100.00", gstRate: "5.000", lineNotes: ""
   }]);
