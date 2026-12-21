@@ -42,7 +42,7 @@ function toPartyDto(party: PartyRecord) {
 }
 
 function parseMilliPoints(value: string): bigint | null {
-  const match = /^(-?)(0|[1-9]\\d{0,14})(?:\\.(\\d{1,3}))?$/.exec(value.trim());
+  const match = /^(-?)(0|[1-9]\d{0,14})(?:\.(\d{1,3}))?$/.exec(value.trim());
   if (!match) return null;
   const whole = BigInt(match[2]!);
   const fraction = BigInt((match[3] ?? "").padEnd(3, "0") || "0");
