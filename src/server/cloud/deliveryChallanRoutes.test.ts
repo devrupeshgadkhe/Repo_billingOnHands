@@ -35,7 +35,7 @@ class DispatchClient implements CloudPgClient {
     } else if (sql.startsWith("INSERT INTO public.idempotency_keys")) {
       rows = [{ id: "idempotency-row" }];
     } else if (sql.includes("FROM public.delivery_challans WHERE") && sql.includes("FOR UPDATE")) {
-      rows = [{ id: challanId, status: this.challanStatus, updated_at: "2026-12-21T10:00:00.000Z" }];
+      rows = [{ id: challanId, status: this.challanStatus, updated_at: "2026-12-21T10:00:00.000Z", edit_version: "2026-12-21T10:00:00.000000Z" }];
     } else if (sql.includes("FROM public.parties") && sql.includes("party_type IN ('customer','both')")) {
       rows = [{ name: "Test Customer", address: "Test Address" }];
     } else if (sql.includes("SELECT id,name,hsn,base_unit,track_stock FROM public.items")) {
@@ -290,7 +290,7 @@ const validEditBody = {
   weightUnit: "KG",
   lines: [{ itemId: itemA, godownId, quantity: "2", unitPrice: "12.50", gstRate: "5", lineNotes: "updated" }],
   charges: [{ chargeType: "packing", payer: "sender", amount: "5.00", notes: "box" }],
-  expectedUpdatedAt: "2026-12-21T10:00:00.000Z"
+  expectedUpdatedAt: "2026-12-21T10:00:00.000000Z"
 };
 
 async function sendChallanEdit(pool: DispatchPool, body: Record<string, unknown>, key: string) {
@@ -327,7 +327,7 @@ test("pending challan edit replaces document rows atomically without touching st
   assert.equal(result.challan.id, challanId);
   assert.equal(result.challan.status, "pending");
   assert.equal(result.challan.totalAmount, "31.25");
-  assert.equal(result.challan.updatedAt, "2026-12-21T10:01:00.000Z");
+  assert.equal(result.challan.updatedAt, "2026-12-21T10:01:00.000000Z");
   assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.delivery_challans SET challan_number=")), true);
   assert.equal(pool.client.calls.some(sql => sql.startsWith("DELETE FROM public.challan_lines")), true);
   assert.equal(pool.client.calls.some(sql => sql.startsWith("DELETE FROM public.challan_charges")), true);
@@ -346,7 +346,7 @@ test("non-pending and stale challan edits are rejected before document or stock 
     ["pending", 409, "challan-edit-stale-000001"]
   ] as const) {
     const pool = new DispatchPool(false, status);
-    const body = status === "pending" ? { ...validEditBody, expectedUpdatedAt: "2026-12-20T10:00:00.000Z" } : validEditBody;
+    const body = status === "pending" ? { ...validEditBody, expectedUpdatedAt: "2026-12-20T10:00:00.000000Z" } : validEditBody;
     const { response } = await sendChallanEdit(pool, body, key);
     assert.equal(response.status, expectedStatus);
     assert.match((await response.json() as { error: string }).error, status === "pending" ? /changed after it was opened/ : /Only pending Delivery Challans can be edited/);
