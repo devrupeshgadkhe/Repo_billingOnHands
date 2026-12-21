@@ -20,7 +20,8 @@ class DispatchClient implements CloudPgClient {
 
   constructor(
     private readonly sufficientStock = false,
-    private readonly challanStatus: "pending" | "dispatched" | "converted" | "cancelled" = "pending"
+    private readonly challanStatus: "pending" | "dispatched" | "converted" | "cancelled" = "pending",
+    private readonly validGodowns = true
   ) {}
 
   async query<Row = unknown>(sql: string, values: readonly unknown[] = []): Promise<CloudQueryResult<Row>> {
@@ -34,7 +35,17 @@ class DispatchClient implements CloudPgClient {
     } else if (sql.startsWith("INSERT INTO public.idempotency_keys")) {
       rows = [{ id: "idempotency-row" }];
     } else if (sql.includes("FROM public.delivery_challans WHERE") && sql.includes("FOR UPDATE")) {
-      rows = [{ id: challanId, status: this.challanStatus }];
+      rows = [{ id: challanId, status: this.challanStatus, updated_at: "2026-12-21T10:00:00.000Z" }];
+    } else if (sql.includes("FROM public.parties") && sql.includes("party_type IN ('customer','both')")) {
+      rows = [{ name: "Test Customer", address: "Test Address" }];
+    } else if (sql.includes("SELECT id,name,hsn,base_unit,track_stock FROM public.items")) {
+      rows = [{ id: itemA, name: "Test Item", hsn: "1234", base_unit: "PCS", track_stock: true }];
+    } else if (sql.includes("SELECT id FROM public.godowns")) {
+      rows = this.validGodowns ? [{ id: godownId }] : [];
+    } else if (sql.includes("RETURNING updated_at")) {
+      rows = [{ updated_at: "2026-12-21T10:01:00.000Z" }];
+    } else if (sql.includes("INSERT INTO public.challan_lines") && sql.includes("RETURNING id")) {
+      rows = [{ id: "new-line-1" }];
     } else if (sql.includes("FROM public.stock_movements") && sql.includes("source_type='challan'")) {
       rows = [{ id: "movement-1", item_id: itemA, godown_id: godownId, quantity_delta: "-5.000", unit: "PCS" }];
     } else if (sql.includes("SELECT 1 FROM public.stock_movements") && sql.includes("reversal_of=$3")) {
@@ -55,8 +66,8 @@ class DispatchClient implements CloudPgClient {
 
 class DispatchPool implements CloudPgPool {
   readonly client: DispatchClient;
-  constructor(sufficientStock = false, challanStatus: "pending" | "dispatched" | "converted" | "cancelled" = "pending") {
-    this.client = new DispatchClient(sufficientStock, challanStatus);
+  constructor(sufficientStock = false, challanStatus: "pending" | "dispatched" | "converted" | "cancelled" = "pending", validGodowns = true) {
+    this.client = new DispatchClient(sufficientStock, challanStatus, validGodowns);
   }
   async connect() { return this.client; }
 }
@@ -265,4 +276,94 @@ test("converted and already-cancelled challans cannot be cancelled or mutate sto
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
   }
+});
+
+
+const validEditBody = {
+  challanNumber: "DC-EDIT-001",
+  challanDate: "2026-12-21",
+  purpose: "dispatch",
+  partyId: "40000000-0000-4000-8000-000000000001",
+  billingMode: "gst",
+  grossWeight: "10",
+  netWeight: "8",
+  weightUnit: "KG",
+  lines: [{ itemId: itemA, godownId, quantity: "2", unitPrice: "12.50", gstRate: "5", lineNotes: "updated" }],
+  charges: [{ chargeType: "packing", payer: "sender", amount: "5.00", notes: "box" }],
+  expectedUpdatedAt: "2026-12-21T10:00:00.000Z"
+};
+
+async function sendChallanEdit(pool: DispatchPool, body: Record<string, unknown>, key: string) {
+  const app = express();
+  const testSession: RequestHandler = (_req, res, next) => {
+    res.locals.cloudUserId = userId;
+    next();
+  };
+  app.use(express.json());
+  app.use(createDeliveryChallanRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(500).json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(\`http://127.0.0.1:\${address.port}/tenants/\${tenantId}/shops/\${shopId}/delivery-challans/\${challanId}\`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", "idempotency-key": key },
+      body: JSON.stringify(body)
+    });
+    return { response, pool };
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+test("pending challan edit replaces document rows atomically without touching stock", async () => {
+  const pool = new DispatchPool(true);
+  const { response } = await sendChallanEdit(pool, validEditBody, "challan-edit-success-0001");
+  assert.equal(response.status, 200);
+  const result = await response.json() as { challan: { id: string; status: string; totalAmount: string; updatedAt: string } };
+  assert.equal(result.challan.id, challanId);
+  assert.equal(result.challan.status, "pending");
+  assert.equal(result.challan.totalAmount, "31.75");
+  assert.equal(result.challan.updatedAt, "2026-12-21T10:01:00.000Z");
+  assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.delivery_challans SET challan_number=")), true);
+  assert.equal(pool.client.calls.some(sql => sql.startsWith("DELETE FROM public.challan_lines")), true);
+  assert.equal(pool.client.calls.some(sql => sql.startsWith("DELETE FROM public.challan_charges")), true);
+  assert.equal(pool.client.calls.filter(sql => sql.startsWith("INSERT INTO public.challan_lines")).length, 1);
+  assert.equal(pool.client.calls.filter(sql => sql.startsWith("INSERT INTO public.challan_charges")).length, 1);
+  assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.stock_balances")), false);
+  assert.equal(pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.stock_movements")), false);
+  assert.equal(pool.client.calls.at(-1), "COMMIT");
+});
+
+test("non-pending and stale challan edits are rejected before document or stock mutations", async () => {
+  for (const [status, expectedStatus, key] of [
+    ["dispatched", 409, "challan-edit-dispatched-001"],
+    ["converted", 409, "challan-edit-converted-001"],
+    ["cancelled", 409, "challan-edit-cancelled-001"],
+    ["pending", 409, "challan-edit-stale-000001"]
+  ] as const) {
+    const pool = new DispatchPool(false, status);
+    const body = status === "pending" ? { ...validEditBody, expectedUpdatedAt: "2026-12-20T10:00:00.000Z" } : validEditBody;
+    const { response } = await sendChallanEdit(pool, body, key);
+    assert.equal(response.status, expectedStatus);
+    assert.match((await response.json() as { error: string }).error, status === "pending" ? /changed after it was opened/ : /Only pending Delivery Challans can be edited/);
+    assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.delivery_challans SET challan_number=")), false);
+    assert.equal(pool.client.calls.some(sql => sql.startsWith("DELETE FROM public.challan_lines")), false);
+    assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.stock_balances") || sql.startsWith("INSERT INTO public.stock_movements")), false);
+    assert.equal(pool.client.calls.at(-1), "COMMIT");
+  }
+});
+
+test("challan edit rejects inactive stock locations without replacing existing lines", async () => {
+  const pool = new DispatchPool(false, "pending", false);
+  const { response } = await sendChallanEdit(pool, validEditBody, "challan-edit-invalid-godown-01");
+  assert.equal(response.status, 400);
+  assert.match((await response.json() as { error: string }).error, /stock location must be active/);
+  assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.delivery_challans SET challan_number=")), false);
+  assert.equal(pool.client.calls.some(sql => sql.startsWith("DELETE FROM public.challan_lines")), false);
+  assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.stock_balances") || sql.startsWith("INSERT INTO public.stock_movements")), false);
+  assert.equal(pool.client.calls.at(-1), "COMMIT");
 });
