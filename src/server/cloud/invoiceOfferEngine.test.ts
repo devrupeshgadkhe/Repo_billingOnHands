@@ -78,3 +78,13 @@ test("rounding remainder is conserved and non-matching targets are ignored", () 
     [line("a", 1), line("b", 1), line("c", 1)], "2026-12-21");
   assert.equal(split?.lineDiscounts.reduce((sum, value) => sum + value, 0), split?.discountAmount);
 });
+
+test("cent allocation never creates a negative line discount for tiny promotions", () => {
+  const result = calculateInvoiceOffer([offer({ discount_value: "0.5" })],
+    [line("a", 1), line("b", 1), line("c", 1), line("d", 1)], "2026-12-21");
+  assert.ok(result);
+  assert.deepEqual(result.lineDiscounts, [0.01, 0.01, 0, 0]);
+  assert.ok(result.lineDiscounts.every(value => value >= 0));
+  assert.equal(Math.round(result.lineDiscounts.reduce((sum, value) => sum + value, 0) * 100),
+    Math.round(result.discountAmount * 100));
+});
