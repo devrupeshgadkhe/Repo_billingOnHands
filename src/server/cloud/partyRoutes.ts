@@ -21,6 +21,7 @@ interface PartyRecord {
   credit_limit: string | null;
   credit_days: number | null;
   is_active: boolean;
+  loyalty_points?: string;
 }
 
 function toPartyDto(party: PartyRecord) {
@@ -35,7 +36,8 @@ function toPartyDto(party: PartyRecord) {
     gstin: party.gstin,
     creditLimit: party.credit_limit,
     creditDays: party.credit_days,
-    isActive: party.is_active
+    isActive: party.is_active,
+    loyaltyPoints: party.loyalty_points ?? "0"
   };
 }
 
@@ -96,7 +98,7 @@ export function createPartyRouter(pool: CloudPgPool, sessionMiddleware: RequestH
           );
           const rows = await client.query<PartyRecord>(
             "SELECT id, name, party_type, phone, email, address, state, gstin, " +
-              "credit_limit::text AS credit_limit, credit_days, is_active " +
+              "credit_limit::text AS credit_limit, credit_days, is_active, loyalty_points::text AS loyalty_points " +
               "FROM public.parties WHERE tenant_id = $1 AND shop_id = $2 AND is_active = true " +
               "AND ($3 = '' OR position(lower($3) in lower(name)) > 0 " +
               "OR position(lower($3) in lower(phone)) > 0 " +
@@ -116,6 +118,43 @@ export function createPartyRouter(pool: CloudPgPool, sessionMiddleware: RequestH
 
       res.setHeader("Cache-Control", "no-store");
       res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/tenants/:tenantId/shops/:shopId/parties/:partyId/loyalty", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, partyId } = req.params;
+      if (!UUID_PATTERN.test(tenantId) || !UUID_PATTERN.test(shopId) || !UUID_PATTERN.test(partyId)) {
+        res.status(400).json({ error: "Valid tenant, shop and party IDs are required." });
+        return;
+      }
+      const result = await withAuthorizedShopTransaction(
+        pool,
+        { userId: String(res.locals.cloudUserId), tenantId, shopId },
+        "party.read",
+        async client => {
+          const party = await client.query<{ id: string; name: string; loyalty_points: string }>(
+            "SELECT id, name, loyalty_points::text FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",
+            [tenantId, shopId, partyId]
+          );
+          const customer = party.rows[0];
+          if (!customer) return { status: 404, body: { error: "Customer was not found for this shop." } };
+          const ledger = await client.query<{
+            id: string; entry_date: string; entry_type: string; points_delta: string;
+            points_balance_after: string | null; source_reference: string | null; description: string;
+          }>(
+            "SELECT id,entry_date,entry_type,points_delta::text,points_balance_after::text,source_reference,description " +
+            "FROM public.loyalty_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND party_id=$3 " +
+            "ORDER BY entry_date DESC,occurred_at DESC,id DESC LIMIT 100",
+            [tenantId, shopId, partyId]
+          );
+          return { status: 200, body: { partyId: customer.id, partyName: customer.name, balance: customer.loyalty_points, entries: ledger.rows } };
+        }
+      );
+      res.setHeader("Cache-Control", "no-store");
+      res.status(result.status).json(result.body);
     } catch (error) {
       next(error);
     }
