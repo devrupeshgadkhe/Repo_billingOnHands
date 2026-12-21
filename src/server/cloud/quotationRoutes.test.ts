@@ -24,6 +24,16 @@ class QuotationRouteClient implements CloudPgClient {
     else if (sql.startsWith("INSERT INTO public.quotations")) rows = [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }];
     else if (sql.startsWith("SELECT name,phone,address,gstin FROM public.parties")) rows = [{ name: "Test Customer", phone: "", address: "", gstin: "" }];
     else if (sql.startsWith("SELECT id,name,hsn,base_unit FROM public.items")) rows = [{ id: "55555555-5555-4555-8555-555555555555", name: "Test item", hsn: "1234", base_unit: "PCS" }];
+    else if (sql.includes("FROM public.quotations q WHERE q.tenant_id=$1 AND q.shop_id=$2 AND q.id=$3")) rows = [{
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", quotation_number: "QTN-API-001",
+      quotation_date: "2026-12-21", valid_until: null, party_id: "66666666-6666-4666-8666-666666666666",
+      status: "draft", total_amount: "105.00"
+    }];
+    else if (sql.includes("FROM public.quotation_lines WHERE tenant_id=$1 AND shop_id=$2 AND quotation_id=$3")) rows = [{
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", line_number: 1, item_id: "55555555-5555-4555-8555-555555555555",
+      item_name_snapshot: "Test item", quantity: "2.000", unit: "PCS", unit_price: "50.0000"
+    }];
+    else if (sql.includes("FROM public.quotation_charges")) rows = [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", title: "Freight", amount: "20.00" }];
     return { rows: rows as Row[], rowCount: rows.length };
   }
 
@@ -147,4 +157,22 @@ test("quotation creation rejects invalid extra charges and excessive overall dis
   }, "shop_owner");
   assert.equal(excessiveDiscount.status, 400);
   assert.equal(excessiveDiscount.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotations")), false);
+});
+
+test("quotation detail returns header, lines and charges only after shop authorization", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("GET", quotationPath + "/" + id, undefined, "shop_owner");
+  assert.equal(result.status, 200);
+  assert.equal((result.body as any).quotation.quotation_number, "QTN-API-001");
+  assert.equal((result.body as any).lines.length, 1);
+  assert.equal((result.body as any).extraCharges[0].title, "Freight");
+  assert.equal(result.pool.client.calls.some(sql => sql.includes("FROM public.quotation_lines")), true);
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
+});
+
+test("quotation detail requires the quotation capability", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("GET", quotationPath + "/" + id);
+  assert.equal(result.status, 403);
+  assert.equal(result.pool.client.calls.some(sql => sql.includes("FROM public.quotations q WHERE")), false);
 });
