@@ -24,7 +24,7 @@ async function reserve(client:CloudPgClient,tenantId:string,shopId:string,key:st
 function save(client:CloudPgClient,t:string,s:string,k:string,status:number,body:Record<string,unknown>){return client.query("UPDATE public.idempotency_keys SET response_status=$4,response_body=$5::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[t,s,k,status,JSON.stringify(body)]);}
 function round2(n:number){return Math.round((n+Number.EPSILON)*100)/100;}
 function parseMilliPoints(value: string): bigint | null {
- const match = /^(-?)(0|[1-9]\d{0,14})(?:\\.(\d{1,3}))?$/.exec(value);
+ const match = /^(-?)(0|[1-9]\d{0,14})(?:\.(\d{1,3}))?$/.exec(value);
  if (!match) return null;
  const fraction = (match[3] ?? "").padEnd(3, "0");
  const amount = BigInt(match[2]) * 1000n + BigInt(fraction || "0");
