@@ -55,6 +55,11 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
       quotations.unshift(quotation);
       return route.fulfill({ status: 201, json: { quotation: { id: quotation.id, quotationNumber: quotation.quotation_number, quotationDate: quotation.quotation_date, validUntil: quotation.valid_until, status: quotation.status, subtotal: "100.00", discountTotal: "0.00", taxTotal: "5.00", totalAmount: "105.00" } } });
     }
+    if (path.endsWith("/quotations/77777777-7777-4777-8777-777777777777/convert") && method === "POST") {
+      const body = route.request().postDataJSON();
+      quotations[0].status = "converted";
+      return route.fulfill({ status: 201, json: { invoice: { id: "99999999-9999-4999-8999-999999999999", invoiceNumber: body.invoiceNumber, totalAmount: "105.00", status: "posted" } } });
+    }
     return route.fulfill({ status: 404, json: { error: "Unexpected quotation E2E request: " + method + " " + path } });
   });
 
@@ -75,4 +80,11 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await page.getByRole("button", { name: "Update quotation" }).click();
   await expect(page.getByText(/Quotation QTN-E2E-001-EDIT updated/)).toBeVisible();
   await expect(page.locator(".cw-table").getByText("QTN-E2E-001-EDIT")).toBeVisible();
+  await page.getByRole("button", { name: "Convert QTN-E2E-001-EDIT to invoice" }).click();
+  await expect(page.getByRole("heading", { name: "Convert quotation to sales invoice" })).toBeVisible();
+  await page.getByLabel("Invoice number").fill("SALE-QTN-E2E-001");
+  await page.getByLabel("Stock location").selectOption("88888888-8888-4888-8888-888888888888");
+  await page.getByRole("button", { name: "Confirm conversion" }).click();
+  await expect(page.getByText(/Quotation converted to sales invoice SALE-QTN-E2E-001/)).toBeVisible();
+  await expect(page.locator(".cw-table").getByText("converted")).toBeVisible();
 });
