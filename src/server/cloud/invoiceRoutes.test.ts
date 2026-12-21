@@ -30,6 +30,13 @@ class InvoiceRouteClient implements CloudPgClient {
     if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
     else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: null }];
+    else if (sql.includes("FROM public.invoices i")) rows = [{
+      id: "90000000-0000-4000-8000-000000000002", invoice_number: "INV-OFFER-001", document_type: "sale",
+      document_date: "2026-12-21", party_name_snapshot: "Test Customer", subtotal: "100.00",
+      discount_total: "10.00", tax_total: "16.20", total_amount: "106.20", paid_amount: "0.00",
+      remaining_amount: "106.20", status: "posted", payment_type: "unpaid", notes: null,
+      applied_offer_name: "Snack promo 10%", applied_offer_type: "percentage_discount", applied_offer_discount: "10.00"
+    }];
     else if (sql.includes("FROM public.shops")) rows = [{ business_type: "general", timezone: "Asia/Kolkata" }];
     else if (sql.includes("FROM public.parties")) rows = [{ id: partyId, name: "Test Customer", gstin: null, state: "Maharashtra", party_type: "customer" }];
     else if (sql.includes("FROM public.godowns")) rows = [{ id: godownId }];
@@ -81,6 +88,29 @@ async function postInvoice(
       headers: { "content-type": "application/json", "idempotency-key": key },
       body: JSON.stringify(body)
     });
+    return { status: response.status, body: await response.json(), pool };
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+async function getInvoiceList(role = "manager") {
+  const pool = new InvoiceRoutePool(role);
+  const app = express();
+  const testSession: RequestHandler = (_req, res, next) => {
+    res.locals.cloudUserId = userId;
+    next();
+  };
+  app.use(createInvoiceRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error instanceof Error && error.name === "CloudAuthorizationError" ? 403 : 500)
+      .json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/invoices?documentType=sale`);
     return { status: response.status, body: await response.json(), pool };
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -215,4 +245,15 @@ test("sale invoice applies an eligible offer, recalculates GST and persists an a
   assert.equal(result.pool.client.calls.at(-1)?.startsWith("UPDATE public.idempotency_keys"), true);
   assert.equal(result.pool.client.calls.includes("COMMIT"), true);
   assert.equal(result.pool.client.released, true);
+});
+
+test("invoice history returns the applied promotion snapshot for display", async () => {
+  const result = await getInvoiceList();
+  assert.equal(result.status, 200);
+  const items = (result.body as { items: Array<Record<string, unknown>> }).items;
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.applied_offer_name, "Snack promo 10%");
+  assert.equal(items[0]?.applied_offer_type, "percentage_discount");
+  assert.equal(items[0]?.applied_offer_discount, "10.00");
+  assert.ok(result.pool.client.calls.some(sql => sql.includes("LEFT JOIN LATERAL") && sql.includes("public.invoice_applied_offers")));
 });
