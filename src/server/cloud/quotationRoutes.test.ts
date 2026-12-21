@@ -69,7 +69,7 @@ const quotationPath = `/tenants/${tenantId}/shops/${shopId}/quotations`;
 const validDraft = {
   quotationNumber: "QTN-API-001",
   quotationDate: "2026-12-21",
-  partyId: null,
+  partyId: "66666666-6666-4666-8666-666666666666",
   lines: [{ itemName: "Custom service", hsn: "", quantity: "2", unit: "PCS", unitPrice: "50", discountAmount: "0", gstRate: "5" }]
 };
 
@@ -106,4 +106,17 @@ test("quotation dates reject impossible calendar values", async () => {
   const result = await request("POST", quotationPath, { ...validDraft, quotationDate: "2026-02-30" }, "shop_owner");
   assert.equal(result.status, 400);
   assert.equal(result.pool.connections, 0);
+});
+
+test("quotation creation requires a customer party and at least one catalog item", async () => {
+  const missingParty = await request("POST", quotationPath, { ...validDraft, partyId: null }, "shop_owner");
+  assert.equal(missingParty.status, 400);
+  assert.equal(missingParty.pool.connections, 0);
+
+  const noCatalogItem = await request("POST", quotationPath, {
+    ...validDraft,
+    lines: [{ itemName: "Custom only", hsn: "", quantity: "1", unit: "PCS", unitPrice: "10", discountAmount: "0", gstRate: "0" }]
+  }, "shop_owner");
+  assert.equal(noCatalogItem.status, 400);
+  assert.equal(noCatalogItem.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotations")), false);
 });
