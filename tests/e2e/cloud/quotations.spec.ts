@@ -23,6 +23,9 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
     if (path.endsWith("/parties") && method === "GET") {
       return route.fulfill({ json: { items: [{ id: partyId, name: "Test Customer", partyType: "customer" }], total: 1 } });
     }
+    if (path.endsWith("/godowns") && method === "GET") {
+      return route.fulfill({ json: { items: [{ id: "88888888-8888-4888-8888-888888888888", name: "Main Store", is_default: true }] } });
+    }
     if (path.endsWith("/quotations") && method === "GET") {
       return route.fulfill({ json: { items: quotations } });
     }
