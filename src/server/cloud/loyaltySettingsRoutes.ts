@@ -42,7 +42,7 @@ function parseConfig(value: unknown): CloudLoyaltyConfig | null {
   return { enabled, pointsPer100Rupees, redemptionRate, minPointsToRedeem, maxRedemptionPercentage, expiryDays: expiryDays as number };
 }
 
-function readStoredConfig(value: unknown): CloudLoyaltyConfig {
+export function readCloudLoyaltyConfig(value: unknown): CloudLoyaltyConfig {
   if (value === undefined || value === null) return DEFAULT_CLOUD_LOYALTY_CONFIG;
   const parsed = typeof value === "string" ? (() => { try { return JSON.parse(value); } catch { return null; } })() : value;
   const config = parseConfig(parsed);
@@ -73,7 +73,7 @@ export function createLoyaltySettingsRouter(
             "SELECT setting_value FROM public.shop_settings WHERE tenant_id=$1 AND shop_id=$2 AND setting_key=$3",
             [tenantId, shopId, SETTING_KEY]
           );
-          return readStoredConfig(result.rows[0]?.setting_value);
+          return readCloudLoyaltyConfig(result.rows[0]?.setting_value);
         }
       );
       res.setHeader("Cache-Control", "no-store");
@@ -139,7 +139,7 @@ export function createLoyaltySettingsRouter(
             "INSERT INTO public.shop_settings(tenant_id,shop_id,setting_key,setting_value,schema_version,updated_at) VALUES($1,$2,$3,$4::jsonb,1,clock_timestamp()) ON CONFLICT(tenant_id,shop_id,setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,schema_version=1,updated_at=clock_timestamp() RETURNING setting_value",
             [tenantId, shopId, SETTING_KEY, JSON.stringify(config)]
           );
-          const after = readStoredConfig(saved.rows[0]?.setting_value ?? config);
+          const after = readCloudLoyaltyConfig(saved.rows[0]?.setting_value ?? config);
           await client.query(
             "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,'shop.loyalty.settings.updated','shop_settings',$4::jsonb,$5::jsonb,$6)",
             [tenantId, shopId, userId, before === null ? null : JSON.stringify(before), JSON.stringify(after), randomUUID()]
