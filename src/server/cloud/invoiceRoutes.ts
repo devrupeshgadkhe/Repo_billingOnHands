@@ -21,6 +21,22 @@ async function reserve(client:CloudPgClient,tenantId:string,shopId:string,key:st
 }
 function save(client:CloudPgClient,t:string,s:string,k:string,status:number,body:Record<string,unknown>){return client.query("UPDATE public.idempotency_keys SET response_status=$4,response_body=$5::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[t,s,k,status,JSON.stringify(body)]);}
 function round2(n:number){return Math.round((n+Number.EPSILON)*100)/100;}
+type ChallanInvoiceMatchLine = { itemId: string; quantity: string; unitPrice: string; gstRate: string; discountAmount: string };
+type SourceChallanLine = { item_id: string | null; godown_id: string | null; quantity: string; unit_price: string; gst_rate: string };
+export function shouldPostInvoiceStock(documentType: string, sourceChallanId: string | null): boolean {
+ return documentType === "sale" && sourceChallanId === null;
+}
+export function challanLinesMatchInvoice(lines: ChallanInvoiceMatchLine[], sourceLines: SourceChallanLine[], godownId: string): boolean {
+ return sourceLines.length === lines.length && lines.every((line,index)=>{
+  const sourceLine=sourceLines[index];
+  return !!sourceLine&&sourceLine.item_id===line.itemId&&sourceLine.godown_id===godownId&&
+   Number(sourceLine.quantity).toFixed(3)===Number(line.quantity).toFixed(3)&&
+   Number(sourceLine.unit_price).toFixed(4)===Number(line.unitPrice).toFixed(4)&&
+   Number(sourceLine.gst_rate).toFixed(3)===Number(line.gstRate).toFixed(3)&&
+   Number(line.discountAmount)===0;
+ });
+}
+
 function isValidIsoDate(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(value+"T00:00:00.000Z");return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;}
 export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHandler=createCloudSessionMiddleware(pool)){
  const router=Router();router.use(sessionMiddleware);
@@ -99,10 +115,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
      const source=challan.rows[0];
      if(!source||source.status!=="dispatched"||source.party_id!==partyId||source.billing_mode!==billingMode){const out={error:"The Delivery Challan must be dispatched and match the selected party and billing mode."};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
      const sourceLines=await client.query<{item_id:string|null;godown_id:string|null;quantity:string;unit_price:string;gst_rate:string}>("SELECT item_id,godown_id,quantity::text,unit_price::text,gst_rate::text FROM public.challan_lines WHERE tenant_id=$1 AND shop_id=$2 AND challan_id=$3 ORDER BY line_number",[tenantId,shopId,sourceChallanId]);
-     const matches=sourceLines.rows.length===lines.length&&lines.every((line,index)=>{
-      const sourceLine=sourceLines.rows[index];
-      return !!sourceLine&&sourceLine.item_id===line.itemId&&sourceLine.godown_id===godownId&&Number(sourceLine.quantity).toFixed(3)===Number(line.quantity).toFixed(3)&&Number(sourceLine.unit_price).toFixed(4)===Number(line.unitPrice).toFixed(4)&&Number(sourceLine.gst_rate).toFixed(3)===Number(line.gstRate).toFixed(3)&&Number(line.discountAmount)===0;
-     });
+     const matches=challanLinesMatchInvoice(lines,sourceLines.rows,godownId);
      if(!matches){const out={error:"Invoice lines must exactly match the dispatched Delivery Challan; discounts or changed quantities/prices are not allowed during conversion."};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
     }
     const profile=await client.query<{state:string}>("SELECT state FROM public.business_profiles WHERE tenant_id=$1 AND shop_id=$2",[tenantId,shopId]);
@@ -120,7 +133,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
      return{...line,item,taxable,tax,cgst,sgst,igst,total:round2(taxable+tax)};
     });
     const required=new Map<string,number>();
-    if(documentType==="sale"&&!sourceChallanId)for(const line of prepared)if(line.item.track_stock)required.set(line.itemId,(required.get(line.itemId)??0)+Number(line.quantity));
+    if(shouldPostInvoiceStock(documentType,sourceChallanId))for(const line of prepared)if(line.item.track_stock)required.set(line.itemId,(required.get(line.itemId)??0)+Number(line.quantity));
     const balances=new Map<string,number>();
     for(const [itemId,qty] of required){
      const row=await client.query<{quantity:string}>("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",[tenantId,shopId,itemId,godownId]);
@@ -145,7 +158,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
       "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb) RETURNING id",
       [tenantId,shopId,invoiceId,index+1,line.itemId,line.item.name,line.item.hsn,line.quantity,line.item.base_unit,line.unitPrice,line.discountAmount,line.gstRate,line.taxable.toFixed(2),line.tax.toFixed(2),line.cgst.toFixed(2),line.sgst.toFixed(2),line.igst.toFixed(2),line.total.toFixed(2),JSON.stringify({documentType})]);
      const lineId=inserted.rows[0]?.id;if(!lineId)throw new Error("Invoice line could not be created.");
-     if(line.item.track_stock&&!sourceChallanId){
+     if(line.item.track_stock&&shouldPostInvoiceStock(documentType,sourceChallanId)){
       const delta=documentType==="sale"?-Number(line.quantity):Number(line.quantity);
       await client.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,NULL,0) ON CONFLICT(tenant_id,shop_id,item_id,godown_id,batch_id) DO NOTHING",[tenantId,shopId,line.itemId,godownId]);
       await client.query("UPDATE public.stock_balances SET quantity=quantity+$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,line.itemId,godownId,delta.toFixed(3)]);
