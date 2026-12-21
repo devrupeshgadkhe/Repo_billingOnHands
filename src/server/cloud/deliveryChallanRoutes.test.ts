@@ -15,6 +15,7 @@ const godownId = "50000000-0000-4000-8000-000000000001";
 
 class DispatchClient implements CloudPgClient {
   readonly calls: string[] = [];
+  readonly queryValues: unknown[][] = [];
   released = false;
 
   constructor(
@@ -24,6 +25,7 @@ class DispatchClient implements CloudPgClient {
 
   async query<Row = unknown>(sql: string, values: readonly unknown[] = []): Promise<CloudQueryResult<Row>> {
     this.calls.push(sql);
+    this.queryValues.push([...values]);
     let rows: unknown[] = [];
     if (sql.includes("has_active_tenant_membership") || sql.includes("has_active_shop_membership")) {
       rows = [{ allowed: true }];
@@ -206,7 +208,9 @@ test("dispatched challan cancellation reverses the original stock movement", asy
     assert.deepEqual(await response.json(), { challan: { id: challanId, status: "cancelled" } });
     assert.equal(pool.client.calls.filter(sql => sql.startsWith("UPDATE public.stock_balances SET quantity=quantity+")).length, 1);
     assert.equal(pool.client.calls.filter(sql => sql.includes("INSERT INTO public.stock_movements") && sql.includes("challan_cancel")).length, 1);
-    assert.equal(pool.client.calls.some(sql => sql.includes("reversal_of=$9")), true);
+    const reversalInsertIndex = pool.client.calls.findIndex(sql => sql.startsWith("INSERT INTO public.stock_movements") && sql.includes("reason,reversal_of"));
+    assert.notEqual(reversalInsertIndex, -1);
+    assert.equal(pool.client.queryValues[reversalInsertIndex]?.[8], "movement-1");
     assert.equal(pool.client.calls.some(sql => sql.includes("SET status='cancelled'")), true);
     assert.equal(pool.client.calls.at(-1), "COMMIT");
   } finally {
