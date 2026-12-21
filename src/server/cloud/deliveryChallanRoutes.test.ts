@@ -17,6 +17,8 @@ class DispatchClient implements CloudPgClient {
   readonly calls: string[] = [];
   released = false;
 
+  constructor(private readonly sufficientStock = false) {}
+
   async query<Row = unknown>(sql: string, values: readonly unknown[] = []): Promise<CloudQueryResult<Row>> {
     this.calls.push(sql);
     let rows: unknown[] = [];
@@ -34,7 +36,7 @@ class DispatchClient implements CloudPgClient {
         { id: "line-b", item_id: itemB, godown_id: godownId, quantity: "3.000", base_unit: "PCS", track_stock: true, purchase_price: "20.00" }
       ];
     } else if (sql.includes("SELECT quantity::text FROM public.stock_balances")) {
-      rows = [{ quantity: values[2] === itemA ? "10.000" : "1.000" }];
+      rows = [{ quantity: this.sufficientStock ? "10.000" : values[2] === itemA ? "10.000" : "1.000" }];
     }
     return { rows: rows as Row[], rowCount: rows.length };
   }
@@ -43,7 +45,8 @@ class DispatchClient implements CloudPgClient {
 }
 
 class DispatchPool implements CloudPgPool {
-  readonly client = new DispatchClient();
+  readonly client: DispatchClient;
+  constructor(sufficientStock = false) { this.client = new DispatchClient(sufficientStock); }
   async connect() { return this.client; }
 }
 
@@ -94,6 +97,40 @@ test("challan dispatch checks every stock balance before making any stock deduct
     assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.stock_balances SET quantity=quantity-")), false);
     assert.equal(pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.stock_movements")), false);
     assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.delivery_challans SET status='dispatched'")), false);
+    assert.equal(pool.client.calls.at(-1), "COMMIT");
+    assert.equal(pool.client.released, true);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test("challan dispatch deducts every stock requirement and records movements after all balances pass", async () => {
+  const pool = new DispatchPool(true);
+  const app = express();
+  const testSession: RequestHandler = (_req, res, next) => {
+    res.locals.cloudUserId = userId;
+    next();
+  };
+  app.use(express.json());
+  app.use(createDeliveryChallanRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(500).json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/delivery-challans/${challanId}/dispatch`, {
+      method: "POST",
+      headers: { "idempotency-key": "challan-dispatch-success-0001" }
+    });
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { challan: { id: challanId, status: "dispatched" } });
+    assert.equal(pool.client.calls.filter(sql => sql.startsWith("UPDATE public.stock_balances SET quantity=quantity-")).length, 2);
+    assert.equal(pool.client.calls.filter(sql => sql.startsWith("INSERT INTO public.stock_movements")).length, 2);
+    assert.equal(pool.client.calls.some(sql => sql.includes("UPDATE public.delivery_challans SET status='dispatched'")), true);
     assert.equal(pool.client.calls.at(-1), "COMMIT");
     assert.equal(pool.client.released, true);
   } finally {
