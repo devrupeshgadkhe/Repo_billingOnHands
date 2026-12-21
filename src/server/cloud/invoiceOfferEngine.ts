@@ -104,27 +104,34 @@ export function calculateInvoiceOffer(
     if (discountAmount <= 0) continue;
 
     const lineDiscounts = lines.map(() => 0);
-    let remaining = discountAmount;
-    const weighted = eligible.map(entry => ({
+    const discountCents = Math.round(discountAmount * 100);
+    const eligibleCents = eligible.map(entry => ({
       ...entry,
-      raw: discountAmount * entry.line.eligibleBase / eligibleBase,
+      baseCents: Math.round(entry.line.eligibleBase * 100),
+      rawCents: discountCents * entry.line.eligibleBase / eligibleBase,
     }));
-    for (let index = 0; index < weighted.length; index++) {
-      const entry = weighted[index]!;
-      const allocated = index === weighted.length - 1
-        ? round2(remaining)
-        : Math.min(entry.line.eligibleBase, round2(entry.raw));
-      lineDiscounts[entry.index] = allocated;
-      remaining = round2(remaining - allocated);
+    let allocatedCents = 0;
+    for (const entry of eligibleCents) {
+      const cents = Math.min(entry.baseCents, Math.floor(entry.rawCents));
+      lineDiscounts[entry.index] = cents / 100;
+      allocatedCents += cents;
     }
-    if (remaining > 0) {
-      for (const entry of weighted) {
-        const room = round2(entry.line.eligibleBase - lineDiscounts[entry.index]!);
-        const extra = Math.min(room, remaining);
-        lineDiscounts[entry.index] = round2(lineDiscounts[entry.index]! + extra);
-        remaining = round2(remaining - extra);
-        if (remaining <= 0) break;
+    let remainingCents = discountCents - allocatedCents;
+    const remainderOrder = [...eligibleCents].sort((a, b) =>
+      (b.rawCents - Math.floor(b.rawCents)) - (a.rawCents - Math.floor(a.rawCents)) ||
+      a.index - b.index,
+    );
+    while (remainingCents > 0) {
+      let progressed = false;
+      for (const entry of remainderOrder) {
+        const currentCents = Math.round(lineDiscounts[entry.index]! * 100);
+        if (currentCents >= entry.baseCents) continue;
+        lineDiscounts[entry.index] = (currentCents + 1) / 100;
+        remainingCents--;
+        progressed = true;
+        if (remainingCents === 0) break;
       }
+      if (!progressed) throw new Error("Invoice offer discount could not be allocated without exceeding a line value.");
     }
     return {
       offerId: offer.id,
