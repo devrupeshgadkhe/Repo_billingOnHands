@@ -218,5 +218,49 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
     } catch (error) { if (!sendDbError(error, res)) next(error); }
   });
 
+
+  // Detail endpoint is the source of truth for the edit form. Every query is
+  // scoped by tenant + shop + quotation to prevent cross-shop disclosure.
+  router.get("/tenants/:tenantId/shops/:shopId/quotations/:quotationId", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, quotationId } = req.params;
+      if (!UUID.test(tenantId) || !UUID.test(shopId) || !UUID.test(quotationId)) {
+        res.status(400).json({ error: "Valid tenant, shop and quotation IDs are required." });
+        return;
+      }
+      const result = await withAuthorizedShopTransaction(
+        pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "quotation.manage",
+        async client => {
+          const found = await client.query(
+            "SELECT q.id,q.quotation_number,q.quotation_date,q.valid_until,q.party_id," +
+            "q.party_name_snapshot,q.party_phone_snapshot,q.party_address_snapshot,q.party_gstin_snapshot," +
+            "q.status,q.subtotal::text,q.discount_total::text,q.tax_total::text,q.total_amount::text," +
+            "q.notes,q.terms,q.converted_invoice_id,q.created_at,q.updated_at " +
+            "FROM public.quotations q WHERE q.tenant_id=$1 AND q.shop_id=$2 AND q.id=$3",
+            [tenantId, shopId, quotationId]
+          );
+          if (!found.rows[0]) return null;
+          const [lineRows, chargeRows] = await Promise.all([
+            client.query(
+              "SELECT id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity::text,unit," +
+              "unit_price::text,discount_amount::text,gst_rate::text,tax_amount::text,total_amount::text,extra_snapshot " +
+              "FROM public.quotation_lines WHERE tenant_id=$1 AND shop_id=$2 AND quotation_id=$3 ORDER BY line_number",
+              [tenantId, shopId, quotationId]
+            ),
+            client.query(
+              "SELECT id,title,amount::text,charge_type,tax_treatment FROM public.quotation_charges " +
+              "WHERE tenant_id=$1 AND shop_id=$2 AND quotation_id=$3 ORDER BY id",
+              [tenantId, shopId, quotationId]
+            )
+          ]);
+          return { quotation: found.rows[0], lines: lineRows.rows, extraCharges: chargeRows.rows };
+        }
+      );
+      res.setHeader("Cache-Control", "no-store");
+      if (!result) { res.status(404).json({ error: "Quotation was not found in this shop." }); return; }
+      res.json(result);
+    } catch (error) { if (!sendDbError(error, res)) next(error); }
+  });
+
   return router;
 }
