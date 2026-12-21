@@ -284,11 +284,16 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
       const terms = typeof body.terms === "string" ? body.terms.trim() : "";
       const expectedUpdatedAt = typeof body.expectedUpdatedAt === "string" ? body.expectedUpdatedAt : "";
       const validDate = (value: string) => { if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false; const parsed = new Date(value + "T00:00:00Z"); return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value; };
-      if (!quotationNumber || quotationNumber.length > 80 || !validDate(quotationDate) ||
-          (validUntil !== null && (!validDate(validUntil) || validUntil < quotationDate)) ||
-          !partyId || !UUID.test(partyId) || notes.length > 2000 || terms.length > 5000 ||
-          !expectedUpdatedAt || Number.isNaN(Date.parse(expectedUpdatedAt))) {
-        res.status(400).json({ error: "Quotation number, dates, customer, expectedUpdatedAt and notes must be valid." }); return;
+      const invalidFields: string[] = [];
+      if (!quotationNumber || quotationNumber.length > 80) invalidFields.push("quotationNumber");
+      if (!validDate(quotationDate)) invalidFields.push("quotationDate");
+      if (validUntil !== null && (!validDate(validUntil) || validUntil < quotationDate)) invalidFields.push("validUntil");
+      if (!partyId || !UUID.test(partyId)) invalidFields.push("partyId");
+      if (notes.length > 2000) invalidFields.push("notes");
+      if (terms.length > 5000) invalidFields.push("terms");
+      if (!expectedUpdatedAt || Number.isNaN(Date.parse(expectedUpdatedAt))) invalidFields.push("expectedUpdatedAt");
+      if (invalidFields.length) {
+        res.status(400).json({ error: "Quotation update contains invalid fields.", fields: invalidFields }); return;
       }
       if (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 200) {
         res.status(400).json({ error: "A quotation must contain between 1 and 200 lines." }); return;
