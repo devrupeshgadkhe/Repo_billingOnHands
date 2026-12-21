@@ -91,6 +91,10 @@ export function openLocalSqliteStore<T extends object>(
     db.exec("PRAGMA foreign_keys = ON;");
     db.exec("PRAGMA busy_timeout = 5000;");
     db.exec("PRAGMA wal_autocheckpoint = 1000;");
+    const integrity = db.prepare("PRAGMA quick_check").all() as Array<{ quick_check: string }>;
+    if (integrity.length !== 1 || integrity[0].quick_check !== "ok") {
+      throw new Error("Local SQLite database integrity check failed; the database was not changed.");
+    }
     db.exec(`
       CREATE TABLE IF NOT EXISTS boh_local_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -180,6 +184,10 @@ export function openLocalSqliteStore<T extends object>(
           db.prepare(
             "UPDATE boh_local_state SET payload_json = ?, payload_sha256 = ?, updated_at = ? WHERE id = ?"
           ).run(payload, checksum(payload), new Date().toISOString(), STATE_ROW_ID);
+          const row = db.prepare("SELECT changes() AS changes").get() as { changes: number };
+          if (Number(row.changes) !== 1) {
+            throw new Error("Local SQLite state row is missing; refusing to report a successful save.");
+          }
           db.exec("COMMIT;");
         } catch (error) {
           db.exec("ROLLBACK;");
