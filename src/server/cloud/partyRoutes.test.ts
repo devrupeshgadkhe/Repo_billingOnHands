@@ -43,7 +43,10 @@ class PartyRouteClient implements CloudPgClient {
       rows = this.existingIdempotency ? [] : [{ id: "50000000-0000-4000-8000-000000000001" }];
     } else if (sql.includes("SELECT request_hash, response_status, response_body")) {
       rows = this.existingIdempotency ? [this.existingIdempotency] : [];
-    } else if (sql.startsWith("SELECT id, name FROM public.parties")) rows = [{ id: partyId, name: "Acme Stores" }];
+    } else if (sql.startsWith("SELECT id,name,party_type FROM public.parties")) rows = [{ id: partyId, name: "Acme Stores", party_type: "customer" }];
+    else if (sql.startsWith("SELECT id, name FROM public.parties")) rows = [{ id: partyId, name: "Acme Stores" }];
+    else if (sql.startsWith("SELECT COALESCE(SUM(points_delta),0)::text AS balance")) rows = [{ balance: "125" }];
+    else if (sql.startsWith("INSERT INTO public.loyalty_ledger_entries")) rows = [{ id: "60000000-0000-4000-8000-000000000001", entry_date: "2026-12-21" }];
     else if (sql.startsWith("SELECT COALESCE(SUM(points_delta), 0)::text AS balance")) rows = [{ balance: "125" }];
     else if (sql.startsWith("SELECT id,entry_date,entry_type,points_delta::text")) rows = [{ id: "50000000-0000-4000-8000-000000000002", entry_date: "2026-12-20", entry_type: "earned", points_delta: "25", points_balance_after: "125", source_reference: "INV-100", description: "Points earned on sale" }];
     else if (sql.startsWith("INSERT INTO public.parties")) rows = [partyRow];
@@ -127,6 +130,67 @@ test("party creation rejects reuse of an idempotency key for a different request
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.parties")), false);
   assert.equal(result.pool.client.calls.at(-1), "COMMIT");
   assert.equal(result.pool.client.released, true);
+});
+
+
+
+async function adjustLoyalty(role: string, body: unknown, key = "loyalty-adjustment-key-01", existingIdempotency?: PartyRouteClient["existingIdempotency"]) {
+  const pool = new PartyRoutePool(role, false, existingIdempotency);
+  const app = express(); app.use(express.json());
+  const testSession: RequestHandler = (_req,res,next)=>{res.locals.cloudUserId=userId;next();};
+  app.use(createPartyRouter(pool,testSession));
+  app.use((error: unknown,_req: express.Request,res: express.Response,_next: express.NextFunction)=>{
+    res.status(error instanceof Error && error.name==="CloudAuthorizationError"?403:500).json({error:error instanceof Error?error.message:"unexpected error"});
+  });
+  const server=app.listen(0,"127.0.0.1");
+  try {
+    await new Promise<void>(resolve=>server.once("listening",resolve));
+    const address=server.address() as AddressInfo;
+    const response=await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/parties/${partyId}/loyalty/adjustments`,{
+      method:"POST",headers:{"content-type":"application/json","idempotency-key":key},body:JSON.stringify(body)
+    });
+    return {status:response.status,body:await response.json(),pool};
+  } finally { await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve())); }
+}
+
+test("loyalty adjustment writes an audited ledger entry and idempotency response atomically", async()=>{
+  const result=await adjustLoyalty("manager",{pointsDelta:"10",description:"Customer service recovery"});
+  assert.equal(result.status,201,JSON.stringify(result.body));
+  assert.equal((result.body as any).adjustment.balance,"135.000");
+  assert.ok(result.pool.client.calls.some(sql=>sql.includes("FOR UPDATE")&&sql.includes("public.parties")));
+  assert.ok(result.pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.loyalty_ledger_entries")));
+  assert.ok(result.pool.client.calls.some(sql=>sql.includes("'party.loyalty.adjusted'")));
+  assert.ok(result.pool.client.calls.some(sql=>sql.startsWith("UPDATE public.idempotency_keys SET response_status=201")));
+  assert.equal(result.pool.client.calls.at(-1),"COMMIT");
+});
+
+test("loyalty adjustment rejects a deduction that would create a negative balance", async()=>{
+  const result=await adjustLoyalty("manager",{pointsDelta:"-126",description:"Correction"});
+  assert.equal(result.status,409);
+  assert.equal(result.pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.loyalty_ledger_entries")),false);
+  assert.equal(result.pool.client.calls.at(-1),"COMMIT");
+});
+
+test("loyalty adjustment rejects zero points and missing reason before opening a transaction", async()=>{
+  const zero=await adjustLoyalty("manager",{pointsDelta:"0",description:"Invalid"});
+  assert.equal(zero.status,400); assert.equal(zero.pool.client.calls.length,0);
+  const noReason=await adjustLoyalty("manager",{pointsDelta:"5",description:""});
+  assert.equal(noReason.status,400); assert.equal(noReason.pool.client.calls.length,0);
+});
+
+test("loyalty adjustment requires party management permission", async()=>{
+  const result=await adjustLoyalty("viewer",{pointsDelta:"5",description:"Manual correction"});
+  assert.equal(result.status,403);
+  assert.equal(result.pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.loyalty_ledger_entries")),false);
+  assert.equal(result.pool.client.calls.at(-1),"ROLLBACK");
+});
+
+test("loyalty adjustment rejects an idempotency key reused for another request", async()=>{
+  const result=await adjustLoyalty("manager",{pointsDelta:"5",description:"Manual correction"},"loyalty-adjustment-key-02",{
+    request_hash:"different-hash",response_status:201,response_body:{adjustment:{id:"already-recorded"}}
+  });
+  assert.equal(result.status,409);
+  assert.equal(result.pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.loyalty_ledger_entries")),false);
 });
 
 
