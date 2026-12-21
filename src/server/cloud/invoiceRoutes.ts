@@ -229,10 +229,19 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     });
     if(pointsToRedeemMilli>0n){
       if(loyaltyBalance===null||!invoiceLoyaltyConfig)throw new Error("Loyalty balance unavailable.");
-      const discountCents=Math.round(Number(pointsToRedeemMilli)/1000*invoiceLoyaltyConfig.redemptionRate*100);
+      // Keep point-to-currency conversion in integer arithmetic. A valid loyalty
+      // balance can exceed Number's exact-integer range even when the final
+      // discount is still within the invoice's safe currency range.
+      const redemptionRateMicros=BigInt(Math.round(invoiceLoyaltyConfig.redemptionRate*1_000_000));
+      const discountCentsBig=(pointsToRedeemMilli*redemptionRateMicros+5_000_000n)/10_000_000n;
       const taxableCents=Math.round(prepared.reduce((a,x)=>a+x.taxable,0)*100);
-      const maxCents=Math.floor(taxableCents*invoiceLoyaltyConfig.maxRedemptionPercentage/100+Number.EPSILON);
-      if(!Number.isSafeInteger(discountCents)||discountCents<=0||discountCents>maxCents||discountCents>taxableCents){const out={error:"Redemption exceeds the maximum allowed invoice discount.",maximumDiscount:(maxCents/100).toFixed(2)};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
+      if(!Number.isSafeInteger(taxableCents)||taxableCents<0)throw new Error("Invoice taxable amount exceeds the supported currency precision.");
+      const maximumPercentageMicros=BigInt(Math.round(invoiceLoyaltyConfig.maxRedemptionPercentage*1_000_000));
+      const maxCentsBig=BigInt(taxableCents)*maximumPercentageMicros/100_000_000n;
+      const maxCents=Number(maxCentsBig);
+      if(discountCentsBig<=0n||discountCentsBig>maxCentsBig||discountCentsBig>BigInt(taxableCents)){const out={error:"Redemption exceeds the maximum allowed invoice discount.",maximumDiscount:(maxCents/100).toFixed(2)};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
+      if(discountCentsBig>BigInt(Number.MAX_SAFE_INTEGER))throw new Error("Loyalty discount exceeds the supported currency precision.");
+      const discountCents=Number(discountCentsBig);
       const allocation=allocateDiscountCents(prepared.map(x=>x.taxable),discountCents);
       for(let i=0;i<prepared.length;i++){const line=prepared[i]!,part=allocation[i]??0;line.discountAmount=(Number(line.discountAmount)+part/100).toFixed(2);line.taxable=(Math.round(line.taxable*100)-part)/100;line.tax=billingMode==="gst"?round2(line.taxable*Number(line.gstRate)/100):0;line.cgst=billingMode==="gst"&&sameState?round2(line.tax/2):0;line.sgst=billingMode==="gst"&&sameState?round2(line.tax-line.cgst):0;line.igst=billingMode==="gst"&&!sameState?line.tax:0;line.total=round2(line.taxable+line.tax);}
       loyaltyPointsRedeemed=formatMilliPoints(pointsToRedeemMilli);loyaltyPointsDiscount=(discountCents/100).toFixed(2);loyaltyBalanceAfter=formatMilliPoints(loyaltyBalance-pointsToRedeemMilli+loyaltyEarnedMilli);
