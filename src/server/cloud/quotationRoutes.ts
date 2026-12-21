@@ -104,9 +104,10 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
       if (!lines.some(line => line.itemId)) { res.status(400).json({ error: "At least one catalog item is required in a quotation." }); return; }
       const discountAmount = String(body.discountAmount ?? "0");
       if (!MONEY.test(discountAmount)) { res.status(400).json({ error: "Overall discount must be a valid non-negative amount." }); return; }
-      if (!Array.isArray(body.extraCharges ?? []) || (body.extraCharges ?? []).length > 50) { res.status(400).json({ error: "Extra charges must contain no more than 50 entries." }); return; }
+      const rawExtraCharges: unknown = body.extraCharges ?? [];
+      if (!Array.isArray(rawExtraCharges) || rawExtraCharges.length > 50) { res.status(400).json({ error: "Extra charges must contain no more than 50 entries." }); return; }
       let extraCharges: { title: string; amount: string }[];
-      try { extraCharges = (body.extraCharges ?? []).map((value, index) => {
+      try { extraCharges = rawExtraCharges.map((value: unknown, index: number) => {
         if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Extra charge " + (index + 1) + " is invalid.");
         const row = value as Record<string, unknown>;
         if (Object.keys(row).some(field => !["title","amount"].includes(field))) throw new TypeError("Extra charge " + (index + 1) + " contains unsupported properties.");
