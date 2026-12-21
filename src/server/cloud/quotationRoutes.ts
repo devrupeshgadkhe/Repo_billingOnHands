@@ -312,7 +312,7 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
           const unitPrice = String(row.unitPrice ?? ""), discountAmount = String(row.discountAmount ?? "0"), gstRate = String(row.gstRate ?? "0");
           if ((itemId !== null && !UUID.test(itemId)) || !itemName || itemName.length > 200 || hsn.length > 20 ||
               !QTY.test(quantity) || Number(quantity) <= 0 || !unit || unit.length > 20 || !PRICE.test(unitPrice) ||
-              !MONEY.test(discountAmount) || !/^(?:0|[1-9]\\d{0,2})(?:\\.\\d{1,3})?$/.test(gstRate) ||
+              !MONEY.test(discountAmount) || !/^(?:0|[1-9]\d{0,2})(?:\.\d{1,3})?$/.test(gstRate) ||
               Number(gstRate) > 100 || Number(discountAmount) > Number(quantity) * Number(unitPrice)) {
             throw new TypeError("Quotation line " + (index + 1) + " has invalid item, quantity, unit, price, discount or GST.");
           }
