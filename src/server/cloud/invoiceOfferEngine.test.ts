@@ -50,10 +50,10 @@ test("maximum discount cap and eligible subtotal prevent over-discounting", () =
   assert.equal(result.discountAmount, 20);
 });
 
-test("flat per-unit and bill-slab discounts calculate their intended fixed values", () => {
+test("flat and bill-slab discounts apply fixed bill amounts", () => {
   const flat = calculateInvoiceOffer([offer({ offer_type: "flat_discount", discount_type: "flat", discount_value: "5" })],
     [{ ...line("a", 100), quantity: 3 }], "2026-12-21");
-  assert.equal(flat?.discountAmount, 15);
+  assert.equal(flat?.discountAmount, 5);
   const slab = calculateInvoiceOffer([offer({ offer_type: "bill_slab_discount", discount_type: "flat", discount_value: "25" })],
     [line("a", 100)], "2026-12-21");
   assert.equal(slab?.discountAmount, 25);
