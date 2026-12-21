@@ -27,7 +27,8 @@ test("stock operator can inspect and dispatch a cloud delivery challan", async (
     json: { shops: [{ shop_id: shopId, shop_name: "Challan E2E Shop", shop_code: "DC-E2E", business_type: "general", operation_mode: "retail", currency_code: "INR", shop_role: "stock_operator" }] }
   }));
   await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/delivery-challans**", async route => {
-    const path = new URL(route.request().url()).pathname;
+    const requestUrl = new URL(route.request().url());
+    const path = requestUrl.pathname;
     const method = route.request().method();
     if (path.endsWith("/delivery-challans") && method === "GET") {
       return route.fulfill({ json: { items: [row()] } });
@@ -81,7 +82,7 @@ test("authorized shop user can create a pending delivery challan", async ({ page
     if (path.endsWith("/items") && method === "GET") {
       return route.fulfill({ json: { items: [{ id: itemId, name: "E2E Product", hsn: "1234", baseUnit: "PCS", salePrice: "100.00", gstRate: "5.000" }] } });
     }
-    if (path.endsWith("/parties?type=customer") && method === "GET") {
+    if (path.endsWith("/parties") && requestUrl.searchParams.get("type") === "customer" && method === "GET") {
       return route.fulfill({ json: { items: [{ id: partyId, name: "E2E Customer", partyType: "customer" }] } });
     }
     if (path.endsWith("/godowns") && method === "GET") {
