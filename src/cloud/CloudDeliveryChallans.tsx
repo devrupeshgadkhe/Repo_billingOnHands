@@ -76,9 +76,9 @@ export default function CloudDeliveryChallans({tenantId,shopId}:Props){
    <label>Weight slip no.<input maxLength={80} value={weightSlipNo} onChange={e=>setWeightSlipNo(e.target.value)}/></label>
    <label>Package count<input type="number" min="0" step="1" value={packageCount} onChange={e=>setPackageCount(e.target.value)}/></label>
    <div className="cw-wide"><h3>Additional charges</h3></div>
-   <label>Legacy hamali amount<input type="number" min="0" step="0.01" value={hamaliAmount} onChange={e=>setHamaliAmount(e.target.value)}/></label>
+   <label>Hamali charge value<input type="number" min="0" step="0.01" value={hamaliAmount} onChange={e=>setHamaliAmount(e.target.value)}/></label>
    <label>Hamali paid by<select value={hamaliPayer} onChange={e=>setHamaliPayer(e.target.value)}><option value="">Not specified</option>{["sender","receiver","third_party"].map(x=><option key={x}>{x}</option>)}</select></label>
-   <label>Legacy freight amount<input type="number" min="0" step="0.01" value={freightAmount} onChange={e=>setFreightAmount(e.target.value)}/></label>
+   <label>Freight charge value<input type="number" min="0" step="0.01" value={freightAmount} onChange={e=>setFreightAmount(e.target.value)}/></label>
    <label>Freight paid by<select value={freightPayer} onChange={e=>setFreightPayer(e.target.value)}><option value="">Not specified</option>{["sender","receiver","third_party"].map(x=><option key={x}>{x}</option>)}</select></label>
    <label>Charge type<select value={chargeType} onChange={e=>setChargeType(e.target.value)}>{["hamali","freight","packing","other"].map(x=><option key={x}>{x}</option>)}</select></label>
    <label>Paid by<select value={chargePayer} onChange={e=>setChargePayer(e.target.value)}>{["sender","receiver","third_party"].map(x=><option key={x}>{x.replace("_"," ")}</option>)}</select></label>
