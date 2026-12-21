@@ -9,6 +9,7 @@ on:
       - cloud-migration-phase1
     paths:
       - "src/cloud/**"
+      - "src/server/cloud/**"
       - "tests/e2e/cloud/**"
       - "playwright.cloud.config.ts"
       - "cloud.html"
@@ -19,6 +20,7 @@ on:
   pull_request:
     paths:
       - "src/cloud/**"
+      - "src/server/cloud/**"
       - "cloud.html"
       - "vite.config.ts"
       - "package.json"
