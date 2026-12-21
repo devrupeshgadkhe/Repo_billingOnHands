@@ -112,3 +112,14 @@ test("loyalty settings rejects idempotency key reuse for a different request", a
   assert.equal(result.status, 409);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.shop_settings")), false);
 });
+
+test("loyalty settings GET returns the saved shop-specific configuration", async () => {
+  const result = await request("viewer", "GET", undefined, { storedConfig: config });
+  assert.equal(result.status, 200);
+  assert.deepEqual((result.body as any).config, config);
+});
+
+test("loyalty settings GET fails closed instead of silently replacing malformed stored values", async () => {
+  const result = await request("shop_owner", "GET", undefined, { storedConfig: { enabled: true, pointsPer100Rupees: -1 } });
+  assert.equal(result.status, 500);
+});
