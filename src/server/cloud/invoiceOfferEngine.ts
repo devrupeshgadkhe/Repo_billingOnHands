@@ -91,10 +91,6 @@ export function calculateInvoiceOffer(
       const percent = amount(offer.discount_value);
       if (percent <= 0 || percent > 100) continue;
       requested = round2(eligibleBase * percent / 100);
-    } else if (offer.offer_type === "flat_discount") {
-      const perUnit = amount(offer.discount_value);
-      if (perUnit <= 0) continue;
-      requested = round2(perUnit * eligibleQuantity);
     } else {
       const fixed = amount(offer.discount_value);
       if (fixed <= 0) continue;
