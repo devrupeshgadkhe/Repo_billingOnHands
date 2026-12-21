@@ -30,7 +30,7 @@ export function createDeliveryChallanRouter(pool:CloudPgPool,sessionMiddleware:R
   try{
    const{tenantId,shopId}=req.params,q=typeof req.query.q==="string"?req.query.q.trim():"",status=typeof req.query.status==="string"?req.query.status:"";
    if(!UUID.test(tenantId)||!UUID.test(shopId)||q.length>100||(status&&!["draft","pending","dispatched","converted","cancelled"].includes(status))){res.status(400).json({error:"Delivery Challan filters are invalid."});return;}
-   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"sales.create",async client=>{
+   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"challan.manage",async client=>{
     const rows=await client.query("SELECT id,challan_number,challan_date,purpose,party_id,party_name_snapshot,status,vehicle_number,transporter_name,total_weight,gross_weight,net_weight,weight_unit,package_count,total_amount,billing_mode,converted_invoice_id,created_at FROM public.delivery_challans WHERE tenant_id=$1 AND shop_id=$2 AND ($3='' OR position(lower($3) in lower(challan_number))>0 OR position(lower($3) in lower(party_name_snapshot))>0) AND ($4='' OR status=$4) ORDER BY challan_date DESC,created_at DESC LIMIT 200",[tenantId,shopId,q,status]);
     return{items:rows.rows};
    });
@@ -41,7 +41,7 @@ export function createDeliveryChallanRouter(pool:CloudPgPool,sessionMiddleware:R
   try{
    const{tenantId,shopId,challanId}=req.params;
    if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(challanId)){res.status(400).json({error:"Valid tenant, shop and challan IDs are required."});return;}
-   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"sales.create",async client=>{
+   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"challan.manage",async client=>{
     const header=await client.query("SELECT * FROM public.delivery_challans WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,challanId]);
     if(!header.rows[0])return null;
     const [lines,charges]=await Promise.all([
@@ -78,7 +78,7 @@ export function createDeliveryChallanRouter(pool:CloudPgPool,sessionMiddleware:R
    try{charges=chargesRaw.map((v,index)=>{if(!v||typeof v!=="object"||Array.isArray(v))throw new TypeError("Charge "+(index+1)+" is invalid.");const r=v as Record<string,unknown>,chargeType=String(r.chargeType??""),payer=String(r.payer??""),value=String(r.amount??"0"),chargeNotes=typeof r.notes==="string"?r.notes.trim():"";if(Object.keys(r).some(k=>!["chargeType","payer","amount","notes"].includes(k))||!["hamali","freight","packing","other"].includes(chargeType)||!["sender","receiver","third_party"].includes(payer)||!MONEY.test(value)||chargeNotes.length>500)throw new TypeError("Charge "+(index+1)+" is invalid.");return{chargeType,payer,amount:value,notes:chargeNotes};});}catch(e){res.status(400).json({error:e instanceof Error?e.message:"Charges are invalid."});return;}
    const canonical={challanNumber,challanDate,purpose,partyId,partyName,partyAddress,shipTo,billingMode,notes,dispatchFrom,vehicleNumber,transporterName,driverName,driverPhone,lrNumber,ewayBillNumber,grossWeight,netWeight,weightUnit,weightSlipNo,packageCount,hamaliAmount,freightAmount,hamaliPayer,freightPayer,lines,charges};
    const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
-   const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"sales.create",async client=>{
+   const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"challan.manage",async client=>{
     await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
     const reserved=await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours') ON CONFLICT(tenant_id,shop_id,idempotency_key) DO NOTHING RETURNING id",[tenantId,shopId,key,hash]);
     if(!reserved.rows[0]){const prior=await client.query("SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);const p=prior.rows[0] as any;if(p?.request_hash===hash&&p.response_status&&p.response_body)return{status:p.response_status,body:p.response_body};return{status:409,body:{error:"Idempotency key conflict."}};}
@@ -107,7 +107,7 @@ export function createDeliveryChallanRouter(pool:CloudPgPool,sessionMiddleware:R
    if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(challanId)){res.status(400).json({error:"Valid tenant, shop and challan IDs are required."});return;}
    if(!key){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
    const hash=createHash("sha256").update(JSON.stringify({challanId,action:"dispatch"})).digest("hex");
-   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"sales.create",async client=>{
+   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"challan.manage",async client=>{
     await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
     const reserve=await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours') ON CONFLICT(tenant_id,shop_id,idempotency_key) DO NOTHING RETURNING id",[tenantId,shopId,key,hash]);
     if(!reserve.rows[0]){const prior=await client.query("SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);const p=prior.rows[0] as any;if(p?.request_hash===hash&&p.response_status&&p.response_body)return{status:p.response_status,body:p.response_body};return{status:409,body:{error:"Idempotency key conflict."}};}
@@ -140,7 +140,7 @@ export function createDeliveryChallanRouter(pool:CloudPgPool,sessionMiddleware:R
    if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(challanId)){res.status(400).json({error:"Valid tenant, shop and challan IDs are required."});return;}
    if(!key){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
    const hash=createHash("sha256").update(JSON.stringify({challanId,action:"cancel"})).digest("hex");
-   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"sales.create",async client=>{
+   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"challan.manage",async client=>{
     await client.query("DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",[tenantId,shopId,key]);
     const reserved=await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours') ON CONFLICT(tenant_id,shop_id,idempotency_key) DO NOTHING RETURNING id",[tenantId,shopId,key,hash]);
     if(!reserved.rows[0]){const prior=await client.query("SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",[tenantId,shopId,key]);const p=prior.rows[0] as any;if(p?.request_hash===hash&&p.response_status&&p.response_body)return{status:p.response_status,body:p.response_body};return{status:409,body:{error:"Idempotency key conflict."}};}
