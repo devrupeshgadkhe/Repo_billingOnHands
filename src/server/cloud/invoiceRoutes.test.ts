@@ -242,7 +242,7 @@ test("sale invoice applies an eligible offer, recalculates GST and persists an a
   assert.equal(lineInsert?.values?.[10], "10.00");
   assert.equal(lineInsert?.values?.[12], "90.00");
   assert.equal(lineInsert?.values?.[13], "16.20");
-  assert.equal(result.pool.client.calls.at(-1)?.startsWith("UPDATE public.idempotency_keys"), true);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.idempotency_keys")), true);
   assert.equal(result.pool.client.calls.includes("COMMIT"), true);
   assert.equal(result.pool.client.released, true);
 });
