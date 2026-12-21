@@ -70,7 +70,7 @@ const validDraft = {
   quotationNumber: "QTN-API-001",
   quotationDate: "2026-12-21",
   partyId: "66666666-6666-4666-8666-666666666666",
-  lines: [{ itemName: "Custom service", hsn: "", quantity: "2", unit: "PCS", unitPrice: "50", discountAmount: "0", gstRate: "5" }]
+  lines: [{ itemId: "55555555-5555-4555-8555-555555555555", itemName: "Custom service", hsn: "", quantity: "2", unit: "PCS", unitPrice: "50", discountAmount: "0", gstRate: "5" }]
 };
 
 test("quotation creation rejects malformed documents before opening a database transaction", async () => {
