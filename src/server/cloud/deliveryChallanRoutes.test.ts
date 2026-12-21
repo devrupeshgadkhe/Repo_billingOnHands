@@ -101,7 +101,12 @@ test("challan dispatch checks every stock balance before making any stock deduct
   }
 });
 
-test("delivery challan total includes additional charges with currency rounding", () => {\n  assert.equal(calculateDeliveryChallanTotal(100, 5, [{ amount: "12.50" }, { amount: "2.25" }]), 119.75);\n  assert.equal(calculateDeliveryChallanTotal(100, 5, []), 105);\n});\n\ntest("optional challan party and delivery text rejects non-strings and oversized values", () => {
+test("delivery challan total includes additional charges with currency rounding", () => {
+  assert.equal(calculateDeliveryChallanTotal(100, 5, [{ amount: "12.50" }, { amount: "2.25" }]), 119.75);
+  assert.equal(calculateDeliveryChallanTotal(100, 5, []), 105);
+});
+
+test("optional challan party and delivery text rejects non-strings and oversized values", () => {
   assert.equal(readOptionalChallanText(undefined, 20), null);
   assert.equal(readOptionalChallanText("  Receiver  ", 20), "Receiver");
   assert.equal(readOptionalChallanText("   ", 20), null);
