@@ -10,6 +10,12 @@ const MONEY=/^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/;
 const QTY=/^(?:0|[1-9]\d{0,12})(?:\.\d{1,3})?$/;
 const DATE=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(new Date(v+"T00:00:00.000Z").getTime())&&new Date(v+"T00:00:00.000Z").toISOString().slice(0,10)===v;
 type Line={itemId:string;godownId:string;quantity:string;unitPrice:string;gstRate:string;lineNotes:string};
+type ChallanStockRow={item_id:string;godown_id:string;quantity:string;track_stock:boolean};
+export function aggregateChallanStockRequirements(rows:readonly ChallanStockRow[]){
+ const totals=new Map<string,{itemId:string;godownId:string;quantity:number}>();
+ for(const row of rows){if(!row.track_stock)continue;const key=row.item_id+"|"+row.godown_id;const current=totals.get(key)??{itemId:row.item_id,godownId:row.godown_id,quantity:0};current.quantity+=Number(row.quantity);totals.set(key,current);}
+ return [...totals.values()].sort((a,b)=>a.itemId.localeCompare(b.itemId)||a.godownId.localeCompare(b.godownId)).map(x=>({...x,quantity:Number(x.quantity.toFixed(3))}));
+}
 function idempotency(req:{get(name:string):string|undefined}){const key=req.get("idempotency-key");return key&&IDEMPOTENCY.test(key)?key:null;}
 function round2(n:number){return Math.round((n+Number.EPSILON)*100)/100;}
 export function createDeliveryChallanRouter(pool:CloudPgPool,sessionMiddleware:RequestHandler=createCloudSessionMiddleware(pool)){
@@ -103,7 +109,20 @@ export function createDeliveryChallanRouter(pool:CloudPgPool,sessionMiddleware:R
     const found=await client.query<{id:string;status:string}>("SELECT id,status FROM public.delivery_challans WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,challanId]);
     if(!found.rows[0]||found.rows[0].status!=="pending"){const out={error:"Only a pending Delivery Challan can be dispatched."};await client.query("UPDATE public.idempotency_keys SET response_status=409,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(out)]);return{status:409,body:out};}
     const rows=await client.query("SELECT l.id,l.item_id,l.godown_id,l.quantity::text,l.unit,i.base_unit,i.track_stock,i.purchase_price::text FROM public.challan_lines l JOIN public.items i ON i.tenant_id=l.tenant_id AND i.shop_id=l.shop_id AND i.id=l.item_id WHERE l.tenant_id=$1 AND l.shop_id=$2 AND l.challan_id=$3 ORDER BY l.line_number FOR UPDATE OF i",[tenantId,shopId,challanId]);
-    for(const row of rows.rows as any[]){if(!row.track_stock)continue;await client.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,NULL,0) ON CONFLICT(tenant_id,shop_id,item_id,godown_id,batch_id) DO NOTHING",[tenantId,shopId,row.item_id,row.godown_id]);const balance=await client.query("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",[tenantId,shopId,row.item_id,row.godown_id]);if(Number((balance.rows[0] as any)?.quantity??0)<Number(row.quantity)){const out={error:"Insufficient stock to dispatch item "+row.item_id+"."};await client.query("UPDATE public.idempotency_keys SET response_status=409,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(out)]);return{status:409,body:out};}await client.query("UPDATE public.stock_balances SET quantity=quantity-$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,row.item_id,row.godown_id,row.quantity]);await client.query("INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,$6,'challan',$7,$8,$9,$10,'Delivery Challan dispatch')",[tenantId,shopId,row.item_id,row.godown_id,(-Number(row.quantity)).toFixed(3),row.base_unit,challanId,row.id,row.purchase_price,res.locals.cloudUserId]);}
+    const stockRows=(rows.rows as any[]).filter(row=>row.track_stock);
+    const requirements=aggregateChallanStockRequirements(stockRows);
+    for(const requirement of requirements){
+     await client.query("INSERT INTO public.stock_balances(tenant_id,shop_id,item_id,godown_id,batch_id,quantity) VALUES($1,$2,$3,$4,NULL,0) ON CONFLICT(tenant_id,shop_id,item_id,godown_id,batch_id) DO NOTHING",[tenantId,shopId,requirement.itemId,requirement.godownId]);
+     const balance=await client.query("SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL FOR UPDATE",[tenantId,shopId,requirement.itemId,requirement.godownId]);
+     const available=Number((balance.rows[0] as any)?.quantity??0);
+     if(available<requirement.quantity){const out={error:"Insufficient stock to dispatch item "+requirement.itemId+"."};await client.query("UPDATE public.idempotency_keys SET response_status=409,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(out)]);return{status:409,body:out};}
+    }
+    for(const requirement of requirements){
+     await client.query("UPDATE public.stock_balances SET quantity=quantity-$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,requirement.itemId,requirement.godownId,requirement.quantity.toFixed(3)]);
+    }
+    for(const row of stockRows){
+     await client.query("INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,$6,'challan',$7,$8,$9,$10,'Delivery Challan dispatch')",[tenantId,shopId,row.item_id,row.godown_id,(-Number(row.quantity)).toFixed(3),row.base_unit,challanId,row.id,row.purchase_price,res.locals.cloudUserId]);
+    }
     await client.query("UPDATE public.delivery_challans SET status='dispatched',updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,challanId]);
     const out={challan:{id:challanId,status:"dispatched"}};await client.query("UPDATE public.idempotency_keys SET response_status=200,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(out)]);return{status:200,body:out};
    });
