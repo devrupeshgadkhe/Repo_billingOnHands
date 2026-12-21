@@ -1,6 +1,6 @@
 # Offline Local Database and LAN Architecture
 
-Status: SQLite compatibility adapter and guarded application integration are implemented. JSON remains the default until the packaged Electron SQLite smoke test and migration validation pass.
+Status: SQLite compatibility adapter, guarded application integration, migration tests, and packaged Electron SQLite smoke test are implemented. The latest verified release is v1.1.67. JSON remains the default until the complete Single PC regression and recovery gates pass.
 
 ## Goals
 
@@ -54,6 +54,8 @@ The initial adapter stores the existing `DatabaseState` as a checksummed JSON pa
 - FULL synchronous durability.
 - Foreign keys enabled for subsequent relational tables.
 - 5-second busy timeout.
+- Startup `PRAGMA quick_check` before state is exposed.
+- Verify that each state update actually changed exactly one durable row; never report a missing-row write as successful.
 - Host-local disk only.
 - API-level transactions and validation.
 
@@ -76,7 +78,7 @@ WAL does not make a database file safe for direct multi-computer access over a n
 
 1. **SQLite compatibility adapter and migration tests** — added first; does not yet replace application storage.
 2. **Application integration** — route `readDb`/`writeDb` through the adapter behind a feature-safe migration gate; retain JSON rollback.
-3. **Single PC regression** — verify every business mode, backup/restore, startup, restart and installer runtime.
+3. **Single PC regression** — verify every business mode, JSON backup/restore through the existing API, startup, restart and installer runtime. SQLite integrity and missing-state-row failure checks are now covered by focused tests.
 4. **LAN Host/Client** — controlled network binding, pairing, authentication, permissions and reconnect behavior.
 5. **Concurrency and data integrity** — concurrent billing/stock/payment tests and recovery tests.
 6. **Normalized SQLite schema** — incremental, reversible migrations after the compatibility layer is stable.
