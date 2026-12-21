@@ -106,3 +106,45 @@ Do not award full credit for a module based only on UI presence, route presence,
 5. Complete local SQLite migration, reliable backup/restore and local route security before enabling SQLite by default.
 6. Implement LAN Host/Client only after local API authentication and device authorization are in place.
 7. Run full end-to-end and release acceptance tests before assigning a final production percentage.
+
+
+## Live Supabase schema verification — 2026-12-22
+
+This addendum records a read-only inspection of the original repository's linked Supabase project `nnnjhfdjwkdzwwqnzjiq`. No SQL writes, migrations, deployment, or customer-data changes were performed.
+
+### CI evidence refresh
+
+For source commit `16145f52e511d988839a3c0b59c9f0b6a0f14dee`, GitHub Actions reports all three required workflows completed successfully:
+- Cloud Frontend Validation — run `50861192204`
+- Cloud Authentication PostgreSQL Integration — run `50861192181` (PostgreSQL 15/16 matrix)
+- Build & Release Windows Electron App — run `50861192356`
+
+The current `main` branch subsequently received release automation commit `709f3f86cd9511ab7cfa15f32a56fb727dd4840c` (`v1.1.156`, `[skip ci]`). The successful runs above validate the source commit, not a new production deployment.
+
+### Live database observations
+
+The Supabase migration-history API currently reports only these two recorded versions:
+- `20261220145831` — `restrict_rls_auto_enable_execution`
+- `20261220145909` — `revoke_public_access_to_internal_control_tables`
+
+This is not sufficient evidence that the full application schema has a reproducible migration lineage. The live database does contain the application tables inspected below; do not infer that those tables were created by these two recorded migrations.
+
+Read-only inspection confirmed live columns on `invoices`, `invoice_lines`, `payments`, `payment_allocations`, `stock_movements`, `delivery_challans`, `invoice_applied_offers`, and `audit_logs`. The invoice table includes the previously implemented loyalty fields `points_earned`, `points_redeemed`, and `points_discount`. Stock movements include `movement_type`, `source_type`, `source_id`, `source_line_id`, and nullable `reversal_of`; a foreign key from `reversal_of` to `stock_movements.id` exists.
+
+### Invoice cancellation/reversal safety gate
+
+Do **not** implement or enable invoice cancellation yet. The live schema inspection found:
+- `payment_allocations` has the allocation identity, payment/invoice references and amount, but no reversal/cancellation state or reversal reference.
+- `payments` has no reversal reference/state columns.
+- `stock_movements.reversal_of` has a foreign key, but the inspected indexes do not include a unique constraint/index preventing more than one reversal row for the same original movement. Application-level row locking and idempotency would still need to be designed and tested.
+- The complete live loyalty-ledger schema and the exact posted-invoice stock/payment lifecycle still need to be reconciled with the current route implementation and migration sources before reversal semantics can be trusted.
+
+A safe cancellation workflow must not silently delete payment allocations, mutate historical payments, or duplicate stock/loyalty reversals. Before implementation, reconcile the migration history and inspect the exact live loyalty ledger constraints, all invoice posting writes, payment allocation writes, stock movement writes, challan conversion coupling, and authorization capabilities. If schema support is insufficient, propose a reviewed migration first; do not apply it to production without explicit approval.
+
+### Operational guardrails reaffirmed
+
+- No production SQL writes or migrations were run during this audit.
+- No Vercel project relinking/deployment was performed.
+- The separate `Billing-On-Hands-2.0` project remains untouched.
+- Existing JSON local storage and opt-in SQLite compatibility behavior remain unchanged.
+- Passing CI is not equivalent to production deployment, production-data validation, backup/restore verification, or full production readiness.
