@@ -41,6 +41,19 @@ function toPartyDto(party: PartyRecord) {
   };
 }
 
+function parseMilliPoints(value: string): bigint | null {
+  const match = /^(-?)(0|[1-9]\\d{0,14})(?:\\.(\\d{1,3}))?$/.exec(value.trim());
+  if (!match) return null;
+  const whole = BigInt(match[2]!);
+  const fraction = BigInt((match[3] ?? "").padEnd(3, "0") || "0");
+  const magnitude = whole * 1000n + fraction;
+  return match[1] === "-" ? -magnitude : magnitude;
+}
+function formatMilliPoints(value: bigint): string {
+  const sign = value < 0n ? "-" : "";
+  const magnitude = value < 0n ? -value : value;
+  return sign + (magnitude / 1000n).toString() + "." + (magnitude % 1000n).toString().padStart(3, "0");
+}
 function parsePositiveInteger(value: unknown, fallback: number, max: number): number | null {
   if (value === undefined || value === null || value === "") return fallback;
   const parsed = Number(value);
@@ -225,26 +238,34 @@ export function createPartyRouter(pool: CloudPgPool, sessionMiddleware: RequestH
           );
           const customer = party.rows[0];
           if (!customer || !["customer", "both"].includes(customer.party_type)) {
-            return { status: 404, body: { error: "Active customer was not found for this shop." } };
+            const failure = { error: "Active customer was not found for this shop." };
+            await client.query("UPDATE public.idempotency_keys SET response_status=404,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",
+              [tenantId, shopId, idempotencyKey, JSON.stringify(failure)]);
+            return { status: 404, body: failure };
           }
           const balanceResult = await client.query<{ balance: string }>(
             "SELECT COALESCE(SUM(points_delta),0)::text AS balance FROM public.loyalty_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND party_id=$3",
             [tenantId, shopId, partyId]
           );
-          const balance = Number(balanceResult.rows[0]?.balance ?? 0);
-          const nextBalance = balance + Number(pointsDelta);
-          if (!Number.isFinite(nextBalance) || nextBalance < 0) {
-            return { status: 409, body: { error: "Loyalty adjustment cannot make the customer balance negative.", balance: String(balance) } };
+          const balance = parseMilliPoints(balanceResult.rows[0]?.balance ?? "0");
+          const delta = parseMilliPoints(pointsDelta);
+          if (balance === null || delta === null) throw new Error("Stored loyalty balance is outside the supported precision.");
+          const nextBalance = balance + delta;
+          if (nextBalance < 0n) {
+            const failure = { error: "Loyalty adjustment cannot make the customer balance negative.", balance: formatMilliPoints(balance) };
+            await client.query("UPDATE public.idempotency_keys SET response_status=409,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",
+              [tenantId, shopId, idempotencyKey, JSON.stringify(failure)]);
+            return { status: 409, body: failure };
           }
           const inserted = await client.query<{ id: string; entry_date: string }>(
             "INSERT INTO public.loyalty_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,points_delta,points_balance_after,description,actor_user_id) " +
             "VALUES($1,$2,$3,CURRENT_DATE,'adjustment',$4,$5,$6,$7) RETURNING id,entry_date",
-            [tenantId, shopId, partyId, pointsDelta, nextBalance.toFixed(3), description, userId]
+            [tenantId, shopId, partyId, pointsDelta, formatMilliPoints(nextBalance), description, userId]
           );
           const ledger = inserted.rows[0];
           if (!ledger) throw new Error("Loyalty adjustment was not recorded.");
           const responseBody = {
-            adjustment: { id: ledger.id, entryDate: ledger.entry_date, pointsDelta, balance: nextBalance.toFixed(3), description }
+            adjustment: { id: ledger.id, entryDate: ledger.entry_date, pointsDelta, balance: formatMilliPoints(nextBalance), description }
           };
           await client.query(
             "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) " +
