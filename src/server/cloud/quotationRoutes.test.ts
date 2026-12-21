@@ -22,9 +22,16 @@ class QuotationRouteClient implements CloudPgClient {
     else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: {} }];
     else if (sql.startsWith("INSERT INTO public.idempotency_keys")) rows = [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }];
     else if (sql.startsWith("INSERT INTO public.quotations")) rows = [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }];
+    else if (sql.startsWith("INSERT INTO public.invoices")) rows = [{ id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }];
+    else if (sql.startsWith("INSERT INTO public.invoice_lines")) rows = [{ id: "ffffffff-ffff-4fff-8fff-ffffffffffff" }];
+    else if (sql.startsWith("SELECT business_type,timezone FROM public.shops")) rows = [{ business_type: "retail", timezone: "Asia/Kolkata" }];
+    else if (sql.startsWith("SELECT id FROM public.godowns")) rows = [{ id: "77777777-7777-4777-8777-777777777777" }];
+    else if (sql.startsWith("SELECT name,gstin,state,party_type FROM public.parties")) rows = [{ name: "Test Customer", gstin: "", state: "Maharashtra", party_type: "customer" }];
+    else if (sql.startsWith("SELECT state FROM public.business_profiles")) rows = [{ state: "Maharashtra" }];
+    else if (sql.startsWith("SELECT id,name,hsn,base_unit,purchase_price::text,track_stock")) rows = [{ id: "55555555-5555-4555-8555-555555555555", name: "Test item", hsn: "1234", base_unit: "PCS", purchase_price: "30.00", track_stock: false }];
     else if (sql.startsWith("SELECT name,phone,address,gstin FROM public.parties")) rows = [{ name: "Test Customer", phone: "", address: "", gstin: "" }];
     else if (sql.startsWith("SELECT id,name,hsn,base_unit FROM public.items")) rows = [{ id: "55555555-5555-4555-8555-555555555555", name: "Test item", hsn: "1234", base_unit: "PCS" }];
-    else if (sql.includes("FROM public.quotations WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE")) rows = [{ status: "draft", updated_at: "2026-12-21T10:00:00.000Z" }];
+    else if (sql.includes("FROM public.quotations WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE")) rows = [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", quotation_number: "QTN-API-001", status: "draft", party_id: "66666666-6666-4666-8666-666666666666", party_name_snapshot: "Test Customer", party_gstin_snapshot: "", subtotal: "100.00", discount_total: "0.00", total_amount: "105.00", notes: "", converted_invoice_id: null, updated_at: "2026-12-21T10:00:00.000Z" }];
     else if (sql.includes("FROM public.quotations q WHERE q.tenant_id=$1 AND q.shop_id=$2 AND q.id=$3")) rows = [{
       id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", quotation_number: "QTN-API-001",
       quotation_date: "2026-12-21", valid_until: null, party_id: "66666666-6666-4666-8666-666666666666",
@@ -32,9 +39,9 @@ class QuotationRouteClient implements CloudPgClient {
     }];
     else if (sql.includes("FROM public.quotation_lines WHERE tenant_id=$1 AND shop_id=$2 AND quotation_id=$3")) rows = [{
       id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", line_number: 1, item_id: "55555555-5555-4555-8555-555555555555",
-      item_name_snapshot: "Test item", quantity: "2.000", unit: "PCS", unit_price: "50.0000"
+      item_name_snapshot: "Test item", hsn_snapshot: "1234", quantity: "2.000", unit: "PCS", unit_price: "50.0000", discount_amount: "0.00", gst_rate: "5.000"
     }];
-    else if (sql.includes("FROM public.quotation_charges")) rows = [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", title: "Freight", amount: "20.00" }];
+    else if (sql.includes("FROM public.quotation_charges")) rows = [];
     return { rows: rows as Row[], rowCount: rows.length };
   }
 
@@ -214,4 +221,42 @@ test("quotation update rejects a stale editor version without writing", async ()
   }, "shop_owner");
   assert.equal(result.status, 409, JSON.stringify(result.body));
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET")), false);
+});
+
+
+test("quotation conversion posts invoice and marks quotation converted atomically", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("POST", quotationPath + "/" + id + "/convert", {
+    invoiceNumber: "SALE-FROM-QTN-001", invoiceDate: "2026-12-21",
+    godownId: "77777777-7777-4777-8777-777777777777", billingMode: "gst"
+  }, "shop_owner");
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  assert.equal((result.body as any).invoice.totalAmount, "105.00");
+  assert.equal((result.body as any).invoice.status, "posted");
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices") && sql.includes("source_quotation_id")), true);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoice_lines")), true);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.party_ledger_entries")), true);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET status='converted'")), true);
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
+});
+
+test("quotation conversion requires sales permission and does not create an invoice for viewers", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("POST", quotationPath + "/" + id + "/convert", {
+    invoiceNumber: "SALE-FROM-QTN-DENIED", invoiceDate: "2026-12-21",
+    godownId: "77777777-7777-4777-8777-777777777777", billingMode: "gst"
+  });
+  assert.equal(result.status, 403);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices")), false);
+  assert.equal(result.pool.client.calls.at(-1), "ROLLBACK");
+});
+
+test("quotation conversion rejects impossible invoice dates before opening a transaction", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("POST", quotationPath + "/" + id + "/convert", {
+    invoiceNumber: "SALE-FROM-QTN-BAD-DATE", invoiceDate: "2026-02-30",
+    godownId: "77777777-7777-4777-8777-777777777777", billingMode: "gst"
+  }, "shop_owner");
+  assert.equal(result.status, 400);
+  assert.equal(result.pool.connections, 0);
 });
