@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
-import { challanLinesMatchInvoice, createInvoiceRouter, shouldPostInvoiceStock } from "./invoiceRoutes.ts";
+import { challanLinesMatchInvoice, createInvoiceRouter, shouldCheckInvoiceStockAvailability, shouldPostInvoiceStock } from "./invoiceRoutes.ts";
 import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
 
 const tenantId = "10000000-0000-4000-8000-000000000001";
@@ -128,7 +128,10 @@ test("challan conversion validates every source line and the dispatch godown", (
 });
 
 test("invoice stock is posted only for ordinary sales, never for challan conversions", () => {
+  assert.equal(shouldCheckInvoiceStockAvailability("sale", null), true);
+  assert.equal(shouldCheckInvoiceStockAvailability("sale", "70000000-0000-4000-8000-000000000001"), false);
+  assert.equal(shouldCheckInvoiceStockAvailability("purchase", null), false);
   assert.equal(shouldPostInvoiceStock("sale", null), true);
   assert.equal(shouldPostInvoiceStock("sale", "70000000-0000-4000-8000-000000000001"), false);
-  assert.equal(shouldPostInvoiceStock("purchase", null), false);
+  assert.equal(shouldPostInvoiceStock("purchase", null), true);
 });
