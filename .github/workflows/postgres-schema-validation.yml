@@ -137,6 +137,12 @@ jobs:
       - name: Run Delivery Challan invoice conversion integrity tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/013_delivery_challan_invoice_integrity.sql
 
+      - name: Apply Cloud promotion schemes migration
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/026_cloud_promotion_schemes.sql
+
+      - name: Run Cloud promotion schemes schema tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/014_cloud_promotion_schemes.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
