@@ -72,7 +72,7 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
       const validDate = (value: string) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const parsed = new Date(value + "T00:00:00Z"); return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value; };
       if (!quotationNumber || quotationNumber.length > 80 || !validDate(quotationDate) ||
           (validUntil !== null && (!validDate(validUntil) || validUntil < quotationDate)) ||
-          (partyId !== null && !UUID.test(partyId)) || notes.length > 2000 || terms.length > 5000) {
+          (!partyId || !UUID.test(partyId)) || notes.length > 2000 || terms.length > 5000) {
         res.status(400).json({ error: "Quotation number, dates, party and notes must be valid." }); return;
       }
       if (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 200) {
@@ -100,6 +100,8 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
           return { itemId, itemName, hsn, quantity, unit, unitPrice, discountAmount, gstRate };
         });
       } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "Quotation lines are invalid." }); return; }
+
+      if (!lines.some(line => line.itemId)) { res.status(400).json({ error: "At least one catalog item is required in a quotation." }); return; }
 
       const canonical = { quotationNumber, quotationDate, validUntil, partyId, notes, terms, lines };
       const hash = createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
