@@ -125,3 +125,27 @@ test("party creation rejects reuse of an idempotency key for a different request
   assert.equal(result.pool.client.calls.at(-1), "COMMIT");
   assert.equal(result.pool.client.released, true);
 });
+
+
+test("loyalty history is scoped to the selected shop and returns the stored balance with recent ledger entries", async () => {
+  const pool = new PartyRoutePool("manager");
+  const app = express();
+  const testSession: RequestHandler = (_req, res, next) => { res.locals.cloudUserId = userId; next(); };
+  app.use(createPartyRouter(pool, testSession));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/parties/${partyId}/loyalty`);
+    const body = await response.json() as { balance: string; entries: Array<{ points_delta: string; source_reference: string }> };
+    assert.equal(response.status, 200);
+    assert.equal(body.balance, "125");
+    assert.equal(body.entries.length, 1);
+    assert.equal(body.entries[0]?.points_delta, "25");
+    assert.equal(body.entries[0]?.source_reference, "INV-100");
+    assert.ok(pool.client.calls.some(sql => sql.includes("FROM public.loyalty_ledger_entries") && sql.includes("tenant_id=$1 AND shop_id=$2 AND party_id=$3")));
+    assert.equal(pool.client.calls.at(-1), "COMMIT");
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
