@@ -88,3 +88,25 @@ test("invoice creation rejects malformed document bodies before opening a databa
   assert.equal(result.pool.connections, 0);
   assert.equal(result.pool.client.calls.length, 0);
 });
+
+
+test("invoice creation rejects impossible calendar dates before opening a database transaction", async () => {
+  for (const invoiceDate of ["2026-02-30", "2026-04-31", "2025-02-29", "2026-13-01"]) {
+    const result = await postInvoice({
+      documentType: "sale", invoiceNumber: "INV-INVALID-DATE", invoiceDate, partyId, godownId,
+      billingMode: "gst", lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "0" }]
+    });
+    assert.equal(result.status, 400, invoiceDate);
+    assert.equal(result.pool.connections, 0, invoiceDate);
+    assert.equal(result.pool.client.calls.length, 0, invoiceDate);
+  }
+});
+
+test("invoice creation accepts a real leap-day date through input validation", async () => {
+  const result = await postInvoice({
+    documentType: "sale", invoiceNumber: "INV-LEAP-DATE", invoiceDate: "2024-02-29", partyId, godownId,
+    billingMode: "gst", lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "0" }]
+  });
+  assert.equal(result.status, 403);
+  assert.equal(result.pool.connections, 1);
+});
