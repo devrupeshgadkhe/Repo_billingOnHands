@@ -21,7 +21,7 @@ async function reserve(client:CloudPgClient,tenantId:string,shopId:string,key:st
 }
 function save(client:CloudPgClient,t:string,s:string,k:string,status:number,body:Record<string,unknown>){return client.query("UPDATE public.idempotency_keys SET response_status=$4,response_body=$5::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[t,s,k,status,JSON.stringify(body)]);}
 function round2(n:number){return Math.round((n+Number.EPSILON)*100)/100;}
-function isValidIsoDate(value:string){if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;const parsed=new Date(value+"T00:00:00.000Z");return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;}
+function isValidIsoDate(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(value+"T00:00:00.000Z");return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;}
 export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHandler=createCloudSessionMiddleware(pool)){
  const router=Router();router.use(sessionMiddleware);
  router.get("/tenants/:tenantId/shops/:shopId/invoices",async(req,res,next)=>{
@@ -50,7 +50,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
    const partyId=String(body.partyId??""),godownId=String(body.godownId??"");
    const billingMode=body.billingMode===undefined?"gst":String(body.billingMode);
    const notes=typeof body.notes==="string"?body.notes.trim():"";
-   if(!invoiceNumber||invoiceNumber.length>80||!/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)||Number.isNaN(Date.parse(invoiceDate+"T00:00:00Z"))||!UUID.test(partyId)||!UUID.test(godownId)||!["gst","non_gst"].includes(billingMode)||notes.length>2000){res.status(400).json({error:"Invoice number, date, party, stock location and billing mode are required."});return;}
+    if(!invoiceNumber||invoiceNumber.length>80||!isValidIsoDate(invoiceDate)||!UUID.test(partyId)||!UUID.test(godownId)||!["gst","non_gst"].includes(billingMode)||notes.length>2000){res.status(400).json({error:"Invoice number, date, party, stock location and billing mode are required."});return;}
    if(!Array.isArray(body.lines)||body.lines.length<1||body.lines.length>200){res.status(400).json({error:"At least one and at most 200 invoice lines are required."});return;}
    if(body.payments!==undefined&&(!Array.isArray(body.payments)||body.payments.length>20)){res.status(400).json({error:"At most 20 payment entries are allowed."});return;}
    let lines:Line[],payments:Payment[];
