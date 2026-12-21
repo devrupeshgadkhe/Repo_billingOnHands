@@ -26,6 +26,9 @@ test("stock operator can inspect and dispatch a cloud delivery challan", async (
   await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
     json: { shops: [{ shop_id: shopId, shop_name: "Challan E2E Shop", shop_code: "DC-E2E", business_type: "general", operation_mode: "retail", currency_code: "INR", shop_role: "stock_operator" }] }
   }));
+  await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/items", route => route.fulfill({ json: { items: [{ id: "66666666-6666-4666-8666-666666666666", name: "Test Product", hsn: "1234", baseUnit: "PCS", salePrice: "100.00", gstRate: "5.000" }] } }));
+  await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/parties?type=customer", route => route.fulfill({ json: { items: [{ id: "44444444-4444-4444-8444-444444444444", name: "Test Customer", partyType: "customer" }] } }));
+  await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/godowns", route => route.fulfill({ json: { items: [{ id: "55555555-5555-4555-8555-555555555555", name: "Main Godown", is_default: true }] } }));
   await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/delivery-challans**", async route => {
     const requestUrl = new URL(route.request().url());
     const path = requestUrl.pathname;
