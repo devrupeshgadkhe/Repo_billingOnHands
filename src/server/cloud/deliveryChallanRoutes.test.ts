@@ -23,7 +23,7 @@ class DispatchClient implements CloudPgClient {
     if (sql.includes("has_active_tenant_membership") || sql.includes("has_active_shop_membership")) {
       rows = [{ allowed: true }];
     } else if (sql.includes("FROM public.shop_memberships")) {
-      rows = [{ role: "shop_owner", permissions: {} }];
+      rows = [{ role: "stock_operator", permissions: {} }];
     } else if (sql.startsWith("INSERT INTO public.idempotency_keys")) {
       rows = [{ id: "idempotency-row" }];
     } else if (sql.includes("FROM public.delivery_challans WHERE") && sql.includes("FOR UPDATE")) {
