@@ -4,6 +4,7 @@ import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgClient, CloudPgPool } from "./tenantTransaction.ts";
 import { hasShopCapability } from "./shopAuthorization.ts";
+import { calculateInvoiceOffer, type InvoiceOfferCandidate } from "./invoiceOfferEngine.ts";
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY=/^[A-Za-z0-9._:-]{16,128}$/;
@@ -123,17 +124,30 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     }
     const profile=await client.query<{state:string}>("SELECT state FROM public.business_profiles WHERE tenant_id=$1 AND shop_id=$2",[tenantId,shopId]);
     const sameState=(profile.rows[0]?.state??"").trim().toLowerCase()===(p.state??"").trim().toLowerCase();
-    const itemRows=await client.query<{id:string;name:string;hsn:string;base_unit:string;purchase_price:string;sale_price:string;gst_rate:string;track_stock:boolean}>(
-     "SELECT id,name,hsn,base_unit,purchase_price::text,sale_price::text,gst_rate::text,track_stock FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=ANY($3::uuid[]) AND is_active=true",
+    const itemRows=await client.query<{id:string;name:string;hsn:string;base_unit:string;purchase_price:string;sale_price:string;gst_rate:string;track_stock:boolean;category:string|null;brand:string|null}>(
+     "SELECT id,name,hsn,base_unit,purchase_price::text,sale_price::text,gst_rate::text,track_stock,category,brand FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND id=ANY($3::uuid[]) AND is_active=true",
      [tenantId,shopId,lines.map(x=>x.itemId)]);
     const itemMap=new Map(itemRows.rows.map(x=>[x.id,x]));
     if(itemMap.size!==new Set(lines.map(x=>x.itemId)).size){const out={error:"Every invoice line must reference an active product in this shop."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
-    const prepared=lines.map(line=>{
+    let appliedOffer:ReturnType<typeof calculateInvoiceOffer>=null;
+    if(documentType==="sale"&&!sourceChallanId){
+     const offerRows=await client.query<InvoiceOfferCandidate>(
+      "SELECT id,name,offer_type,target_type,target_id,discount_type,discount_value::text,minimum_quantity::text,minimum_invoice_value::text,maximum_discount::text,CASE WHEN starts_at IS NULL THEN NULL ELSE to_char((starts_at AT TIME ZONE $4)::date,'YYYY-MM-DD') END AS starts_at,CASE WHEN ends_at IS NULL THEN NULL ELSE to_char((ends_at AT TIME ZONE $4)::date,'YYYY-MM-DD') END AS ends_at,priority FROM public.offer_schemes WHERE tenant_id=$1 AND shop_id=$2 AND is_active=true AND offer_type IN ('percentage_discount','flat_discount','bill_slab_discount') AND (starts_at IS NULL OR (starts_at AT TIME ZONE $4)::date <= $3::date) AND (ends_at IS NULL OR (ends_at AT TIME ZONE $4)::date >= $3::date) ORDER BY priority,id",
+      [tenantId,shopId,invoiceDate,shop.rows[0].timezone]);
+     const candidates=lines.map(line=>{
+      const item=itemMap.get(line.itemId)!;
+      return{itemId:line.itemId,category:item.category,brand:item.brand,quantity:Number(line.quantity),grossAmount:round2(Number(line.quantity)*Number(line.unitPrice)),existingDiscount:Number(line.discountAmount)};
+     });
+     appliedOffer=calculateInvoiceOffer(offerRows.rows,candidates,invoiceDate);
+    }
+    const prepared=lines.map((line,index)=>{
      const item=itemMap.get(line.itemId)!;
-     const gross=Number(line.quantity)*Number(line.unitPrice),discount=Number(line.discountAmount),taxable=round2(gross-discount);
+     const gross=Number(line.quantity)*Number(line.unitPrice);
+     const offerDiscount=appliedOffer?.lineDiscounts[index]??0;
+     const discount=round2(Number(line.discountAmount)+offerDiscount),taxable=round2(gross-discount);
      const tax=billingMode==="gst"?round2(taxable*Number(line.gstRate)/100):0;
      const cgst=billingMode==="gst"&&sameState?round2(tax/2):0,sgst=billingMode==="gst"&&sameState?round2(tax-cgst):0,igst=billingMode==="gst"&&!sameState?tax:0;
-     return{...line,item,taxable,tax,cgst,sgst,igst,total:round2(taxable+tax)};
+     return{...line,discountAmount:discount.toFixed(2),offerDiscountAmount:offerDiscount,item,taxable,tax,cgst,sgst,igst,total:round2(taxable+tax)};
     });
     const required=new Map<string,number>();
     if(shouldCheckInvoiceStockAvailability(documentType,sourceChallanId))for(const line of prepared)if(line.item.track_stock)required.set(line.itemId,(required.get(line.itemId)??0)+Number(line.quantity));
@@ -154,12 +168,16 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
      "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,now()) RETURNING id",
      [tenantId,shopId,invoiceNumber,documentType,invoiceDate,partyId,p.name,p.gstin,subtotal.toFixed(2),discountTotal.toFixed(2),taxTotal.toFixed(2),cgstTotal.toFixed(2),sgstTotal.toFixed(2),igstTotal.toFixed(2),total.toFixed(2),paid.toFixed(2),(total-paid).toFixed(2),status,paymentType,billingMode,notes,sourceChallanId,userId]);
     const invoiceId=invoice.rows[0]?.id;if(!invoiceId)throw new Error("Invoice could not be posted.");
+    if(appliedOffer){
+     await client.query("INSERT INTO public.invoice_applied_offers(tenant_id,shop_id,invoice_id,offer_id,offer_name_snapshot,offer_type_snapshot,target_snapshot,benefit_snapshot,discount_amount,awarded_items_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,'[]'::jsonb)",
+      [tenantId,shopId,invoiceId,appliedOffer.offerId,appliedOffer.offerName,appliedOffer.offerType,JSON.stringify({targetType:offerRowsTargetType(appliedOffer.offerType),eligibleLineIndexes:appliedOffer.eligibleLineIndexes}),JSON.stringify({discountAmount:appliedOffer.discountAmount,lineDiscounts:appliedOffer.lineDiscounts}),appliedOffer.discountAmount.toFixed(2)]);
+    }
     const savedLines=[];
     for(let index=0;index<prepared.length;index++){
      const line=prepared[index]!,inserted=await client.query<{id:string}>(
       "INSERT INTO public.invoice_lines(tenant_id,shop_id,invoice_id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity,unit,unit_price,discount_amount,gst_rate,amount_before_tax,tax_amount,cgst_amount,sgst_amount,igst_amount,total_amount,extra_snapshot) "+
       "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb) RETURNING id",
-      [tenantId,shopId,invoiceId,index+1,line.itemId,line.item.name,line.item.hsn,line.quantity,line.item.base_unit,line.unitPrice,line.discountAmount,line.gstRate,line.taxable.toFixed(2),line.tax.toFixed(2),line.cgst.toFixed(2),line.sgst.toFixed(2),line.igst.toFixed(2),line.total.toFixed(2),JSON.stringify({documentType})]);
+      [tenantId,shopId,invoiceId,index+1,line.itemId,line.item.name,line.item.hsn,line.quantity,line.item.base_unit,line.unitPrice,line.discountAmount,line.gstRate,line.taxable.toFixed(2),line.tax.toFixed(2),line.cgst.toFixed(2),line.sgst.toFixed(2),line.igst.toFixed(2),line.total.toFixed(2),JSON.stringify({documentType,offerDiscountAmount:line.offerDiscountAmount})]);
      const lineId=inserted.rows[0]?.id;if(!lineId)throw new Error("Invoice line could not be created.");
      if(line.item.track_stock&&shouldPostInvoiceStock(documentType,sourceChallanId)){
       const delta=documentType==="sale"?-Number(line.quantity):Number(line.quantity);
@@ -187,7 +205,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
       [tenantId,shopId,partyId,invoiceDate,documentType==="sale"?"payment_received":"payment_made",documentType==="sale"?"0":payment.amount,documentType==="sale"?payment.amount:"0",(documentType==="sale"?-Number(payment.amount):Number(payment.amount)).toFixed(2),paymentId,"Payment against invoice "+invoiceNumber,userId]);
      savedPayments.push({id:paymentId,amount:payment.amount,paymentMode:payment.paymentMode,referenceNumber:payment.referenceNumber||null});
     }
-    const responseBody={invoice:{id:invoiceId,invoiceNumber,documentType,invoiceDate,partyId,partyName:p.name,sourceChallanId,billingMode,subtotal:subtotal.toFixed(2),discountTotal:discountTotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:total.toFixed(2),paidAmount:paid.toFixed(2),remainingAmount:(total-paid).toFixed(2),status,paymentType,lines:savedLines,payments:savedPayments}};
+    const responseBody={invoice:{id:invoiceId,invoiceNumber,documentType,invoiceDate,partyId,partyName:p.name,sourceChallanId,billingMode,subtotal:subtotal.toFixed(2),discountTotal:discountTotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:total.toFixed(2),paidAmount:paid.toFixed(2),remainingAmount:(total-paid).toFixed(2),status,paymentType,appliedOffer:appliedOffer?{id:appliedOffer.offerId,name:appliedOffer.offerName,type:appliedOffer.offerType,discountAmount:appliedOffer.discountAmount.toFixed(2)}:null,lines:savedLines,payments:savedPayments}};
     await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,$4,'invoice',$5,$6::jsonb,$7)",
      [tenantId,shopId,userId,documentType==="sale"?"invoice.sale.posted":"invoice.purchase.posted",invoiceId,JSON.stringify(responseBody),randomUUID()]);
     await save(client,tenantId,shopId,key,201,responseBody);return{status:201,body:responseBody};
