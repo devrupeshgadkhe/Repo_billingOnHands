@@ -5,6 +5,7 @@ import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgClient, CloudPgPool } from "./tenantTransaction.ts";
 import { hasShopCapability } from "./shopAuthorization.ts";
 import { calculateInvoiceOffer, type InvoiceOfferCandidate } from "./invoiceOfferEngine.ts";
+import { readCloudLoyaltyConfig } from "./loyaltySettingsRoutes.ts";
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY=/^[A-Za-z0-9._:-]{16,128}$/;
@@ -22,6 +23,18 @@ async function reserve(client:CloudPgClient,tenantId:string,shopId:string,key:st
 }
 function save(client:CloudPgClient,t:string,s:string,k:string,status:number,body:Record<string,unknown>){return client.query("UPDATE public.idempotency_keys SET response_status=$4,response_body=$5::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[t,s,k,status,JSON.stringify(body)]);}
 function round2(n:number){return Math.round((n+Number.EPSILON)*100)/100;}
+function parseMilliPoints(value: string): bigint | null {
+ const match = /^(-?)(0|[1-9]\\d{0,14})(?:\\.(\\d{1,3}))?$/.exec(value);
+ if (!match) return null;
+ const fraction = (match[3] ?? "").padEnd(3, "0");
+ const amount = BigInt(match[2]) * 1000n + BigInt(fraction || "0");
+ return match[1] === "-" ? -amount : amount;
+}
+function formatMilliPoints(value: bigint): string {
+ const negative = value < 0n;
+ const absolute = negative ? -value : value;
+ return (negative ? "-" : "") + (absolute / 1000n).toString() + "." + (absolute % 1000n).toString().padStart(3, "0");
+}
 type ChallanInvoiceMatchLine = { itemId: string; quantity: string; unitPrice: string; gstRate: string; discountAmount: string };
 type SourceChallanLine = { item_id: string | null; godown_id: string | null; quantity: string; unit_price: string; gst_rate: string };
 export function shouldCheckInvoiceStockAvailability(documentType: string, sourceChallanId: string | null): boolean {
@@ -51,7 +64,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
    if(documentType&&!["sale","purchase"].includes(documentType)){res.status(400).json({error:"Document type is invalid."});return;}
    const listCapability=documentType==="purchase"?"purchase.create":documentType==="sale"?"sales.create":"reports.operational.read";
    const rows=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},listCapability,client=>
-    client.query("SELECT i.id,i.invoice_number,i.document_type,i.document_date,i.party_name_snapshot,i.subtotal::text,i.discount_total::text,i.tax_total::text,i.total_amount::text,i.paid_amount::text,i.remaining_amount::text,i.status,i.payment_type,i.notes,ao.offer_name_snapshot AS applied_offer_name,ao.offer_type_snapshot AS applied_offer_type,ao.discount_amount::text AS applied_offer_discount FROM public.invoices i LEFT JOIN LATERAL (SELECT offer_name_snapshot,offer_type_snapshot,discount_amount FROM public.invoice_applied_offers o WHERE o.tenant_id=i.tenant_id AND o.shop_id=i.shop_id AND o.invoice_id=i.id LIMIT 1) ao ON true WHERE i.tenant_id=$1 AND i.shop_id=$2 AND i.document_type IN ('sale','purchase') AND i.status IN ('posted','part_paid','paid') AND ($3='' OR i.document_type=$3) ORDER BY i.document_date DESC,i.created_at DESC LIMIT 200",[tenantId,shopId,documentType]));
+    client.query("SELECT i.id,i.invoice_number,i.document_type,i.document_date,i.party_name_snapshot,i.subtotal::text,i.discount_total::text,i.tax_total::text,i.total_amount::text,i.paid_amount::text,i.remaining_amount::text,i.status,i.payment_type,i.notes,i.points_earned::text,ao.offer_name_snapshot AS applied_offer_name,ao.offer_type_snapshot AS applied_offer_type,ao.discount_amount::text AS applied_offer_discount FROM public.invoices i LEFT JOIN LATERAL (SELECT offer_name_snapshot,offer_type_snapshot,discount_amount FROM public.invoice_applied_offers o WHERE o.tenant_id=i.tenant_id AND o.shop_id=i.shop_id AND o.invoice_id=i.id LIMIT 1) ao ON true WHERE i.tenant_id=$1 AND i.shop_id=$2 AND i.document_type IN ('sale','purchase') AND i.status IN ('posted','part_paid','paid') AND ($3='' OR i.document_type=$3) ORDER BY i.document_date DESC,i.created_at DESC LIMIT 200",[tenantId,shopId,documentType]));
    res.setHeader("Cache-Control","no-store");res.json({items:rows.rows});
   }catch(error){next(error);}
  });
@@ -111,6 +124,44 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     const party=await client.query<{id:string;name:string;gstin:string;state:string;party_type:string}>("SELECT id,name,gstin,state,party_type FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",[tenantId,shopId,partyId]);
     const p=party.rows[0];
     if(!p||!(documentType==="sale"?["customer","both"]:["supplier","both"]).includes(p.party_type)){const out={error:"Selected party is not an active party of the required type."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
+    let loyaltyPointsEarned = "0.000";
+    let loyaltyBalanceAfter: string | null = null;
+    if (documentType === "sale") {
+     const settings = await client.query<{setting_value: unknown}>(
+      "SELECT setting_value FROM public.shop_settings WHERE tenant_id=$1 AND shop_id=$2 AND setting_key='loyalty_config'",
+      [tenantId, shopId]
+     );
+     const loyaltyConfig = readCloudLoyaltyConfig(settings.rows[0]?.setting_value);
+     if (loyaltyConfig.enabled) {
+      const lockedParty = await client.query<{id:string}>(
+       "SELECT id FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true FOR UPDATE",
+       [tenantId, shopId, partyId]
+      );
+      if (!lockedParty.rows[0]) {
+       const out={error:"Selected customer is no longer active."};
+       await save(client,tenantId,shopId,key,409,out);
+       return{status:409,body:out};
+      }
+      const current = await client.query<{balance:string}>(
+       "SELECT COALESCE(SUM(points_delta),0)::text AS balance FROM public.loyalty_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND party_id=$3",
+       [tenantId,shopId,partyId]
+      );
+      const balance = parseMilliPoints(current.rows[0]?.balance ?? "0");
+      if (balance === null || balance < 0n) throw new Error("Stored loyalty balance is outside the supported precision.");
+      const grossAmount = lines.reduce((sum,line) => sum + Number(line.quantity) * Number(line.unitPrice), 0);
+      const earned = Math.floor((grossAmount / 100) * loyaltyConfig.pointsPer100Rupees);
+      if (!Number.isSafeInteger(earned) || earned < 0 || earned > 999999999999999) {
+       const out={error:"Calculated loyalty points exceed the supported invoice limit."};
+       await save(client,tenantId,shopId,key,400,out);
+       return{status:400,body:out};
+      }
+      if (earned > 0) {
+       const earnedMilli = BigInt(earned) * 1000n;
+       loyaltyPointsEarned = formatMilliPoints(earnedMilli);
+       loyaltyBalanceAfter = formatMilliPoints(balance + earnedMilli);
+      }
+     }
+    }
     const godown=await client.query("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,godownId]);
     if(!godown.rows[0]){const out={error:"Stock location was not found for this shop."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
     if(sourceChallanId&&documentType!=="sale"){const out={error:"Only a sales invoice can be created from a Delivery Challan."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
@@ -164,10 +215,16 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     const paymentType=payments.length===0?"unpaid":modes.size>1?"mixed":modes.has("cash")?"cash":"bank";
     const status=paid===0?"posted":paid>=total?"paid":"part_paid";
     const invoice=await client.query<{id:string}>(
-     "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,discount_total,tax_total,cgst_total,sgst_total,igst_total,total_amount,paid_amount,remaining_amount,status,payment_type,billing_mode,notes,source_challan_id,created_by,posted_at) "+
-     "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,now()) RETURNING id",
-     [tenantId,shopId,invoiceNumber,documentType,invoiceDate,partyId,p.name,p.gstin,subtotal.toFixed(2),discountTotal.toFixed(2),taxTotal.toFixed(2),cgstTotal.toFixed(2),sgstTotal.toFixed(2),igstTotal.toFixed(2),total.toFixed(2),paid.toFixed(2),(total-paid).toFixed(2),status,paymentType,billingMode,notes,sourceChallanId,userId]);
+     "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,discount_total,tax_total,cgst_total,sgst_total,igst_total,total_amount,paid_amount,remaining_amount,status,payment_type,billing_mode,notes,source_challan_id,created_by,points_earned,posted_at) "+
+     "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,now()) RETURNING id",
+     [tenantId,shopId,invoiceNumber,documentType,invoiceDate,partyId,p.name,p.gstin,subtotal.toFixed(2),discountTotal.toFixed(2),taxTotal.toFixed(2),cgstTotal.toFixed(2),sgstTotal.toFixed(2),igstTotal.toFixed(2),total.toFixed(2),paid.toFixed(2),(total-paid).toFixed(2),status,paymentType,billingMode,notes,sourceChallanId,userId,loyaltyPointsEarned]);
     const invoiceId=invoice.rows[0]?.id;if(!invoiceId)throw new Error("Invoice could not be posted.");
+    if (loyaltyBalanceAfter !== null) {
+     await client.query(
+      "INSERT INTO public.loyalty_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,points_delta,points_balance_after,source_invoice_id,source_reference,description,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      [tenantId,shopId,partyId,invoiceDate,"earned",loyaltyPointsEarned,loyaltyBalanceAfter,invoiceId,invoiceNumber,"Points earned on sales invoice "+invoiceNumber,userId]
+     );
+    }
     if(appliedOffer){
      await client.query("INSERT INTO public.invoice_applied_offers(tenant_id,shop_id,invoice_id,offer_id,offer_name_snapshot,offer_type_snapshot,target_snapshot,benefit_snapshot,discount_amount,awarded_items_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,'[]'::jsonb)",
       [tenantId,shopId,invoiceId,appliedOffer.offerId,appliedOffer.offerName,appliedOffer.offerType,JSON.stringify({targetType:appliedOffer.targetType,targetId:appliedOffer.targetId,eligibleLineIndexes:appliedOffer.eligibleLineIndexes}),JSON.stringify({discountAmount:appliedOffer.discountAmount,lineDiscounts:appliedOffer.lineDiscounts}),appliedOffer.discountAmount.toFixed(2)]);
@@ -205,7 +262,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
       [tenantId,shopId,partyId,invoiceDate,documentType==="sale"?"payment_received":"payment_made",documentType==="sale"?"0":payment.amount,documentType==="sale"?payment.amount:"0",(documentType==="sale"?-Number(payment.amount):Number(payment.amount)).toFixed(2),paymentId,"Payment against invoice "+invoiceNumber,userId]);
      savedPayments.push({id:paymentId,amount:payment.amount,paymentMode:payment.paymentMode,referenceNumber:payment.referenceNumber||null});
     }
-    const responseBody={invoice:{id:invoiceId,invoiceNumber,documentType,invoiceDate,partyId,partyName:p.name,sourceChallanId,billingMode,subtotal:subtotal.toFixed(2),discountTotal:discountTotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:total.toFixed(2),paidAmount:paid.toFixed(2),remainingAmount:(total-paid).toFixed(2),status,paymentType,appliedOffer:appliedOffer?{id:appliedOffer.offerId,name:appliedOffer.offerName,type:appliedOffer.offerType,discountAmount:appliedOffer.discountAmount.toFixed(2)}:null,lines:savedLines,payments:savedPayments}};
+    const responseBody={invoice:{id:invoiceId,invoiceNumber,documentType,invoiceDate,partyId,partyName:p.name,sourceChallanId,billingMode,subtotal:subtotal.toFixed(2),discountTotal:discountTotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:total.toFixed(2),paidAmount:paid.toFixed(2),remainingAmount:(total-paid).toFixed(2),status,paymentType,pointsEarned:loyaltyPointsEarned,appliedOffer:appliedOffer?{id:appliedOffer.offerId,name:appliedOffer.offerName,type:appliedOffer.offerType,discountAmount:appliedOffer.discountAmount.toFixed(2)}:null,lines:savedLines,payments:savedPayments}};
     await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,$4,'invoice',$5,$6::jsonb,$7)",
      [tenantId,shopId,userId,documentType==="sale"?"invoice.sale.posted":"invoice.purchase.posted",invoiceId,JSON.stringify(responseBody),randomUUID()]);
     await save(client,tenantId,shopId,key,201,responseBody);return{status:201,body:responseBody};
