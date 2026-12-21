@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
-import { createInvoiceRouter } from "./invoiceRoutes.ts";
+import { challanLinesMatchInvoice, createInvoiceRouter, shouldPostInvoiceStock } from "./invoiceRoutes.ts";
 import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
 
 const tenantId = "10000000-0000-4000-8000-000000000001";
@@ -109,4 +109,26 @@ test("invoice creation accepts a real leap-day date through input validation", a
   });
   assert.equal(result.status, 403);
   assert.equal(result.pool.connections, 1);
+});
+
+test("challan conversion validates every source line and the dispatch godown", () => {
+  const invoiceLines = [
+    { itemId, quantity: "2", unitPrice: "125.00", gstRate: "5", discountAmount: "0" },
+    { itemId: "60000000-0000-4000-8000-000000000002", quantity: "1.5", unitPrice: "40.00", gstRate: "0", discountAmount: "0" }
+  ];
+  const sourceLines = [
+    { item_id: itemId, godown_id: godownId, quantity: "2.000", unit_price: "125.0000", gst_rate: "5.000" },
+    { item_id: "60000000-0000-4000-8000-000000000002", godown_id: godownId, quantity: "1.500", unit_price: "40.0000", gst_rate: "0.000" }
+  ];
+  assert.equal(challanLinesMatchInvoice(invoiceLines, sourceLines, godownId), true);
+  assert.equal(challanLinesMatchInvoice(invoiceLines.slice(0, 1), sourceLines, godownId), false);
+  assert.equal(challanLinesMatchInvoice(invoiceLines, sourceLines.map((line, index) => index ? { ...line, godown_id: "50000000-0000-4000-8000-000000000002" } : line), godownId), false);
+  assert.equal(challanLinesMatchInvoice(invoiceLines, sourceLines.map((line, index) => index ? { ...line, quantity: "1.000" } : line), godownId), false);
+  assert.equal(challanLinesMatchInvoice(invoiceLines.map((line, index) => index ? { ...line, discountAmount: "1" } : line), sourceLines, godownId), false);
+});
+
+test("invoice stock is posted only for ordinary sales, never for challan conversions", () => {
+  assert.equal(shouldPostInvoiceStock("sale", null), true);
+  assert.equal(shouldPostInvoiceStock("sale", "70000000-0000-4000-8000-000000000001"), false);
+  assert.equal(shouldPostInvoiceStock("purchase", null), false);
 });
