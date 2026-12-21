@@ -26,7 +26,7 @@ class Client implements CloudPgClient{
 class Pool implements CloudPgPool{client:Client;constructor(role="shop_owner"){this.client=new Client(role);}async connect(){return this.client;}}
 async function request(method:string,path:string,body?:unknown,role="shop_owner"){
  const pool=new Pool(role),app=express();app.use(express.json());const session:RequestHandler=(_req,res,next)=>{res.locals.cloudUserId=userId;next();};
- app.use(createOffersRouter(pool,session));app.use((err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>res.status(500).json({error:String(err)}));
+ app.use(createOffersRouter(pool,session));app.use((err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>res.status(err instanceof Error&&err.name==="CloudAuthorizationError"?403:500).json({error:String(err)}));
  const server=app.listen(0,"127.0.0.1");try{await new Promise<void>(resolve=>server.once("listening",resolve));const a=server.address() as AddressInfo;const response=await fetch("http://127.0.0.1:"+a.port+path,{method,headers:{"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:response.status,body:await response.json(),pool};}finally{await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
 }
 const path="/tenants/"+tenantId+"/shops/"+shopId+"/offers";
