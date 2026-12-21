@@ -57,5 +57,5 @@ test("stock operator can inspect and dispatch a cloud delivery challan", async (
   page.on("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Dispatch & deduct stock" }).click();
   await expect(page.getByText("Delivery Challan dispatched successfully.")).toBeVisible();
-  await expect(page.getByText("dispatched", { exact: true })).toBeVisible();
+  await expect(page.locator(".cw-status").filter({ hasText: /^dispatched$/ })).toBeVisible();
 });
