@@ -330,3 +330,49 @@ test("sales invoice does not award points when the shop has disabled its loyalty
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.loyalty_ledger_entries")), false);
   assert.equal(result.pool.client.calls.some(sql => sql.includes("FOR UPDATE") && sql.includes("public.parties")), false);
 });
+
+
+test("sales invoice redeems loyalty points atomically, discounts taxable lines and recalculates GST", async () => {
+  const config = { enabled: true, pointsPer100Rupees: 1.5, redemptionRate: 1, minPointsToRedeem: 10, maxRedemptionPercentage: 50, expiryDays: 365 };
+  const result = await postInvoice({
+    documentType: "sale", invoiceNumber: "INV-LOYALTY-REDEEM-001", invoiceDate: "2026-12-21",
+    partyId, godownId, billingMode: "gst", pointsToRedeem: "20",
+    lines: [{ itemId, quantity: "2", unitPrice: "100", discountAmount: "25", gstRate: "18" }]
+  }, "invoice-loyalty-redeem-0001", "manager", [], config, "100.000");
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  const invoice = (result.body as { invoice: Record<string, unknown> }).invoice;
+  assert.equal(invoice.pointsRedeemed, "20.000");
+  assert.equal(invoice.pointsDiscount, "20.00");
+  assert.equal(invoice.pointsEarned, "3.000");
+  assert.equal(invoice.totalAmount, "182.90");
+  const insert = result.pool.client.statements.find(x => x.sql.startsWith("INSERT INTO public.invoices"));
+  assert.ok(insert?.sql.includes("points_redeemed") && insert.sql.includes("points_discount"));
+  assert.deepEqual(insert?.values?.slice(23), ["3.000", "20.000", "20.00"]);
+  const ledger = result.pool.client.statements.filter(x => x.sql.startsWith("INSERT INTO public.loyalty_ledger_entries"));
+  assert.equal(ledger.length, 2);
+  assert.equal(ledger[0]?.values?.[4], "redeemed");
+  assert.equal(ledger[0]?.values?.[5], "-20.000");
+  assert.equal(ledger[0]?.values?.[6], "80.000");
+  assert.equal(ledger[1]?.values?.[4], "earned");
+  assert.equal(ledger[1]?.values?.[5], "3.000");
+  assert.equal(ledger[1]?.values?.[6], "83.000");
+});
+
+test("loyalty redemption rejects insufficient balance and non-sales documents", async () => {
+  const config = { enabled: true, pointsPer100Rupees: 1, redemptionRate: 1, minPointsToRedeem: 10, maxRedemptionPercentage: 50, expiryDays: 365 };
+  const insufficient = await postInvoice({
+    documentType: "sale", invoiceNumber: "INV-LOYALTY-LOW-001", invoiceDate: "2026-12-21",
+    partyId, godownId, billingMode: "gst", pointsToRedeem: "20",
+    lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "0" }]
+  }, "invoice-loyalty-low-00001", "manager", [], config, "10.000");
+  assert.equal(insufficient.status, 409);
+  assert.equal(insufficient.pool.client.calls.some(x => x.startsWith("INSERT INTO public.invoices")), false);
+
+  const purchase = await postInvoice({
+    documentType: "purchase", invoiceNumber: "PUR-LOYALTY-001", invoiceDate: "2026-12-21",
+    partyId, godownId, billingMode: "gst", pointsToRedeem: "10",
+    lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "0" }]
+  });
+  assert.equal(purchase.status, 400);
+  assert.equal(purchase.pool.connections, 0);
+});
