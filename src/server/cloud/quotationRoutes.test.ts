@@ -225,6 +225,40 @@ test("quotation update rejects a stale editor version without writing", async ()
 });
 
 
+
+test("quotation status can move a draft to sent with a locked current version", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("POST", quotationPath + "/" + id + "/status", {
+    status: "sent", expectedUpdatedAt: "2026-12-21T10:00:00.000Z"
+  }, "shop_owner");
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal((result.body as any).status, "sent");
+  assert.ok(result.pool.client.calls.some(sql => sql.startsWith("SELECT status,updated_at") && sql.includes("FOR UPDATE")));
+  assert.ok(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET status=$4")));
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
+});
+
+test("quotation status rejects an invalid draft-to-accepted transition", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("POST", quotationPath + "/" + id + "/status", {
+    status: "accepted", expectedUpdatedAt: "2026-12-21T10:00:00.000Z"
+  }, "shop_owner");
+  assert.equal(result.status, 409);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET status=$4")), false);
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
+});
+
+test("quotation status requires the quotation capability", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("POST", quotationPath + "/" + id + "/status", {
+    status: "sent", expectedUpdatedAt: "2026-12-21T10:00:00.000Z"
+  });
+  assert.equal(result.status, 403);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET status=$4")), false);
+  assert.equal(result.pool.client.calls.at(-1), "ROLLBACK");
+});
+
+
 test("quotation conversion posts invoice and marks quotation converted atomically", async () => {
   const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const result = await request("POST", quotationPath + "/" + id + "/convert", {
