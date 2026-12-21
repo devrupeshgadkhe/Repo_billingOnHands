@@ -41,6 +41,7 @@ class QuotationRouteClient implements CloudPgClient {
       id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", line_number: 1, item_id: "55555555-5555-4555-8555-555555555555",
       item_name_snapshot: "Test item", hsn_snapshot: "1234", quantity: "2.000", unit: "PCS", unit_price: "50.0000", discount_amount: "0.00", gst_rate: "5.000"
     }];
+    else if (sql.includes("SELECT id,title,amount::text,charge_type,tax_treatment FROM public.quotation_charges")) rows = [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", title: "Freight", amount: "10.00", charge_type: "other", tax_treatment: "taxable" }];
     else if (sql.includes("FROM public.quotation_charges")) rows = [];
     return { rows: rows as Row[], rowCount: rows.length };
   }
