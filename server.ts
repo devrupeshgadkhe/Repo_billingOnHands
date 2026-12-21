@@ -32,6 +32,7 @@ import {
 } from "./src/server/localSyncReadiness.js";
 import { createCloudEnrollmentRouter } from "./src/server/cloudEnrollmentRouter.js";
 import { verifyActivationToken } from "./src/server/licenseService.js";
+import { openLocalSqliteStore, type LocalSqliteStore } from "./src/server/localSqliteStore.js";
 
 
 const app = express();
@@ -59,6 +60,27 @@ const DB_DIR = process.env.ELECTRON_USER_DATA
     ? path.join(os.tmpdir(), "billing-on-hand-data")
     : path.join(process.cwd(), "data");
 const DB_PATH = path.join(DB_DIR, "db.json");
+const SQLITE_DB_PATH = path.join(DB_DIR, "billing-on-hand.sqlite");
+let localSqliteStore: LocalSqliteStore<DatabaseState> | null = null;
+
+function isSqliteLocalStorageEnabled(): boolean {
+  return process.env.BOH_LOCAL_STORAGE_DRIVER?.trim().toLowerCase() === "sqlite";
+}
+
+function getLocalSqliteStore(): LocalSqliteStore<DatabaseState> {
+  if (!localSqliteStore) {
+    localSqliteStore = openLocalSqliteStore<DatabaseState>({
+      databasePath: SQLITE_DB_PATH,
+      legacyJsonPath: DB_PATH,
+      initialState: createBlankDatabaseState("general")
+    });
+    console.log(`[LocalStorage] SQLite persistence enabled at ${SQLITE_DB_PATH}`);
+    if (localSqliteStore.migration.migratedFromJson) {
+      console.log(`[LocalStorage] Existing JSON data safely copied to SQLite; backup: ${localSqliteStore.migration.legacyBackupPath}`);
+    }
+  }
+  return localSqliteStore;
+}
 const SESSIONS_PATH = path.join(DB_DIR, "sessions.json");
 const INSTALL_LOCK_PATH = path.join(DB_DIR, "install-lock.json");
 const BACKUP_DIR = path.join(DB_DIR, "backups");
@@ -1033,6 +1055,12 @@ function readDb(): DatabaseState {
       } catch {}
     }
 
+    if (isSqliteLocalStorageEnabled()) {
+      // Do not silently fall back to an empty database if SQLite is corrupt or unavailable.
+      // A hard failure is safer than allowing the user to overwrite recoverable business data.
+      return normalizeDatabaseState(getLocalSqliteStore().read());
+    }
+
     if (!fs.existsSync(DB_PATH)) {
       const blankDb = createBlankDatabaseState("general");
       fs.writeFileSync(DB_PATH, JSON.stringify(blankDb, null, 2), "utf8");
@@ -1041,11 +1069,12 @@ function readDb(): DatabaseState {
 
     const raw = fs.readFileSync(DB_PATH, "utf8");
     const parsed = JSON.parse(raw);
-    const normalized = normalizeDatabaseState(parsed);
-    
-    return normalized;
+    return normalizeDatabaseState(parsed);
   } catch (error) {
     console.error("Error reading database", error);
+    if (isSqliteLocalStorageEnabled()) {
+      throw new Error("Local SQLite database could not be read safely. Existing data was not replaced.");
+    }
     return createBlankDatabaseState("general");
   }
 }
@@ -1406,7 +1435,11 @@ function writeDb(data: DatabaseState) {
     if (!fs.existsSync(DB_DIR)) {
       fs.mkdirSync(DB_DIR, { recursive: true });
     }
-    fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), "utf8");
+    if (isSqliteLocalStorageEnabled()) {
+      getLocalSqliteStore().write(data);
+    } else {
+      fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), "utf8");
+    }
     // Only enqueue cloud outbox mutations for active Remote Plan subscribers
     try {
       recordLocalWriteOutboxIfRemote(DB_DIR, data);
