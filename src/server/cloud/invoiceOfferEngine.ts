@@ -27,6 +27,8 @@ export type AppliedInvoiceOffer = {
   offerId: string;
   offerName: string;
   offerType: string;
+  targetType: string;
+  targetId: string | null;
   discountAmount: number;
   lineDiscounts: number[];
   eligibleLineIndexes: number[];
@@ -137,6 +139,8 @@ export function calculateInvoiceOffer(
       offerId: offer.id,
       offerName: offer.name,
       offerType: offer.offer_type,
+      targetType: offer.target_type,
+      targetId: offer.target_id,
       discountAmount,
       lineDiscounts,
       eligibleLineIndexes: eligible.map(entry => entry.index),
