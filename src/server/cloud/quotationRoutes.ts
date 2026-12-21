@@ -283,7 +283,7 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
       const terms = typeof body.terms === "string" ? body.terms.trim() : "";
       const expectedUpdatedAt = typeof body.expectedUpdatedAt === "string" ? body.expectedUpdatedAt : "";
-      const validDate = (value: string) => { if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false; const parsed = new Date(value + "T00:00:00Z"); return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value; };
+      const validDate = (value: string) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const parsed = new Date(value + "T00:00:00Z"); return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value; };
       const invalidFields: string[] = [];
       if (!quotationNumber || quotationNumber.length > 80) invalidFields.push("quotationNumber");
       if (!validDate(quotationDate)) invalidFields.push("quotationDate");
