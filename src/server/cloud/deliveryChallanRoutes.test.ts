@@ -1,6 +1,51 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aggregateChallanStockRequirements } from "./deliveryChallanRoutes.ts";
+import express, { type RequestHandler } from "express";
+import type { AddressInfo } from "node:net";
+import { aggregateChallanStockRequirements, createDeliveryChallanRouter } from "./deliveryChallanRoutes.ts";
+import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
+
+const tenantId = "10000000-0000-4000-8000-000000000001";
+const shopId = "20000000-0000-4000-8000-000000000001";
+const userId = "30000000-0000-4000-8000-000000000001";
+const challanId = "70000000-0000-4000-8000-000000000001";
+const itemA = "60000000-0000-4000-8000-000000000001";
+const itemB = "60000000-0000-4000-8000-000000000002";
+const godownId = "50000000-0000-4000-8000-000000000001";
+
+class DispatchClient implements CloudPgClient {
+  readonly calls: string[] = [];
+  released = false;
+
+  async query<Row = unknown>(sql: string, values: readonly unknown[] = []): Promise<CloudQueryResult<Row>> {
+    this.calls.push(sql);
+    let rows: unknown[] = [];
+    if (sql.includes("has_active_tenant_membership") || sql.includes("has_active_shop_membership")) {
+      rows = [{ allowed: true }];
+    } else if (sql.includes("FROM public.shop_memberships")) {
+      rows = [{ role: "shop_owner", permissions: {} }];
+    } else if (sql.startsWith("INSERT INTO public.idempotency_keys")) {
+      rows = [{ id: "idempotency-row" }];
+    } else if (sql.includes("FROM public.delivery_challans WHERE") && sql.includes("FOR UPDATE")) {
+      rows = [{ id: challanId, status: "pending" }];
+    } else if (sql.includes("FROM public.challan_lines l JOIN public.items")) {
+      rows = [
+        { id: "line-a", item_id: itemA, godown_id: godownId, quantity: "5.000", base_unit: "PCS", track_stock: true, purchase_price: "10.00" },
+        { id: "line-b", item_id: itemB, godown_id: godownId, quantity: "3.000", base_unit: "PCS", track_stock: true, purchase_price: "20.00" }
+      ];
+    } else if (sql.includes("SELECT quantity::text FROM public.stock_balances")) {
+      rows = [{ quantity: values[2] === itemA ? "10.000" : "1.000" }];
+    }
+    return { rows: rows as Row[], rowCount: rows.length };
+  }
+
+  release() { this.released = true; }
+}
+
+class DispatchPool implements CloudPgPool {
+  readonly client = new DispatchClient();
+  async connect() { return this.client; }
+}
 
 test("challan dispatch aggregates repeated item and godown lines before checking stock", () => {
   const result = aggregateChallanStockRequirements([
@@ -20,4 +65,38 @@ test("challan dispatch stock requirements are deterministic and empty when every
   assert.deepEqual(aggregateChallanStockRequirements([
     { item_id: "item-z", godown_id: "godown-9", quantity: "1", track_stock: false }
   ]), []);
+});
+
+test("challan dispatch checks every stock balance before making any stock deduction", async () => {
+  const pool = new DispatchPool();
+  const app = express();
+  const testSession: RequestHandler = (_req, res, next) => {
+    res.locals.cloudUserId = userId;
+    next();
+  };
+  app.use(express.json());
+  app.use(createDeliveryChallanRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(500).json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/delivery-challans/${challanId}/dispatch`, {
+      method: "POST",
+      headers: { "idempotency-key": "challan-dispatch-test-0001" }
+    });
+
+    assert.equal(response.status, 409);
+    assert.match((await response.json() as { error: string }).error, /Insufficient stock/);
+    assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.stock_balances SET quantity=quantity-")), false);
+    assert.equal(pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.stock_movements")), false);
+    assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.delivery_challans SET status='dispatched'")), false);
+    assert.equal(pool.client.calls.at(-1), "COMMIT");
+    assert.equal(pool.client.released, true);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
 });
