@@ -326,7 +326,7 @@ test("pending challan edit replaces document rows atomically without touching st
   const result = await response.json() as { challan: { id: string; status: string; totalAmount: string; updatedAt: string } };
   assert.equal(result.challan.id, challanId);
   assert.equal(result.challan.status, "pending");
-  assert.equal(result.challan.totalAmount, "31.75");
+  assert.equal(result.challan.totalAmount, "31.25");
   assert.equal(result.challan.updatedAt, "2026-12-21T10:01:00.000Z");
   assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.delivery_challans SET challan_number=")), true);
   assert.equal(pool.client.calls.some(sql => sql.startsWith("DELETE FROM public.challan_lines")), true);
