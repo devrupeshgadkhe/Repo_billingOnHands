@@ -170,7 +170,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     const invoiceId=invoice.rows[0]?.id;if(!invoiceId)throw new Error("Invoice could not be posted.");
     if(appliedOffer){
      await client.query("INSERT INTO public.invoice_applied_offers(tenant_id,shop_id,invoice_id,offer_id,offer_name_snapshot,offer_type_snapshot,target_snapshot,benefit_snapshot,discount_amount,awarded_items_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,'[]'::jsonb)",
-      [tenantId,shopId,invoiceId,appliedOffer.offerId,appliedOffer.offerName,appliedOffer.offerType,JSON.stringify({targetType:offerRowsTargetType(appliedOffer.offerType),eligibleLineIndexes:appliedOffer.eligibleLineIndexes}),JSON.stringify({discountAmount:appliedOffer.discountAmount,lineDiscounts:appliedOffer.lineDiscounts}),appliedOffer.discountAmount.toFixed(2)]);
+      [tenantId,shopId,invoiceId,appliedOffer.offerId,appliedOffer.offerName,appliedOffer.offerType,JSON.stringify({targetType:appliedOffer.targetType,targetId:appliedOffer.targetId,eligibleLineIndexes:appliedOffer.eligibleLineIndexes}),JSON.stringify({discountAmount:appliedOffer.discountAmount,lineDiscounts:appliedOffer.lineDiscounts}),appliedOffer.discountAmount.toFixed(2)]);
     }
     const savedLines=[];
     for(let index=0;index<prepared.length;index++){
