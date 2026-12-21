@@ -8,18 +8,19 @@ type Quotation={id:string;quotation_number:string;quotation_date:string;valid_un
 type Line={itemId:string;itemName:string;hsn:string;quantity:string;unit:string;unitPrice:string;discountAmount:string;gstRate:string};
 type Props={tenantId:string;shopId:string};
 const today=()=>new Date().toLocaleDateString("en-CA");
+const dateAfterDays=(days:number)=>{const d=new Date();d.setDate(d.getDate()+days);return d.toLocaleDateString("en-CA");};
 const emptyLine=():Line=>({itemId:"",itemName:"",hsn:"",quantity:"1",unit:"PCS",unitPrice:"0",discountAmount:"0",gstRate:"0"});
 export default function CloudQuotations({tenantId,shopId}:Props){
  const base="/api/v2/tenants/"+tenantId+"/shops/"+shopId;
  const [items,setItems]=useState<Item[]>([]),[parties,setParties]=useState<Party[]>([]),[quotations,setQuotations]=useState<Quotation[]>([]);
- const [quotationNumber,setQuotationNumber]=useState("QTN-"+Date.now().toString().slice(-7)),[quotationDate,setQuotationDate]=useState(today()),[validUntil,setValidUntil]=useState(""),[partyId,setPartyId]=useState(""),[notes,setNotes]=useState(""),[terms,setTerms]=useState("");
+ const [quotationNumber,setQuotationNumber]=useState("QTN-"+Date.now().toString().slice(-7)),[quotationDate,setQuotationDate]=useState(today()),[validUntil,setValidUntil]=useState(dateAfterDays(15)),[partyId,setPartyId]=useState(""),[notes,setNotes]=useState(""),[terms,setTerms]=useState("");
  const [lines,setLines]=useState<Line[]>([emptyLine()]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[success,setSuccess]=useState("");
  const total=useMemo(()=>lines.reduce((sum,line)=>{const gross=Number(line.quantity||0)*Number(line.unitPrice||0),discount=Number(line.discountAmount||0),taxable=Math.max(0,gross-discount);return sum+taxable+taxable*Number(line.gstRate||0)/100;},0),[lines]);
  const refresh=async()=>{setBusy(true);setError("");try{const [i,p,q]=await Promise.all([getJson<{items:Item[]}>(base+"/items"),getJson<{items:Party[]}>(base+"/parties?type=customer"),getJson<{items:Quotation[]}>(base+"/quotations")]);setItems(i.items||[]);setParties(p.items||[]);setQuotations(q.items||[]);if(!partyId&&p.items?.[0])setPartyId(p.items[0].id);}catch(e){setError(e instanceof Error?e.message:"Unable to load quotations.");}finally{setBusy(false);}};
  useEffect(()=>{void refresh();},[tenantId,shopId]);
  const changeLine=(index:number,patch:Partial<Line>)=>setLines(old=>old.map((line,i)=>i===index?{...line,...patch}:line));
  const chooseItem=(index:number,id:string)=>{const item=items.find(x=>x.id===id);changeLine(index,item?{itemId:id,itemName:item.name,hsn:item.hsn||"",unit:item.baseUnit||"PCS",unitPrice:item.salePrice||"0",gstRate:item.gstRate||"0"}:{itemId:""});};
- const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");setSuccess("");try{const result=await postJson<{quotation:{quotationNumber:string;totalAmount:string}}>(base+"/quotations",{quotationNumber,quotationDate,validUntil:validUntil||null,partyId:partyId||null,notes,terms,lines});setSuccess("Quotation "+result.quotation.quotationNumber+" saved · Total ₹"+result.quotation.totalAmount);setQuotationNumber("QTN-"+Date.now().toString().slice(-7));setLines([emptyLine()]);setNotes("");setTerms("");await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to save quotation.");}finally{setBusy(false);}};
+ const submit=async(e:React.FormEvent)=>{e.preventDefault();if(!partyId){setError("Select a customer before saving the quotation.");return;}if(!lines.some(line=>line.itemId)){setError("Add at least one product from the catalog.");return;}setBusy(true);setError("");setSuccess("");try{const result=await postJson<{quotation:{quotationNumber:string;totalAmount:string}}>(base+"/quotations",{quotationNumber,quotationDate,validUntil:validUntil||null,partyId:partyId||null,notes,terms,lines});setSuccess("Quotation "+result.quotation.quotationNumber+" saved · Total ₹"+result.quotation.totalAmount);setQuotationNumber("QTN-"+Date.now().toString().slice(-7));setLines([emptyLine()]);setNotes("");setTerms("");await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to save quotation.");}finally{setBusy(false);}};
  return <div className="cw-content">
   <div className="cw-section"><div><h2>Quotations</h2><p>Create and track estimates before converting them to sales invoices.</p></div><button className="cw-refresh" onClick={()=>void refresh()} disabled={busy}><RefreshCw size={17}/></button></div>
   {error&&<div className="cw-error"><AlertCircle size={16}/>{error}</div>}{success&&<div className="cw-success"><CheckCircle2 size={16}/>{success}</div>}
@@ -27,7 +28,7 @@ export default function CloudQuotations({tenantId,shopId}:Props){
    <label>Quotation number<input required maxLength={80} value={quotationNumber} onChange={e=>setQuotationNumber(e.target.value)}/></label>
    <label>Date<input required type="date" value={quotationDate} onChange={e=>setQuotationDate(e.target.value)}/></label>
    <label>Valid until<input type="date" min={quotationDate} value={validUntil} onChange={e=>setValidUntil(e.target.value)}/></label>
-   <label>Customer<select value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Walk-in / not selected</option>{parties.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+   <label>Customer<select required value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Walk-in / not selected</option>{parties.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
    <div className="cw-wide"><h3>Quotation items</h3></div>
    {lines.map((line,index)=><React.Fragment key={index}>
     <label>Product<select value={line.itemId} onChange={e=>chooseItem(index,e.target.value)}><option value="">Custom line</option>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
