@@ -120,3 +120,31 @@ test("quotation creation requires a customer party and at least one catalog item
   assert.equal(noCatalogItem.status, 400);
   assert.equal(noCatalogItem.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotations")), false);
 });
+
+test("quotation creation persists extra charges and applies overall discount to the total", async () => {
+  const result = await request("POST", quotationPath, {
+    ...validDraft,
+    discountAmount: "10.00",
+    extraCharges: [{ title: "Freight", amount: "20.00" }]
+  }, "shop_owner");
+  assert.equal(result.status, 201);
+  assert.equal((result.body as any).quotation.subtotal, "100.00");
+  assert.equal((result.body as any).quotation.discountTotal, "10.00");
+  assert.equal((result.body as any).quotation.extraChargesTotal, "20.00");
+  assert.equal((result.body as any).quotation.totalAmount, "115.00");
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotation_charges")), true);
+});
+
+test("quotation creation rejects invalid extra charges and excessive overall discount", async () => {
+  const invalidCharge = await request("POST", quotationPath, {
+    ...validDraft, extraCharges: [{ title: "", amount: "10" }]
+  }, "shop_owner");
+  assert.equal(invalidCharge.status, 400);
+  assert.equal(invalidCharge.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotations")), false);
+
+  const excessiveDiscount = await request("POST", quotationPath, {
+    ...validDraft, discountAmount: "101"
+  }, "shop_owner");
+  assert.equal(excessiveDiscount.status, 400);
+  assert.equal(excessiveDiscount.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.quotations")), false);
+});
