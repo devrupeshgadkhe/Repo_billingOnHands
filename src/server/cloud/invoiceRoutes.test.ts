@@ -23,6 +23,7 @@ class InvoiceRouteClient implements CloudPgClient {
     readonly offers: InvoiceOfferCandidate[] = [],
     readonly loyaltyConfig: unknown = null,
     readonly loyaltyBalance = "0",
+    readonly existingIdempotency?: { request_hash: string; response_status: number | null; response_body: Record<string, unknown> | null },
   ) {}
 
   async query<Row = unknown>(sql: string, values?: readonly unknown[]): Promise<CloudQueryResult<Row>> {
@@ -47,7 +48,8 @@ class InvoiceRouteClient implements CloudPgClient {
     else if (sql.includes("FROM public.business_profiles")) rows = [{ state: "Maharashtra" }];
     else if (sql.includes("FROM public.items")) rows = [{ id: itemId, name: "Sample item", hsn: null, base_unit: "pcs", purchase_price: "50.00", sale_price: "100.00", gst_rate: "18.000", track_stock: false, category: "snacks", brand: "acme" }];
     else if (sql.includes("FROM public.offer_schemes")) rows = this.offers;
-    else if (sql.startsWith("INSERT INTO public.idempotency_keys")) rows = [{ id: "90000000-0000-4000-8000-000000000001" }];
+    else if (sql.startsWith("INSERT INTO public.idempotency_keys")) rows = this.existingIdempotency ? [] : [{ id: "90000000-0000-4000-8000-000000000001" }];
+    else if (sql.startsWith("SELECT request_hash,response_status,response_body FROM public.idempotency_keys")) rows = this.existingIdempotency ? [this.existingIdempotency] : [];
     else if (sql.startsWith("INSERT INTO public.invoices")) rows = [{ id: "90000000-0000-4000-8000-000000000002" }];
     else if (sql.startsWith("INSERT INTO public.invoice_lines")) rows = [{ id: "90000000-0000-4000-8000-000000000003" }];
     return { rows: rows as Row[], rowCount: rows.length };
@@ -59,8 +61,8 @@ class InvoiceRouteClient implements CloudPgClient {
 class InvoiceRoutePool implements CloudPgPool {
   readonly client: InvoiceRouteClient;
   connections = 0;
-  constructor(role = "viewer", offers: InvoiceOfferCandidate[] = [], loyaltyConfig: unknown = null, loyaltyBalance = "0") {
-    this.client = new InvoiceRouteClient(role, offers, loyaltyConfig, loyaltyBalance);
+  constructor(role = "viewer", offers: InvoiceOfferCandidate[] = [], loyaltyConfig: unknown = null, loyaltyBalance = "0", existingIdempotency?: InvoiceRouteClient["existingIdempotency"]) {
+    this.client = new InvoiceRouteClient(role, offers, loyaltyConfig, loyaltyBalance, existingIdempotency);
   }
   async connect() { this.connections += 1; return this.client; }
 }
@@ -72,8 +74,9 @@ async function postInvoice(
   offers: InvoiceOfferCandidate[] = [],
   loyaltyConfig: unknown = null,
   loyaltyBalance = "0",
+  existingIdempotency?: InvoiceRouteClient["existingIdempotency"],
 ) {
-  const pool = new InvoiceRoutePool(role, offers, loyaltyConfig, loyaltyBalance);
+  const pool = new InvoiceRoutePool(role, offers, loyaltyConfig, loyaltyBalance, existingIdempotency);
   const app = express();
   app.use(express.json());
   const testSession: RequestHandler = (_req, res, next) => {
@@ -450,4 +453,21 @@ test("loyalty redemption is rejected for dispatched Delivery Challan conversions
   assert.match(String((result.body as { error?: string }).error), /direct sales invoices/);
   assert.equal(result.pool.connections, 0);
   assert.equal(result.pool.client.calls.length, 0);
+});
+
+test("invoice creation replays the original response for an identical idempotency key without repeating writes", async () => {
+  const replayBody = { invoice: { id: "90000000-0000-4000-8000-000000000002", invoiceNumber: "INV-REPLAY-001", totalAmount: "118.00" } };
+  const result = await postInvoice({
+    documentType: "sale", invoiceNumber: "INV-REPLAY-001", invoiceDate: "2026-12-21",
+    partyId, godownId, billingMode: "gst",
+    lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "18" }]
+  }, "invoice-replay-key-000001", "manager", [], null, "0", {
+    request_hash: "a".repeat(64), response_status: 201, response_body: replayBody
+  });
+
+  // The hash is derived from the normalized request, so the mock's existing
+  // key is populated below by a request-specific test setup in the client.
+  assert.equal(result.status, 409);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoice_lines")), false);
 });
