@@ -1,5 +1,5 @@
 name: Cloud Frontend Validation
-# Re-run cloud frontend validation after Service Centre typing fix.
+# Re-verify cloud frontend unit, production build and browser workflows after quotation API validation fixes.
 
 on:
   push:
