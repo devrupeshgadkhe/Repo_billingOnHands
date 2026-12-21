@@ -45,7 +45,7 @@ test("offer date window is inclusive and rejects dates outside the window", () =
 });
 
 test("maximum discount cap and eligible subtotal prevent over-discounting", () => {
-  const result = calculateInvoiceOffer([offer({ discount_value: "90", maximum_discount: "25" })], [line("a", 20)], "2026-12-21");
+  const result = calculateInvoiceOffer([offer({ offer_type: "flat_discount", discount_type: "flat", discount_value: "90", maximum_discount: "25" })], [line("a", 20)], "2026-12-21");
   assert.ok(result);
   assert.equal(result.discountAmount, 20);
 });
