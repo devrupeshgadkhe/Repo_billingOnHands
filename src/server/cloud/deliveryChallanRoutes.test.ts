@@ -101,9 +101,10 @@ test("challan dispatch checks every stock balance before making any stock deduct
   }
 });
 
-test("delivery challan total includes additional charges with currency rounding", () => {
-  assert.equal(calculateDeliveryChallanTotal(100, 5, [{ amount: "12.50" }, { amount: "2.25" }]), 119.75);
+test("delivery challan total includes additional and legacy header charges with currency rounding", () => {
+  assert.equal(calculateDeliveryChallanTotal(100, 5, [{ amount: "12.50" }, { amount: "2.25" }], ["3.00", "4.00"]), 126.75);
   assert.equal(calculateDeliveryChallanTotal(100, 5, []), 105);
+  assert.equal(calculateDeliveryChallanTotal(100, 5, [], ["3.00", "4.00"]), 112);
 });
 
 test("optional challan party and delivery text rejects non-strings and oversized values", () => {
