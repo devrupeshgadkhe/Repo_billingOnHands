@@ -411,3 +411,43 @@ test("loyalty redemption is rejected when the shop loyalty program is disabled",
   assert.match(String((result.body as { error?: string }).error), /Loyalty is disabled/);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices")), false);
 });
+
+test("loyalty redemption allocates a one-cent discount deterministically across multiple lines", async () => {
+  const config = { enabled: true, pointsPer100Rupees: 0, redemptionRate: 0.01, minPointsToRedeem: 1, maxRedemptionPercentage: 50, expiryDays: 365 };
+  const result = await postInvoice({
+    documentType: "sale", invoiceNumber: "INV-LOYALTY-ROUND-001", invoiceDate: "2026-12-21",
+    partyId, godownId, billingMode: "gst", pointsToRedeem: "1",
+    lines: [
+      { itemId, quantity: "1", unitPrice: "1.00", discountAmount: "0", gstRate: "18" },
+      { itemId, quantity: "1", unitPrice: "2.00", discountAmount: "0", gstRate: "18" }
+    ]
+  }, "invoice-loyalty-round-0001", "manager", [], config, "10.000");
+
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  const invoice = (result.body as { invoice: Record<string, unknown> }).invoice;
+  assert.equal(invoice.discountTotal, "0.01");
+  assert.equal(invoice.taxTotal, "0.54");
+  assert.equal(invoice.totalAmount, "3.53");
+
+  const lineInserts = result.pool.client.statements.filter(entry => entry.sql.startsWith("INSERT INTO public.invoice_lines"));
+  assert.equal(lineInserts.length, 2);
+  assert.equal(lineInserts[0]?.values?.[12], "1.00");
+  assert.equal(lineInserts[1]?.values?.[12], "1.99");
+  assert.equal(lineInserts[0]?.values?.[13], "0.18");
+  assert.equal(lineInserts[1]?.values?.[13], "0.36");
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
+});
+
+test("loyalty redemption is rejected for dispatched Delivery Challan conversions before database access", async () => {
+  const result = await postInvoice({
+    documentType: "sale", invoiceNumber: "INV-LOYALTY-CHALLAN-001", invoiceDate: "2026-12-21",
+    partyId, godownId, billingMode: "gst", sourceChallanId: "70000000-0000-4000-8000-000000000001",
+    pointsToRedeem: "10",
+    lines: [{ itemId, quantity: "1", unitPrice: "100", discountAmount: "0", gstRate: "0" }]
+  }, "invoice-loyalty-challan-0001");
+
+  assert.equal(result.status, 400);
+  assert.match(String((result.body as { error?: string }).error), /direct sales invoices/);
+  assert.equal(result.pool.connections, 0);
+  assert.equal(result.pool.client.calls.length, 0);
+});
