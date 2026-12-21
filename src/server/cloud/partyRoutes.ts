@@ -165,6 +165,104 @@ export function createPartyRouter(pool: CloudPgPool, sessionMiddleware: RequestH
     }
   });
 
+
+  router.post("/tenants/:tenantId/shops/:shopId/parties/:partyId/loyalty/adjustments", async (req, res, next) => {
+    try {
+      const { tenantId, shopId, partyId } = req.params;
+      if (!UUID_PATTERN.test(tenantId) || !UUID_PATTERN.test(shopId) || !UUID_PATTERN.test(partyId)) {
+        res.status(400).json({ error: "Valid tenant, shop and party IDs are required." }); return;
+      }
+      const idempotencyKey = req.get("idempotency-key");
+      if (!idempotencyKey || !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+        res.status(400).json({ error: "A valid Idempotency-Key header is required." }); return;
+      }
+      const body = req.body as Record<string, unknown> | null;
+      if (!body || typeof body !== "object" || Array.isArray(body) ||
+          Object.keys(body).some(key => !["pointsDelta", "description"].includes(key))) {
+        res.status(400).json({ error: "A valid loyalty adjustment is required." }); return;
+      }
+      const pointsDelta = String(body.pointsDelta ?? "");
+      const description = typeof body.description === "string" ? body.description.trim() : "";
+      if (!/^-?(?:0|[1-9]\d{0,14})(?:\.\d{1,3})?$/.test(pointsDelta) ||
+          !Number.isFinite(Number(pointsDelta)) || Number(pointsDelta) === 0 ||
+          !description || description.length > 500) {
+        res.status(400).json({ error: "Points adjustment must be non-zero (up to 3 decimals) and include a reason of at most 500 characters." }); return;
+      }
+      const canonical = JSON.stringify({ partyId, pointsDelta, description });
+      const requestHash = createHash("sha256").update(canonical).digest("hex");
+      const userId = String(res.locals.cloudUserId);
+      const result = await withAuthorizedShopTransaction(
+        pool, { userId, tenantId, shopId }, "party.manage",
+        async client => {
+          await client.query(
+            "DELETE FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 AND expires_at<=clock_timestamp()",
+            [tenantId, shopId, idempotencyKey]
+          );
+          const reservation = await client.query<{ id: string }>(
+            "INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) " +
+            "VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours') " +
+            "ON CONFLICT(tenant_id,shop_id,idempotency_key) DO NOTHING RETURNING id",
+            [tenantId, shopId, idempotencyKey, requestHash]
+          );
+          if (!reservation.rows[0]) {
+            const prior = await client.query<{ request_hash: string; response_status: number | null; response_body: Record<string, unknown> | null }>(
+              "SELECT request_hash,response_status,response_body FROM public.idempotency_keys WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3 FOR UPDATE",
+              [tenantId, shopId, idempotencyKey]
+            );
+            const existing = prior.rows[0];
+            if (!existing || existing.request_hash !== requestHash) {
+              return { status: 409, body: { error: "Idempotency key was already used for a different request." } };
+            }
+            if (existing.response_status && existing.response_body) {
+              return { status: existing.response_status, body: existing.response_body };
+            }
+            return { status: 409, body: { error: "A request with this idempotency key is still processing." } };
+          }
+
+          const party = await client.query<{ id: string; name: string; party_type: string }>(
+            "SELECT id,name,party_type FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true FOR UPDATE",
+            [tenantId, shopId, partyId]
+          );
+          const customer = party.rows[0];
+          if (!customer || !["customer", "both"].includes(customer.party_type)) {
+            return { status: 404, body: { error: "Active customer was not found for this shop." } };
+          }
+          const balanceResult = await client.query<{ balance: string }>(
+            "SELECT COALESCE(SUM(points_delta),0)::text AS balance FROM public.loyalty_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND party_id=$3",
+            [tenantId, shopId, partyId]
+          );
+          const balance = Number(balanceResult.rows[0]?.balance ?? 0);
+          const nextBalance = balance + Number(pointsDelta);
+          if (!Number.isFinite(nextBalance) || nextBalance < 0) {
+            return { status: 409, body: { error: "Loyalty adjustment cannot make the customer balance negative.", balance: String(balance) } };
+          }
+          const inserted = await client.query<{ id: string; entry_date: string }>(
+            "INSERT INTO public.loyalty_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,points_delta,points_balance_after,description,actor_user_id) " +
+            "VALUES($1,$2,$3,CURRENT_DATE,'adjustment',$4,$5,$6,$7) RETURNING id,entry_date",
+            [tenantId, shopId, partyId, pointsDelta, nextBalance.toFixed(3), description, userId]
+          );
+          const ledger = inserted.rows[0];
+          if (!ledger) throw new Error("Loyalty adjustment was not recorded.");
+          const responseBody = {
+            adjustment: { id: ledger.id, entryDate: ledger.entry_date, pointsDelta, balance: nextBalance.toFixed(3), description }
+          };
+          await client.query(
+            "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) " +
+            "VALUES($1,$2,$3,'party.loyalty.adjusted','party',$4,$5::jsonb,$6)",
+            [tenantId, shopId, userId, partyId, JSON.stringify(responseBody.adjustment), randomUUID()]
+          );
+          await client.query(
+            "UPDATE public.idempotency_keys SET response_status=201,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",
+            [tenantId, shopId, idempotencyKey, JSON.stringify(responseBody)]
+          );
+          return { status: 201, body: responseBody };
+        }
+      );
+      res.setHeader("Cache-Control", "no-store");
+      res.status(result.status).json(result.body);
+    } catch (error) { next(error); }
+  });
+
   router.post("/tenants/:tenantId/shops/:shopId/parties", async (req, res, next) => {
     try {
       const { tenantId, shopId } = req.params;
