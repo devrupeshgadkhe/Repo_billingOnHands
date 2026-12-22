@@ -798,7 +798,7 @@ export async function getLatestShopSnapshotInTransaction(
   if (device.rows[0].status !== "active") return { status: 403, body: { error: "This sync device is not active.", code: "DEVICE_INACTIVE" } };
 
   const result = await client.query<{
-    migration_run_id: string; source_checksum: string; entity_counts: Record<string, number>;
+    migration_run_id: string; source_checksum: string; entity_counts: Record<string, number> | null;
     payload: Record<string, unknown>; sync_seq_at_snapshot: string | number;
   }>(
     "SELECT migration_run_id, source_checksum, entity_counts, payload, sync_seq_at_snapshot " +
@@ -812,8 +812,25 @@ export async function getLatestShopSnapshotInTransaction(
     return { status: 500, body: { error: "The stored cloud snapshot is invalid.", code: "SNAPSHOT_INVALID" } };
   }
   const checksum = sha256Hex(snapshot.payload);
-  if (checksum !== snapshot.source_checksum) {
+  if (!/^[a-f0-9]{64}$/i.test(snapshot.source_checksum) || checksum !== snapshot.source_checksum) {
     return { status: 409, body: { error: "The stored cloud snapshot failed checksum verification.", code: "SNAPSHOT_CHECKSUM_MISMATCH" } };
+  }
+  const computedCounts = computeSnapshotEntityCounts(snapshot.payload);
+  const storedCounts = snapshot.entity_counts;
+  const countsMatch =
+    storedCounts !== null &&
+    typeof storedCounts === "object" &&
+    !Array.isArray(storedCounts) &&
+    Object.keys(computedCounts).length === Object.keys(storedCounts).length &&
+    Object.entries(computedCounts).every(([key, count]) =>
+      Number.isSafeInteger(storedCounts[key]) && storedCounts[key] === count
+    );
+  if (!countsMatch) {
+    return { status: 409, body: { error: "The stored cloud snapshot entity counts failed reconciliation.", code: "SNAPSHOT_RECONCILIATION_MISMATCH" } };
+  }
+  const syncSeq = Number(snapshot.sync_seq_at_snapshot);
+  if (!Number.isSafeInteger(syncSeq) || syncSeq < 1) {
+    return { status: 409, body: { error: "The stored cloud snapshot cursor is invalid.", code: "SNAPSHOT_CURSOR_INVALID" } };
   }
   return {
     status: 200,
@@ -821,8 +838,8 @@ export async function getLatestShopSnapshotInTransaction(
       snapshot: snapshot.payload,
       migrationRunId: snapshot.migration_run_id,
       sourceChecksum: checksum,
-      entityCounts: snapshot.entity_counts,
-      syncSeq: Number(snapshot.sync_seq_at_snapshot)
+      entityCounts: computedCounts,
+      syncSeq
     }
   };
 }
