@@ -90,6 +90,11 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await expect(page.getByText(/Quotation QTN-E2E-001 saved/)).toBeVisible();
   await expect(page.locator(".cw-table").getByText("QTN-E2E-001")).toBeVisible();
   await expect(page.locator(".cw-table").getByText("Test Customer")).toBeVisible();
+  console.log("[quotation-e2e] phase: view quotation details");
+  await page.getByRole("button", { name: "View QTN-E2E-001" }).click();
+  await expect(page.getByRole("region", { name: "Quotation details" })).toContainText("Test Product");
+  await expect(page.getByRole("region", { name: "Quotation details" })).toContainText("105.00");
+  await page.getByRole("button", { name: "Close details" }).click();
   console.log("[quotation-e2e] phase: edit quotation");
   await page.getByRole("button", { name: "Edit QTN-E2E-001" }).click();
   await expect(page.getByRole("button", { name: "Update quotation" })).toBeVisible();
