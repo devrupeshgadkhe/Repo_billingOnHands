@@ -9,6 +9,10 @@ ALTER TABLE public.payment_allocations
   ADD CONSTRAINT payment_allocations_reversal_identity_key
   UNIQUE (tenant_id, shop_id, id, payment_id, invoice_id);
 
+COMMENT ON CONSTRAINT payment_allocations_reversal_identity_key
+  ON public.payment_allocations IS
+  'Composite identity used to prove that a payment allocation reversal references the same tenant, shop, payment and invoice.';
+
 CREATE TABLE public.payment_reversals (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
