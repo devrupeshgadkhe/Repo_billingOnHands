@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
 import { Pool } from "pg";
+import { planMigrationHistoryReconciliation } from "./migrationHistory.ts";
 
 dotenv.config({ override: true });
 
@@ -71,17 +72,40 @@ async function main() {
     );
     await pool.query("REVOKE ALL ON TABLE boh_migrations.schema_migrations FROM PUBLIC");
 
-    // Upgrade migration history written by older runner versions, then remove
-    // its unscoped public-schema table from the application's RLS inventory.
-    await pool.query(
-      "DO $migration_history$ BEGIN " +
-        "IF to_regclass('public._boh_schema_migrations') IS NOT NULL THEN " +
-        "INSERT INTO boh_migrations.schema_migrations(filename, applied_at) " +
-        "SELECT filename, applied_at FROM public._boh_schema_migrations " +
-        "ON CONFLICT (filename) DO NOTHING; " +
-        "DROP TABLE public._boh_schema_migrations; " +
-        "END IF; END $migration_history$"
+    // Reconcile legacy history without destructive DDL. The public table is
+    // retained until an operator explicitly resolves the historical mismatch.
+    const legacyExists = await pool.query<{ exists: boolean }>(
+      "SELECT to_regclass('public._boh_schema_migrations') IS NOT NULL AS exists"
     );
+    if (legacyExists.rows[0]?.exists) {
+      const [legacyRes, canonicalRes] = await Promise.all([
+        pool.query<{ filename: string }>(
+          "SELECT filename FROM public._boh_schema_migrations ORDER BY filename"
+        ),
+        pool.query<{ filename: string }>(
+          "SELECT filename FROM boh_migrations.schema_migrations ORDER BY filename"
+        ),
+      ]);
+      const plan = planMigrationHistoryReconciliation(
+        files,
+        canonicalRes.rows.map(row => row.filename),
+        legacyRes.rows.map(row => row.filename),
+      );
+
+      for (const filename of plan.importLegacy) {
+        await pool.query(
+          "INSERT INTO boh_migrations.schema_migrations(filename, applied_at) " +
+          "SELECT filename, applied_at FROM public._boh_schema_migrations WHERE filename=$1 " +
+          "ON CONFLICT (filename) DO NOTHING",
+          [filename],
+        );
+      }
+      if (plan.importLegacy.length > 0) {
+        console.log(`Imported ${plan.importLegacy.length} validated legacy migration history entries.`);
+      } else {
+        console.log("Legacy migration history is consistent; retaining the legacy table unchanged.");
+      }
+    }
 
     const appliedRes = await pool.query<{ filename: string }>(
       "SELECT filename FROM boh_migrations.schema_migrations"
