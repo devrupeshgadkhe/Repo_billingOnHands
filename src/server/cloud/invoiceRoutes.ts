@@ -429,7 +429,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
    if(Object.keys(body).some(k=>!["reversalDate","amount","reason"].includes(k))){res.status(400).json({error:"Reversal contains unsupported properties."});return;}
    const reversalDate=typeof body.reversalDate==="string"?body.reversalDate:"",amount=String(body.amount??""),reason=typeof body.reason==="string"?body.reason.trim():"";
    if(!isValidIsoDate(reversalDate)||!MONEY.test(amount)||parsePositiveMoneyCents(amount)===null||reason.length<3||reason.length>500){res.status(400).json({error:"A valid reversal date, positive amount and reason (3–500 characters) are required."});return;}
-   const canonical={reversalDate,amount,reason},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
+   const canonical={paymentId,reversalDate,amount,reason},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
    const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"payment.reverse",async client=>{
     const schema=await client.query<{available:boolean}>("SELECT to_regclass('public.payment_reversals') IS NOT NULL AND to_regclass('public.payment_allocation_reversals') IS NOT NULL AS available");
     if(schema.rows[0]?.available!==true)return{status:503,body:{error:"Payment reversal is not enabled until the cloud database migration is applied."}};
