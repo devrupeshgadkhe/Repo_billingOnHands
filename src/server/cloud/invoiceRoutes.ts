@@ -351,9 +351,15 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     if(!membership.rows[0]||!hasShopCapability(membership.rows[0].role,membership.rows[0].permissions,paymentCapability)){
      return{status:403,body:{error:"Payment permission is required to view this invoice's payment history."}};
     }
-    const rows=await client.query(
-     "SELECT p.id,p.payment_date,p.direction,p.amount::text,p.payment_mode,p.reference_number,p.notes,p.created_at,pa.allocated_amount::text FROM public.payment_allocations pa JOIN public.payments p ON p.tenant_id=pa.tenant_id AND p.shop_id=pa.shop_id AND p.id=pa.payment_id WHERE pa.tenant_id=$1 AND pa.shop_id=$2 AND pa.invoice_id=$3 ORDER BY p.payment_date DESC,p.created_at DESC,p.id DESC",
-     [tenantId,shopId,invoiceId]);
+    const reversalSchema=await client.query<{available:boolean}>(
+     "SELECT to_regclass('public.payment_reversals') IS NOT NULL AND to_regclass('public.payment_allocation_reversals') IS NOT NULL AS available");
+    const rows=reversalSchema.rows[0]?.available
+     ?await client.query(
+      "SELECT p.id,p.payment_date::text,p.direction,p.amount::text,p.payment_mode,p.reference_number,p.notes,p.created_at,pa.id AS allocation_id,pa.allocated_amount::text,COALESCE(sum(par.allocated_amount),0)::numeric(18,2)::text AS reversed_allocated_amount,(pa.allocated_amount-COALESCE(sum(par.allocated_amount),0))::numeric(18,2)::text AS net_allocated_amount,COALESCE(json_agg(json_build_object('id',pr.id,'reversal_date',pr.reversal_date::text,'amount',par.allocated_amount::text,'reason',pr.reason) ORDER BY pr.reversal_date,pr.created_at,pr.id) FILTER(WHERE pr.id IS NOT NULL),'[]'::json) AS reversals FROM public.payment_allocations pa JOIN public.payments p ON p.tenant_id=pa.tenant_id AND p.shop_id=pa.shop_id AND p.id=pa.payment_id LEFT JOIN public.payment_allocation_reversals par ON par.tenant_id=pa.tenant_id AND par.shop_id=pa.shop_id AND par.payment_allocation_id=pa.id LEFT JOIN public.payment_reversals pr ON pr.tenant_id=par.tenant_id AND pr.shop_id=par.shop_id AND pr.id=par.payment_reversal_id WHERE pa.tenant_id=$1 AND pa.shop_id=$2 AND pa.invoice_id=$3 GROUP BY p.id,pa.id ORDER BY p.payment_date DESC,p.created_at DESC,p.id DESC",
+      [tenantId,shopId,invoiceId])
+     :await client.query(
+      "SELECT p.id,p.payment_date::text,p.direction,p.amount::text,p.payment_mode,p.reference_number,p.notes,p.created_at,pa.id AS allocation_id,pa.allocated_amount::text,'0.00'::text AS reversed_allocated_amount,pa.allocated_amount::text AS net_allocated_amount,'[]'::json AS reversals FROM public.payment_allocations pa JOIN public.payments p ON p.tenant_id=pa.tenant_id AND p.shop_id=pa.shop_id AND p.id=pa.payment_id WHERE pa.tenant_id=$1 AND pa.shop_id=$2 AND pa.invoice_id=$3 ORDER BY p.payment_date DESC,p.created_at DESC,p.id DESC",
+      [tenantId,shopId,invoiceId]);
     return{status:200,body:{items:rows.rows}};
    });
    res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
