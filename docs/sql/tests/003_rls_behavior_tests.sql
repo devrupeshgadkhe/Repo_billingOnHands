@@ -8,7 +8,7 @@ DECLARE
     'tenants','app_users','tenant_memberships','shops','shop_memberships','shop_install_metadata',
     'business_profiles','shop_settings','parties','items','item_barcodes',
     'item_batches','godowns','stock_balances','stock_movements','invoices',
-    'invoice_lines','invoice_charges','payments','payment_allocations',
+    'invoice_lines','invoice_charges','payments','payment_allocations','payment_reversals','payment_allocation_reversals',
     'misc_transactions','restaurant_tables','restaurant_orders',
     'restaurant_order_lines','service_jobs','service_job_lines','service_warranty_claims','liquor_item_profiles','liquor_rate_cards',
     'liquor_rate_card_lines','liquor_purchase_receipts','liquor_purchase_lines',
