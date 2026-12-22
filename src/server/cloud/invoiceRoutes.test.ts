@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
-import { challanLinesMatchInvoice, createInvoiceRouter, formatMoneyCents, isValidIsoDate, parseMoneyCents, parsePositiveMoneyCents, shouldCheckInvoiceStockAvailability, shouldPostInvoiceStock } from "./invoiceRoutes.ts";
+import { challanLinesMatchInvoice, createInvoiceRouter, formatMoneyCents, formatSignedMoneyCents, isValidIsoDate, parseMoneyCents, parsePositiveMoneyCents, shouldCheckInvoiceStockAvailability, shouldPostInvoiceStock } from "./invoiceRoutes.ts";
 import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
 import type { InvoiceOfferCandidate } from "./invoiceOfferEngine.ts";
 
@@ -692,6 +692,14 @@ test("positive payment money parsing rejects zero and preserves exact cents", ()
   assert.equal(parsePositiveMoneyCents("12.30"), 1230n);
   assert.equal(parsePositiveMoneyCents("1.001"), null);
   assert.equal(parsePositiveMoneyCents("-0.01"), null);
+});
+
+test("signed report money formatting preserves exact cents for negative and large totals", () => {
+  assert.equal(formatSignedMoneyCents(0n), "0.00");
+  assert.equal(formatSignedMoneyCents(1n), "0.01");
+  assert.equal(formatSignedMoneyCents(-1n), "-0.01");
+  assert.equal(formatSignedMoneyCents(-123456789012345678n), "-1234567890123456.78");
+  assert.equal(formatSignedMoneyCents(999999999999999999n), "9999999999999999.99");
 });
 
 test("payment money parsing uses exact integer cents and rejects unsupported precision", () => {
