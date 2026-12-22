@@ -163,7 +163,7 @@ test("reusing an idempotency key for a different reversal request returns confli
 test("payment reversal rejects allocations whose party differs from the source payment",async()=>{
  const pool=new ReversalPool("shop_owner","100.00","0.00","80.00","80.00","20.00",undefined,"received","49999999-0000-4000-8000-000000000009","sale");
  const result=await postReversal({reversalDate:"2026-12-22",amount:"10.00",reason:"Refund"},"payment-reversal-party-mismatch-0001","shop_owner",pool);
- assert.equal(result.status,500);
+ assert.equal(result.status,409);
  assert.match((result.body as {error:string}).error,/party does not match/);
  assert.equal(pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.payment_reversals")),false);
  assert.equal(pool.client.calls.at(-1),"ROLLBACK");
@@ -172,7 +172,7 @@ test("payment reversal rejects allocations whose party differs from the source p
 test("payment reversal rejects payment directions that do not match invoice document types",async()=>{
  const pool=new ReversalPool("shop_owner","100.00","0.00","80.00","80.00","20.00",undefined,"paid","40000000-0000-4000-8000-000000000001","sale");
  const result=await postReversal({reversalDate:"2026-12-22",amount:"10.00",reason:"Refund"},"payment-reversal-direction-mismatch-0001","shop_owner",pool);
- assert.equal(result.status,500);
+ assert.equal(result.status,409);
  assert.match((result.body as {error:string}).error,/direction does not match/);
  assert.equal(pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.payment_reversals")),false);
  assert.equal(pool.client.calls.at(-1),"ROLLBACK");
