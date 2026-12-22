@@ -31,15 +31,6 @@ class InvoiceRouteClient implements CloudPgClient {
     this.calls.push(sql);
     this.statements.push({ sql, values });
     let rows: unknown[] = [];
-    if (sql.includes("to_regclass('public.payment_reversals')")) rows = [{ available: this.reversalSchemaAvailable }];
-    else if (sql.includes("FROM public.payments p")) rows = [
-      { payment_id: "91000000-0000-4000-8000-000000000001", payment_date: "2026-12-01", direction: "received", payment_mode: "cash", amount: "100.00" },
-      { payment_id: "91000000-0000-4000-8000-000000000002", payment_date: "2026-11-20", direction: "received", payment_mode: "upi", amount: "20.00" }
-    ];
-    else if (sql.includes("FROM public.payment_reversals WHERE")) rows = [
-      { reversal_id: "92000000-0000-4000-8000-000000000001", payment_id: "91000000-0000-4000-8000-000000000001", reversal_date: "2026-12-10", amount: "25.00" },
-      { reversal_id: "92000000-0000-4000-8000-000000000002", payment_id: "91000000-0000-4000-8000-000000000002", reversal_date: "2026-12-11", amount: "5.00" }
-    ];
     else if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
     else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: null }];
