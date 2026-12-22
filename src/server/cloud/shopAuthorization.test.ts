@@ -24,6 +24,15 @@ test("stock adjustment is limited to operational roles while approval-only actio
   assert.equal(hasShopCapability("accountant", {}, "sales.cancel_posted"), false);
 });
 
+test("payment reversal is owner-only by default and can be explicitly delegated", () => {
+  assert.equal(hasShopCapability("shop_owner", {}, "payment.reverse"), true);
+  assert.equal(hasShopCapability("manager", {}, "payment.reverse"), false);
+  assert.equal(hasShopCapability("accountant", {}, "payment.reverse"), false);
+  assert.equal(hasShopCapability("cashier", {}, "payment.reverse"), false);
+  assert.equal(hasShopCapability("manager", { "payment.reverse": true }, "payment.reverse"), true);
+  assert.equal(hasShopCapability("shop_owner", { "payment.reverse": false }, "payment.reverse"), false);
+});
+
 test("explicit boolean permission overrides are honored only for known capabilities", () => {
   assert.equal(
     hasShopCapability("cashier", { "sales.edit_draft": true }, "sales.edit_draft"),

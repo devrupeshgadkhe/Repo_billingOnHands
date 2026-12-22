@@ -13,6 +13,7 @@ export const SHOP_CAPABILITIES = [
   "purchase.create",
   "payment.receive",
   "payment.make",
+  "payment.reverse",
   "stock.read",
   "stock.adjust",
   "stock.transfer",
