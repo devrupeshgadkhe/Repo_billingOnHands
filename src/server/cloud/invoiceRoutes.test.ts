@@ -138,8 +138,8 @@ async function getInvoicePayments(role = "accountant", invoice = "90000000-0000-
   }
 }
 
-async function postInvoicePayment(body: unknown, key = "invoice-payment-route-test-000001") {
-  const pool = new InvoiceRoutePool("cashier");
+async function postInvoicePayment(body: unknown, key = "invoice-payment-route-test-000001", role = "cashier") {
+  const pool = new InvoiceRoutePool(role);
   const app = express();
   app.use(express.json());
   const testSession: RequestHandler = (_req, res, next) => {
@@ -646,6 +646,33 @@ test("invoice payment endpoint posts exact cents and updates the invoice and par
   assert.equal(partyLedger?.values?.[7], "-0.01");
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.payment_allocations")), true);
   assert.equal(result.pool.client.calls.some(sql => sql.includes("invoice.payment.posted")), true);
+});
+
+test("invoice payment endpoint denies a stock-only role without payment capability", async () => {
+  const result = await postInvoicePayment({
+    paymentDate: "2026-12-22",
+    amount: "1.00",
+    paymentMode: "cash"
+  }, "invoice-payment-denied-000001", "stock_operator");
+
+  assert.equal(result.status, 403);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.payments")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.payment_allocations")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.party_ledger_entries")), false);
+});
+
+test("invoice payment endpoint rejects overpayment without creating financial entries", async () => {
+  const result = await postInvoicePayment({
+    paymentDate: "2026-12-22",
+    amount: "106.21",
+    paymentMode: "cash"
+  });
+
+  assert.equal(result.status, 409);
+  assert.equal(result.body.error, "Payment cannot exceed the outstanding invoice balance.");
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.payments")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.payment_allocations")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.party_ledger_entries")), false);
 });
 
 test("invoice payment endpoint requires an idempotency key before opening a transaction", async () => {
