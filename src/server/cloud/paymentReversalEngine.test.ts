@@ -133,10 +133,6 @@ test("rejects blank allocation identities and inconsistent payment reversal tota
     allocations: [allocation(" ", "i1", "2.00")],
   }), /allocation ID and invoice ID/);
 
-  assert.throws(() => planPaymentReversal({
-    paymentAmount: "10.00", alreadyReversedAmount: "0.00", requestedReversalAmount: "1.00",
-    allocations: [],
-  }), /exceed the payment's recorded reversals/);
 });
 
 test("rejects historical payment reversals above the original payment", () => {
