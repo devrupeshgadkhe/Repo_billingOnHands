@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
-import { challanLinesMatchInvoice, createInvoiceRouter, shouldCheckInvoiceStockAvailability, shouldPostInvoiceStock } from "./invoiceRoutes.ts";
+import { challanLinesMatchInvoice, createInvoiceRouter, formatMoneyCents, isValidIsoDate, parseMoneyCents, shouldCheckInvoiceStockAvailability, shouldPostInvoiceStock } from "./invoiceRoutes.ts";
 import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
 import type { InvoiceOfferCandidate } from "./invoiceOfferEngine.ts";
 
@@ -563,4 +563,31 @@ test("invoice payment history validates identifiers before opening a database tr
   assert.equal(result.status, 400);
   assert.equal(result.pool.connections, 0);
   assert.equal(result.pool.client.calls.length, 0);
+});
+
+
+test("payment money parsing uses exact integer cents and rejects unsupported precision", () => {
+  assert.equal(parseMoneyCents("0"), 0n);
+  assert.equal(parseMoneyCents("0.01"), 1n);
+  assert.equal(parseMoneyCents("125.5"), 12550n);
+  assert.equal(parseMoneyCents("99999999999999.99"), 9999999999999999n);
+  assert.equal(parseMoneyCents("01.00"), null);
+  assert.equal(parseMoneyCents("1.001"), null);
+  assert.equal(parseMoneyCents("-1.00"), null);
+  assert.equal(parseMoneyCents("1e2"), null);
+  assert.equal(formatMoneyCents(0n), "0.00");
+  assert.equal(formatMoneyCents(1n), "0.01");
+  assert.equal(formatMoneyCents(12550n), "125.50");
+  assert.equal(formatMoneyCents(9999999999999999n), "99999999999999.99");
+  assert.throws(() => formatMoneyCents(-1n), RangeError);
+});
+
+test("strict ISO calendar validation rejects normalized and impossible payment dates", () => {
+  assert.equal(isValidIsoDate("2026-12-22"), true);
+  assert.equal(isValidIsoDate("2024-02-29"), true);
+  assert.equal(isValidIsoDate("2025-02-29"), false);
+  assert.equal(isValidIsoDate("2026-02-30"), false);
+  assert.equal(isValidIsoDate("2026-13-01"), false);
+  assert.equal(isValidIsoDate("2026-04-31"), false);
+  assert.equal(isValidIsoDate("22-12-2026"), false);
 });
