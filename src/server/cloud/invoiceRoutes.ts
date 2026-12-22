@@ -430,13 +430,11 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
    const reversalDate=typeof body.reversalDate==="string"?body.reversalDate:"",amount=String(body.amount??""),reason=typeof body.reason==="string"?body.reason.trim():"";
    if(!isValidIsoDate(reversalDate)||!MONEY.test(amount)||parsePositiveMoneyCents(amount)===null||reason.length<3||reason.length>500){res.status(400).json({error:"A valid reversal date, positive amount and reason (3–500 characters) are required."});return;}
    const canonical={reversalDate,amount,reason},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
-   const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"shop.profile.read",async client=>{
+   const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"payment.reverse",async client=>{
     const schema=await client.query<{available:boolean}>("SELECT to_regclass('public.payment_reversals') IS NOT NULL AND to_regclass('public.payment_allocation_reversals') IS NOT NULL AS available");
     if(schema.rows[0]?.available!==true)return{status:503,body:{error:"Payment reversal is not enabled until the cloud database migration is applied."}};
     const paymentResult=await client.query<{id:string;party_id:string;direction:"received"|"paid";amount:string}>("SELECT id,party_id,direction,amount::text FROM public.payments WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,paymentId]);
     const payment=paymentResult.rows[0];if(!payment)return{status:404,body:{error:"Payment was not found."}};
-    const membership=await client.query<{role:string;permissions:unknown}>("SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",[tenantId,shopId,userId]);
-    if(!membership.rows[0]||!hasShopCapability(membership.rows[0].role,membership.rows[0].permissions,"payment.reverse"))return{status:403,body:{error:"Payment reversal is restricted to authorized owners or explicitly delegated staff."}};
     const idem=await reserve(client,tenantId,shopId,key,hash);if("conflict" in idem)return{status:409,body:{error:"Idempotency key conflict."}};if("replay" in idem)return idem.replay;
     const prior=await client.query<{amount:string}>("SELECT COALESCE(sum(amount),0)::numeric(18,2)::text AS amount FROM public.payment_reversals WHERE tenant_id=$1 AND shop_id=$2 AND payment_id=$3",[tenantId,shopId,paymentId]);
     const allocations=await client.query<{allocation_id:string;invoice_id:string;allocated_amount:string;invoice_number:string;document_type:"sale"|"purchase";party_id:string;paid_amount:string;remaining_amount:string;status:string}>(
