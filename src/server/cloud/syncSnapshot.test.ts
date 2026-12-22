@@ -6,7 +6,13 @@ import { getLatestShopSnapshotInTransaction, sha256Hex } from "./syncService.ts"
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const SHOP_ID = "22222222-2222-4222-8222-222222222222";
 
-function makeClient(deviceStatus: string | null, snapshot: Record<string, unknown> | null, checksumOverride?: string) {
+function makeClient(
+  deviceStatus: string | null,
+  snapshot: Record<string, unknown> | null,
+  checksumOverride?: string,
+  countsOverride?: Record<string, number> | null,
+  sequenceOverride: string | number = "7"
+) {
   const calls: string[] = [];
   const client = {
     async query<Row = unknown>(sql: string): Promise<CloudQueryResult<Row>> {
@@ -19,7 +25,16 @@ function makeClient(deviceStatus: string | null, snapshot: Record<string, unknow
         return { rows: [{
           migration_run_id: "33333333-3333-4333-8333-333333333333",
           source_checksum: checksumOverride ?? sha256Hex(snapshot),
-          entity_counts: { items: 1, parties: 0 }, payload: snapshot, sync_seq_at_snapshot: "7"
+          entity_counts: countsOverride === undefined ? {
+            items: Array.isArray(snapshot.items) ? snapshot.items.length : 0,
+            parties: Array.isArray(snapshot.parties) ? snapshot.parties.length : 0,
+            invoices: 0, transactions: 0, godowns: 0, stockTransfers: 0, quotations: 0,
+            challans: 0, offers: 0, tables: 0, kitchenConsumptions: 0, serviceJobs: 0,
+            liquorProducts: 0, liquorSuppliers: 0, liquorPurchases: 0, liquorWholesaleParties: 0,
+            liquorRateCards: 0, liquorWholesaleSales: 0, liquorCounterSales: 0, liquorReturns: 0,
+            liquorPayments: 0, liquorDailyClosings: 0
+          } : countsOverride,
+          payload: snapshot, sync_seq_at_snapshot: sequenceOverride
         } as unknown as Row], rowCount: 1 };
       }
       throw new Error("Unexpected SQL: " + sql);
@@ -59,4 +74,38 @@ test("reports missing snapshot and rejects corrupted stored payload", async () =
   );
   assert.equal(corrupt.status, 409);
   assert.equal(corrupt.body.code, "SNAPSHOT_CHECKSUM_MISMATCH");
+});
+
+
+test("rejects snapshot when persisted entity counts do not match its payload", async () => {
+  const snapshot = { items: [{ id: "item-1" }], parties: [] };
+  const { client } = makeClient("active", snapshot, undefined, {
+    items: 2, parties: 0, invoices: 0, transactions: 0, godowns: 0, stockTransfers: 0,
+    quotations: 0, challans: 0, offers: 0, tables: 0, kitchenConsumptions: 0,
+    serviceJobs: 0, liquorProducts: 0, liquorSuppliers: 0, liquorPurchases: 0,
+    liquorWholesaleParties: 0, liquorRateCards: 0, liquorWholesaleSales: 0,
+    liquorCounterSales: 0, liquorReturns: 0, liquorPayments: 0, liquorDailyClosings: 0
+  });
+  const result = await getLatestShopSnapshotInTransaction(client, { tenantId: TENANT_ID, shopId: SHOP_ID }, "DEV-SECONDARY-1");
+  assert.equal(result.status, 409);
+  assert.equal(result.body.code, "SNAPSHOT_RECONCILIATION_MISMATCH");
+});
+
+test("rejects malformed snapshot count metadata and unsafe snapshot cursors", async () => {
+  const snapshot = { items: [{ id: "item-1" }] };
+  const missingCounts = await getLatestShopSnapshotInTransaction(
+    makeClient("active", snapshot, undefined, null).client,
+    { tenantId: TENANT_ID, shopId: SHOP_ID },
+    "DEV-SECONDARY-1"
+  );
+  assert.equal(missingCounts.status, 409);
+  assert.equal(missingCounts.body.code, "SNAPSHOT_RECONCILIATION_MISMATCH");
+
+  const invalidCursor = await getLatestShopSnapshotInTransaction(
+    makeClient("active", snapshot, undefined, undefined, "9007199254740992").client,
+    { tenantId: TENANT_ID, shopId: SHOP_ID },
+    "DEV-SECONDARY-1"
+  );
+  assert.equal(invalidCursor.status, 409);
+  assert.equal(invalidCursor.body.code, "SNAPSHOT_CURSOR_INVALID");
 });
