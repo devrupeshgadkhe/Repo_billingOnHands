@@ -181,8 +181,14 @@ export function openLocalSqliteStore<T extends object>(
         ).get(STATE_ROW_ID) as
           | { schema_version: number; payload_json: string; payload_sha256: string }
           | undefined;
-        if (!row || row.schema_version > LOCAL_SCHEMA_VERSION) {
+        if (!row || row.schema_version !== LOCAL_SCHEMA_VERSION) {
           throw new Error("Local SQLite state is missing or uses an unsupported schema version.");
+        }
+        const appliedMigration = db.prepare(
+          "SELECT migration_name FROM boh_local_migrations WHERE version = ?"
+        ).get(row.schema_version) as { migration_name: string } | undefined;
+        if (!appliedMigration || appliedMigration.migration_name !== "json-state-envelope-to-sqlite") {
+          throw new Error("Local SQLite migration history is missing or inconsistent; refusing to expose data.");
         }
         if (checksum(row.payload_json) !== row.payload_sha256) {
           throw new Error("Local SQLite data integrity check failed.");
