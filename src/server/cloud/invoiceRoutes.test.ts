@@ -110,7 +110,7 @@ async function postInvoice(
   }
 }
 
-async function getInvoicePayments(role = "owner", invoice = "90000000-0000-4000-8000-000000000002") {
+async function getInvoicePayments(role = "accountant", invoice = "90000000-0000-4000-8000-000000000002") {
   const pool = new InvoiceRoutePool(role);
   const app = express();
   const testSession: RequestHandler = (_req, res, next) => {
