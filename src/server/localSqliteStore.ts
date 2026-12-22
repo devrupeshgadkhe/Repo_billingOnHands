@@ -118,8 +118,20 @@ export function openLocalSqliteStore<T extends object>(
 
     let migration: LocalSqliteMigrationResult;
     if (existing) {
+      if (!Number.isSafeInteger(existing.schema_version) || existing.schema_version < 1) {
+        throw new Error("Local SQLite schema version metadata is invalid.");
+      }
       if (existing.schema_version > LOCAL_SCHEMA_VERSION) {
         throw new Error("Local SQLite database was created by a newer application version.");
+      }
+      if (existing.schema_version !== LOCAL_SCHEMA_VERSION) {
+        throw new Error("Local SQLite database requires an explicit schema migration before it can be opened.");
+      }
+      const appliedMigration = db.prepare(
+        "SELECT migration_name FROM boh_local_migrations WHERE version = ?"
+      ).get(existing.schema_version) as { migration_name: string } | undefined;
+      if (!appliedMigration || appliedMigration.migration_name !== "json-state-envelope-to-sqlite") {
+        throw new Error("Local SQLite migration history is missing or inconsistent; refusing to expose data.");
       }
       if (checksum(existing.payload_json) !== existing.payload_sha256) {
         throw new Error("Local SQLite data integrity check failed; the database was not changed.");
