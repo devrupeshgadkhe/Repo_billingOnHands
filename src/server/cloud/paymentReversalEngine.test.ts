@@ -101,3 +101,47 @@ test("handles very large payment amounts without JavaScript number precision los
   assert.equal(result.remainingPaymentAmount, "0.00");
   assert.equal(result.unappliedAmount, "90071992547409.90");
 });
+
+test("preserves allocation inputs while planning a reversal", () => {
+  const allocations = [allocation("a1", "i1", "10.00", "2.00"), allocation("a2", "i2", "5.00")];
+  const before = structuredClone(allocations);
+  const result = planPaymentReversal({
+    paymentAmount: "20.00",
+    alreadyReversedAmount: "2.00",
+    requestedReversalAmount: "4.00",
+    allocations,
+  });
+  assert.deepEqual(allocations, before);
+  assert.equal(result.amount, "4.00");
+});
+
+test("skips exhausted allocations and leaves only the unapplied remainder", () => {
+  const result = planPaymentReversal({
+    paymentAmount: "20.00",
+    alreadyReversedAmount: "10.00",
+    requestedReversalAmount: "8.00",
+    allocations: [allocation("a1", "i1", "10.00", "10.00"), allocation("a2", "i2", "5.00")],
+  });
+  assert.deepEqual(result.allocationReversals, [{ allocationId: "a2", invoiceId: "i2", amount: "5.00" }]);
+  assert.equal(result.unappliedAmount, "3.00");
+  assert.equal(result.remainingPaymentAmount, "2.00");
+});
+
+test("rejects blank allocation identities and inconsistent payment reversal totals", () => {
+  assert.throws(() => planPaymentReversal({
+    paymentAmount: "10.00", alreadyReversedAmount: "0.00", requestedReversalAmount: "1.00",
+    allocations: [allocation(" ", "i1", "2.00")],
+  }), /allocation ID and invoice ID/);
+
+  assert.throws(() => planPaymentReversal({
+    paymentAmount: "10.00", alreadyReversedAmount: "0.00", requestedReversalAmount: "1.00",
+    allocations: [],
+  }), /exceed the payment's recorded reversals/);
+});
+
+test("rejects historical payment reversals above the original payment", () => {
+  assert.throws(() => planPaymentReversal({
+    paymentAmount: "10.00", alreadyReversedAmount: "10.01", requestedReversalAmount: "0.01",
+    allocations: [],
+  }), /Previously reversed amount exceeds/);
+});
