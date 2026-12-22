@@ -20,3 +20,20 @@ export function resolveLocalServerHost(requestedHost?: string | null): string {
     "LAN binding is disabled until authenticated device pairing and server-side RBAC are implemented."
   );
 }
+
+export function isAllowedLocalRequestOrigin(origin: string, requestHost: string): boolean {
+  try {
+    const parsedOrigin = new URL(origin);
+    const parsedHost = new URL(`http://${requestHost}`);
+    const originHost = parsedOrigin.hostname.toLowerCase();
+    const isLoopbackOrigin = originHost === "localhost" ||
+      originHost === "::1" ||
+      (isIP(originHost) === 4 && originHost.split(".")[0] === "127");
+
+    return parsedOrigin.protocol === "http:" &&
+      parsedOrigin.host.toLowerCase() === parsedHost.host.toLowerCase() &&
+      isLoopbackOrigin;
+  } catch {
+    return false;
+  }
+}
