@@ -727,3 +727,71 @@ test("strict ISO calendar validation rejects normalized and impossible payment d
   assert.equal(isValidIsoDate("2026-04-31"), false);
   assert.equal(isValidIsoDate("22-12-2026"), false);
 });
+
+
+class InvoiceSummaryClient implements CloudPgClient {
+  readonly calls: string[] = [];
+  released = false;
+  constructor(private readonly invalidSales = false) {}
+  async query<Row = unknown>(sql: string): Promise<CloudQueryResult<Row>> {
+    this.calls.push(sql);
+    let rows: unknown[] = [];
+    if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
+    else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
+    else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: "owner", permissions: null }];
+    else if (sql.includes("FROM public.shops")) rows = [{ business_type: "general", timezone: "Asia/Kolkata" }];
+    else if (sql.includes("AS revenue FROM public.invoices")) rows = [{ revenue: this.invalidSales ? "not-money" : "90071992547409.91" }];
+    else if (sql.includes("AS amount FROM public.invoices")) rows = [{ amount: "2.00" }];
+    else if (sql.includes("FROM public.stock_movements sm")) rows = [{ amount: "90071992547409.92" }];
+    else if (sql.includes("FILTER(WHERE transaction_type='income')")) rows = [{ income: "0.01", expenses: "0.02" }];
+    return { rows: rows as Row[], rowCount: rows.length };
+  }
+  release() { this.released = true; }
+}
+class InvoiceSummaryPool implements CloudPgPool {
+  readonly client: InvoiceSummaryClient;
+  constructor(invalidSales = false) { this.client = new InvoiceSummaryClient(invalidSales); }
+  async connect() { return this.client; }
+}
+async function getInvoiceSummary(invalidSales = false) {
+  const pool = new InvoiceSummaryPool(invalidSales);
+  const app = express();
+  const testSession: RequestHandler = (_req, res, next) => { res.locals.cloudUserId = userId; next(); };
+  app.use(createInvoiceRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error instanceof Error && error.name === "CloudAuthorizationError" ? 403 : 500)
+      .json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/reports/summary?from=2026-12-01&to=2026-12-22`);
+    return { status: response.status, body: await response.json(), pool };
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+test("profit and loss summary preserves cent precision beyond JavaScript safe integer range", async () => {
+  const result = await getInvoiceSummary();
+  assert.equal(result.status, 200);
+  const profit = (result.body as { profitAndLoss: Record<string, string> }).profitAndLoss;
+  assert.equal(profit.salesRevenue, "90071992547409.91");
+  assert.equal(profit.costOfGoodsSold, "90071992547409.92");
+  assert.equal(profit.grossProfit, "-0.01");
+  assert.equal(profit.otherIncome, "0.01");
+  assert.equal(profit.expenses, "0.02");
+  assert.equal(profit.netProfit, "-0.02");
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
+  assert.equal(result.pool.client.released, true);
+});
+
+test("profit and loss summary rolls back when a stored monetary aggregate has invalid precision", async () => {
+  const result = await getInvoiceSummary(true);
+  assert.equal(result.status, 500);
+  assert.equal((result.body as { error: string }).error, "Stored report amount has invalid monetary precision.");
+  assert.equal(result.pool.client.calls.at(-1), "ROLLBACK");
+  assert.equal(result.pool.client.calls.includes("COMMIT"), false);
+  assert.equal(result.pool.client.released, true);
+});
