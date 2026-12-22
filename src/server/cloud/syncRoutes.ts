@@ -297,11 +297,11 @@ export function createSyncRouter(pool: CloudPgPool) {
 
       const afterSeqText = req.query.afterSeq === undefined ? "0" : req.query.afterSeq;
       const limitText = req.query.limit === undefined ? "200" : req.query.limit;
-      if (typeof afterSeqText !== "string" || !/^\\d+$/.test(afterSeqText)) {
+      if (typeof afterSeqText !== "string" || !/^\d+$/.test(afterSeqText)) {
         res.status(400).json({ error: "afterSeq must be a non-negative integer." });
         return;
       }
-      if (typeof limitText !== "string" || !/^\\d+$/.test(limitText)) {
+      if (typeof limitText !== "string" || !/^\d+$/.test(limitText)) {
         res.status(400).json({ error: "limit must be an integer between 1 and 500." });
         return;
       }
