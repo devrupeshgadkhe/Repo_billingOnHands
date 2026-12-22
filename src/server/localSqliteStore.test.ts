@@ -248,3 +248,43 @@ test("rejects a non-object write without changing the committed state", () => {
     store.close();
   }
 });
+
+
+test("read revalidates schema version and migration history before exposing state", () => {
+  const paths = fixture();
+  const store = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: { business: { name: "Protected" }, items: [] }
+  });
+  const db = new DatabaseSync(paths.databasePath);
+  try {
+    db.prepare("UPDATE boh_local_state SET schema_version = 0 WHERE id = 1").run();
+    assert.throws(() => store.read(), /unsupported schema version/);
+    db.prepare("UPDATE boh_local_state SET schema_version = 1 WHERE id = 1").run();
+    db.prepare("DELETE FROM boh_local_migrations WHERE version = 1").run();
+    assert.throws(() => store.read(), /migration history is missing or inconsistent/);
+  } finally {
+    db.close();
+    store.close();
+  }
+});
+
+test("read rejects a checksum mismatch introduced after the database was opened", () => {
+  const paths = fixture();
+  const store = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: { business: { name: "Protected" }, items: [] }
+  });
+  const db = new DatabaseSync(paths.databasePath);
+  try {
+    db.prepare("UPDATE boh_local_state SET payload_json = ? WHERE id = 1").run(
+      JSON.stringify({ business: { name: "Tampered" }, items: [] })
+    );
+    assert.throws(() => store.read(), /integrity check failed/);
+  } finally {
+    db.close();
+    store.close();
+  }
+});
