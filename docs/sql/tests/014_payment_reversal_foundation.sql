@@ -44,8 +44,8 @@ BEGIN
   FROM pg_constraint
   WHERE conrelid IN ('public.payment_reversals'::regclass,'public.payment_allocation_reversals'::regclass,'public.payment_allocations'::regclass)
     AND contype='u'
-    AND conname IN ('payment_reversals_tenant_id_shop_id_idempotency_key_key',
-                    'payment_allocation_reversals_tenant_id_shop_id_payment_reversal_id_payment_allocation_id_key',
+    AND conname IN ('payment_reversals_idempotency_key',
+                    'payment_allocation_reversals_scope_source_key',
                     'payment_allocations_reversal_identity_key');
 
   IF unique_count <> 3 THEN
