@@ -137,6 +137,12 @@ jobs:
       - name: Run Delivery Challan invoice conversion integrity tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/013_delivery_challan_invoice_integrity.sql
 
+      - name: Apply append-only payment reversal foundation
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/026_payment_reversal_foundation.sql
+
+      - name: Run payment reversal schema and append-only access tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/014_payment_reversal_foundation.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
