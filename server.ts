@@ -33,7 +33,7 @@ import {
 import { createCloudEnrollmentRouter } from "./src/server/cloudEnrollmentRouter.js";
 import { verifyActivationToken } from "./src/server/licenseService.js";
 import { openLocalSqliteStore, type LocalSqliteStore } from "./src/server/localSqliteStore.js";
-import { resolveLocalServerHost } from "./src/server/localNetworkPolicy.js";
+import { isAllowedLocalRequestOrigin, resolveLocalServerHost } from "./src/server/localNetworkPolicy.js";
 import { createLocalMutationQueueMiddleware } from "./src/server/localMutationQueue.js";
 
 
@@ -99,13 +99,21 @@ app.use(express.urlencoded({ limit: "50mb", extended: true }));
 // so concurrent requests cannot read the same old snapshot and overwrite one another.
 app.use(createLocalMutationQueueMiddleware(isSqliteLocalStorageEnabled));
 
-// Loopback and desktop CORS headers to guarantee seamless local API communication
+// Reject cross-origin browser requests to the local API. Wildcard CORS would
+// let arbitrary websites read local business data or submit cross-site mutations.
 app.use((req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "*");
-  res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
-  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Auth-Token");
+  const origin = req.get("Origin");
+  if (origin && !isAllowedLocalRequestOrigin(origin, req.get("Host") || "")) {
+    return res.sendStatus(403);
+  }
+  if (origin) {
+    res.header("Access-Control-Allow-Origin", origin);
+    res.header("Vary", "Origin");
+    res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
+    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Auth-Token");
+  }
   if (req.method === "OPTIONS") {
-    return res.sendStatus(200);
+    return res.sendStatus(origin ? 204 : 200);
   }
   next();
 });
