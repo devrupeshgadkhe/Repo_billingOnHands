@@ -39,6 +39,12 @@ BEGIN
     RAISE EXCEPTION 'SECURITY DEFINER owner is missing the minimum SELECT grants required by reversal triggers.';
   END IF;
 
+  IF NOT has_column_privilege('billing_rls_guard','public.payments','id','UPDATE')
+     OR NOT has_column_privilege('billing_rls_guard','public.payment_allocations','id','UPDATE')
+     OR NOT has_column_privilege('billing_rls_guard','public.payment_reversals','id','UPDATE') THEN
+    RAISE EXCEPTION 'SECURITY DEFINER owner is missing the column-scoped UPDATE grants required for row locking.';
+  END IF;
+
   public_execute := has_function_privilege('public','app_private.enforce_payment_reversal_limits()','EXECUTE');
   runtime_execute := has_function_privilege('billing_app_runtime','app_private.enforce_payment_reversal_limits()','EXECUTE');
   IF public_execute OR NOT runtime_execute THEN
