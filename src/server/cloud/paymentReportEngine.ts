@@ -7,6 +7,7 @@ export type PaymentActivity = {
 };
 
 export type PaymentReversalActivity = {
+  reversalId: string;
   paymentId: string;
   reversalDate: string;
   amount: string;
@@ -22,10 +23,10 @@ export type NetPaymentSummary = {
   reversalCount: number;
 };
 
-const MONEY = /^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/;
+const MONEY = /^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,2})?$/;
 
 function dateIsValid(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
   const date = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
@@ -47,6 +48,9 @@ function format(value: bigint): string {
  * original receipts/payments are positive on paymentDate; reversals are
  * negative on reversalDate. This intentionally allows a negative net for a
  * period when an old payment is reversed in the current period.
+ *
+ * All reversal history is validated, including rows outside the requested
+ * period, so corrupt cumulative reversals cannot silently distort a report.
  */
 export function summarizeNetPaymentActivity(input: {
   from: string;
@@ -59,6 +63,7 @@ export function summarizeNetPaymentActivity(input: {
   }
 
   const paymentById = new Map<string, PaymentActivity>();
+  const paymentAmountById = new Map<string, bigint>();
   const groups = new Map<string, {
     direction: PaymentActivity["direction"];
     paymentMode: PaymentActivity["paymentMode"];
@@ -89,6 +94,7 @@ export function summarizeNetPaymentActivity(input: {
     const amount = cents(payment.amount, "payment amount");
     if (amount <= 0n) throw new RangeError("Payment amount must be positive.");
     paymentById.set(payment.paymentId, payment);
+    paymentAmountById.set(payment.paymentId, amount);
     if (payment.paymentDate >= input.from && payment.paymentDate <= input.to) {
       const group = getGroup(payment);
       group.gross += amount;
@@ -96,12 +102,25 @@ export function summarizeNetPaymentActivity(input: {
     }
   }
 
+  const reversalIds = new Set<string>();
+  const reversedByPayment = new Map<string, bigint>();
   for (const reversal of input.reversals) {
+    if (!reversal.reversalId.trim() || reversalIds.has(reversal.reversalId)) {
+      throw new TypeError("Payment reversal IDs must be non-empty and unique.");
+    }
+    reversalIds.add(reversal.reversalId);
     const payment = paymentById.get(reversal.paymentId);
     if (!payment) throw new TypeError("Payment reversal references an unknown payment: " + reversal.paymentId);
     if (!dateIsValid(reversal.reversalDate)) throw new TypeError("Payment reversal date is invalid.");
     const amount = cents(reversal.amount, "reversal amount");
     if (amount <= 0n) throw new RangeError("Payment reversal amount must be positive.");
+
+    const cumulative = (reversedByPayment.get(reversal.paymentId) ?? 0n) + amount;
+    if (cumulative > paymentAmountById.get(reversal.paymentId)!) {
+      throw new RangeError("Cumulative payment reversals exceed the original payment amount: " + reversal.paymentId);
+    }
+    reversedByPayment.set(reversal.paymentId, cumulative);
+
     if (reversal.reversalDate >= input.from && reversal.reversalDate <= input.to) {
       const group = getGroup(payment);
       group.reversed += amount;
