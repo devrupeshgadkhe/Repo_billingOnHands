@@ -346,7 +346,16 @@ export async function executeBootstrapInTransaction(
   const counts = computeSnapshotEntityCounts(input.snapshot);
   if (input.expectedCounts) {
     for (const [key, expected] of Object.entries(input.expectedCounts)) {
-      if (typeof expected === "number" && key in counts && counts[key] !== expected) {
+      if (!(key in counts) || !Number.isSafeInteger(expected) || expected < 0) {
+        return {
+          status: 400,
+          body: {
+            error: `Bootstrap expected count for ${key} must be a known entity count and a non-negative safe integer.`,
+            code: "INVALID_EXPECTED_COUNTS"
+          }
+        };
+      }
+      if (counts[key] !== expected) {
         return {
           status: 400,
           body: {
@@ -358,6 +367,12 @@ export async function executeBootstrapInTransaction(
     }
   }
 
+  if (input.sourceChecksum && !/^[a-f0-9]{64}$/i.test(input.sourceChecksum)) {
+    return {
+      status: 400,
+      body: { error: "Snapshot checksum must be a 64-character SHA-256 hex digest.", code: "INVALID_CHECKSUM" }
+    };
+  }
   const computedChecksum = sha256Hex(input.snapshot);
   if (input.sourceChecksum && input.sourceChecksum !== computedChecksum) {
     return {
