@@ -12,7 +12,7 @@ const userId = "30000000-0000-4000-8000-000000000001";
 class QuotationRouteClient implements CloudPgClient {
   readonly calls: string[] = [];
   released = false;
-  constructor(private readonly role = "viewer") {}
+  constructor(private readonly role = "viewer", private readonly quotationExpired = false) {}
 
   async query<Row = unknown>(sql: string): Promise<CloudQueryResult<Row>> {
     this.calls.push(sql);
@@ -31,7 +31,7 @@ class QuotationRouteClient implements CloudPgClient {
     else if (sql.startsWith("SELECT id,name,hsn,base_unit,purchase_price::text,track_stock")) rows = [{ id: "55555555-5555-4555-8555-555555555555", name: "Test item", hsn: "1234", base_unit: "PCS", purchase_price: "30.00", track_stock: false }];
     else if (sql.startsWith("SELECT name,phone,address,gstin FROM public.parties")) rows = [{ name: "Test Customer", phone: "", address: "", gstin: "" }];
     else if (sql.startsWith("SELECT id,name,hsn,base_unit FROM public.items")) rows = [{ id: "55555555-5555-4555-8555-555555555555", name: "Test item", hsn: "1234", base_unit: "PCS" }];
-    else if (sql.includes("FROM public.quotations WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE")) rows = [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", quotation_number: "QTN-API-001", status: "draft", party_id: "66666666-6666-4666-8666-666666666666", party_name_snapshot: "Test Customer", party_gstin_snapshot: "", subtotal: "100.00", discount_total: "0.00", total_amount: "105.00", notes: "", converted_invoice_id: null, updated_at: "2026-12-21T10:00:00.000Z" }];
+    else if (sql.includes("FROM public.quotations WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE")) rows = [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", quotation_number: "QTN-API-001", status: "draft", party_id: "66666666-6666-4666-8666-666666666666", party_name_snapshot: "Test Customer", party_gstin_snapshot: "", subtotal: "100.00", discount_total: "0.00", total_amount: "105.00", notes: "", converted_invoice_id: null, valid_until: this.quotationExpired ? "2026-12-21" : null, updated_at: "2026-12-21T10:00:00.000Z" }];
     else if (sql.includes("FROM public.quotations q WHERE q.tenant_id=$1 AND q.shop_id=$2 AND q.id=$3")) rows = [{
       id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", quotation_number: "QTN-API-001",
       quotation_date: "2026-12-21", valid_until: null, party_id: "66666666-6666-4666-8666-666666666666",
@@ -52,12 +52,12 @@ class QuotationRouteClient implements CloudPgClient {
 class QuotationRoutePool implements CloudPgPool {
   readonly client: QuotationRouteClient;
   connections = 0;
-  constructor(role = "viewer") { this.client = new QuotationRouteClient(role); }
+  constructor(role = "viewer", quotationExpired = false) { this.client = new QuotationRouteClient(role, quotationExpired); }
   async connect() { this.connections += 1; return this.client; }
 }
 
-async function request(method: string, path: string, body?: unknown, role = "viewer") {
-  const pool = new QuotationRoutePool(role);
+async function request(method: string, path: string, body?: unknown, role = "viewer", quotationExpired = false) {
+  const pool = new QuotationRoutePool(role, quotationExpired);
   const app = express();
   app.use(express.json());
   const testSession: RequestHandler = (_req, res, next) => {
@@ -272,6 +272,19 @@ test("quotation conversion posts invoice and marks quotation converted atomicall
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoice_lines")), true);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.party_ledger_entries")), true);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("UPDATE public.quotations SET status='converted'")), true);
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
+});
+
+test("expired quotations cannot be converted even when an invoice date is backdated", async () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const result = await request("POST", quotationPath + "/" + id + "/convert", {
+    invoiceNumber: "SALE-FROM-EXPIRED-QTN", invoiceDate: "2026-12-21",
+    godownId: "77777777-7777-4777-8777-777777777777", billingMode: "gst"
+  }, "shop_owner", true);
+  assert.equal(result.status, 409);
+  assert.match((result.body as any).error, /quotation has expired/i);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices")), false);
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.stock_movements")), false);
   assert.equal(result.pool.client.calls.at(-1), "COMMIT");
 });
 
