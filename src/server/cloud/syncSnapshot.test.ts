@@ -109,3 +109,16 @@ test("rejects malformed snapshot count metadata and unsafe snapshot cursors", as
   assert.equal(invalidCursor.status, 409);
   assert.equal(invalidCursor.body.code, "SNAPSHOT_CURSOR_INVALID");
 });
+
+test("accepts valid SHA-256 checksums encoded with uppercase hexadecimal characters", async () => {
+  const snapshot = { items: [{ id: "item-1" }] };
+  const uppercaseChecksum = sha256Hex(snapshot).toUpperCase();
+  const { client } = makeClient("active", snapshot, uppercaseChecksum);
+  const result = await getLatestShopSnapshotInTransaction(
+    client,
+    { tenantId: TENANT_ID, shopId: SHOP_ID },
+    "DEV-SECONDARY-1"
+  );
+  assert.equal(result.status, 200);
+  assert.equal(result.body.sourceChecksum, sha256Hex(snapshot));
+});
