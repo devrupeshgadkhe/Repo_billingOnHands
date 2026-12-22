@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
@@ -14,14 +15,15 @@ const allocationId="93000000-0000-4000-8000-000000000001";
 
 class ReversalClient implements CloudPgClient {
  calls:string[]=[];statements:Array<{sql:string;values?:readonly unknown[]}>=[];released=false;
- constructor(readonly role="shop_owner",readonly paymentAmount="100.00",readonly priorReversed="0.00",readonly allocated="80.00",readonly paid="80.00",readonly remaining="20.00"){}
+ constructor(readonly role="shop_owner",readonly paymentAmount="100.00",readonly priorReversed="0.00",readonly allocated="80.00",readonly paid="80.00",readonly remaining="20.00",readonly existingIdempotency?:{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}){}
  async query<Row=unknown>(sql:string,values?:readonly unknown[]):Promise<CloudQueryResult<Row>>{
   this.calls.push(sql);this.statements.push({sql,values});let rows:unknown[]=[];
   if(sql.includes("to_regclass('public.payment_reversals')"))rows=[{available:true}];
   else if(sql.includes("has_active_tenant_membership"))rows=[{allowed:true}];
   else if(sql.includes("has_active_shop_membership"))rows=[{allowed:true}];
   else if(sql.includes("FROM public.payments WHERE"))rows=[{id:paymentId,party_id:"40000000-0000-4000-8000-000000000001",direction:"received",amount:this.paymentAmount}];
-  else if(sql.startsWith("INSERT INTO public.idempotency_keys"))rows=[{id:"95000000-0000-4000-8000-000000000001"}];
+  else if(sql.startsWith("INSERT INTO public.idempotency_keys"))rows=this.existingIdempotency?[]:[{id:"95000000-0000-4000-8000-000000000001"}];
+  else if(sql.startsWith("SELECT request_hash,response_status,response_body FROM public.idempotency_keys"))rows=this.existingIdempotency?[this.existingIdempotency]:[];
   else if(sql.includes("FROM public.shop_memberships"))rows=[{role:this.role,permissions:null}];
   else if(sql.includes("sum(amount)")&&sql.includes("payment_reversals"))rows=[{amount:this.priorReversed}];
   else if(sql.includes("FROM public.payment_allocations pa JOIN public.invoices"))rows=[{
@@ -36,7 +38,7 @@ class ReversalClient implements CloudPgClient {
 }
 class ReversalPool implements CloudPgPool{
  readonly client:ReversalClient;connections=0;
- constructor(role="shop_owner",paymentAmount="100.00",prior="0.00",allocated="80.00",paid="80.00",remaining="20.00"){this.client=new ReversalClient(role,paymentAmount,prior,allocated,paid,remaining);}
+ constructor(role="shop_owner",paymentAmount="100.00",prior="0.00",allocated="80.00",paid="80.00",remaining="20.00",existingIdempotency?:{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}){this.client=new ReversalClient(role,paymentAmount,prior,allocated,paid,remaining,existingIdempotency);}
  async connect(){this.connections++;return this.client;}
 }
 async function postReversal(body:unknown,key="payment-reversal-route-test-0001",role="shop_owner",pool=new ReversalPool(role)){
@@ -130,5 +132,30 @@ test("reversal API fails closed when additive database migrations are not instal
  };
  const result=await postReversal({reversalDate:"2026-12-22",amount:"10.00",reason:"Refund"},"payment-reversal-route-test-0005","shop_owner",pool);
  assert.equal(result.status,503);assert.equal(pool.client.calls.some(x=>x.startsWith("INSERT INTO public.payment_reversals")),false);
+ assert.equal(pool.client.calls.at(-1),"COMMIT");
+});
+
+test("same idempotency key and request replays the stored response without repeating financial writes",async()=>{
+ const body={reversalDate:"2026-12-22",amount:"30.00",reason:"Customer refund"};
+ const requestHash=createHash("sha256").update(JSON.stringify({paymentId,...body})).digest("hex");
+ const stored={reversal:{id:"94000000-0000-4000-8000-000000000001",paymentId,...body,allocationReversals:[{allocationId,invoiceId,amount:"30.00"}],unappliedAmount:"0.00",remainingPaymentAmount:"70.00",invoices:[]}};
+ const pool=new ReversalPool("shop_owner","100.00","0.00","80.00","80.00","20.00",{request_hash:requestHash,response_status:201,response_body:stored});
+ const result=await postReversal(body,"payment-reversal-route-replay-0001","shop_owner",pool);
+ assert.equal(result.status,201);
+ assert.deepEqual(result.body,stored);
+ assert.equal(pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.payment_reversals")),false);
+ assert.equal(pool.client.calls.some(sql=>sql.startsWith("UPDATE public.invoices SET paid_amount")),false);
+ assert.equal(pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.party_ledger_entries")),false);
+ assert.equal(pool.client.calls.at(-1),"COMMIT");
+});
+
+test("reusing an idempotency key for a different reversal request returns conflict without financial writes",async()=>{
+ const body={reversalDate:"2026-12-22",amount:"30.00",reason:"Customer refund"};
+ const pool=new ReversalPool("shop_owner","100.00","0.00","80.00","80.00","20.00",{request_hash:"different-request-hash",response_status:201,response_body:{reversal:{id:"prior"}}});
+ const result=await postReversal(body,"payment-reversal-route-conflict-0001","shop_owner",pool);
+ assert.equal(result.status,409);
+ assert.match((result.body as {error:string}).error,/Idempotency key conflict/);
+ assert.equal(pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.payment_reversals")),false);
+ assert.equal(pool.client.calls.some(sql=>sql.startsWith("UPDATE public.invoices SET paid_amount")),false);
  assert.equal(pool.client.calls.at(-1),"COMMIT");
 });
