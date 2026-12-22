@@ -535,6 +535,21 @@ export async function executeBootstrapInTransaction(
   return { status: 201, body: responseBody };
 }
 
+export function buildSyncAdvisoryLockKeys(
+  tenantId: string,
+  shopId: string,
+  mutations: readonly Pick<SyncOutboxMutationInput, "mutationId" | "entityType" | "entityId">[]
+): string[] {
+  const keys = new Set<string>();
+  for (const mutation of mutations) {
+    keys.add(`boh-sync-mutation:${tenantId}:${shopId}:${mutation.mutationId}`);
+    if (MUTABLE_VERSIONED_ENTITIES.has(mutation.entityType)) {
+      keys.add(`boh-sync-entity:${tenantId}:${shopId}:${mutation.entityType}:${mutation.entityId}`);
+    }
+  }
+  return [...keys].sort();
+}
+
 export async function pushSyncBatchInTransaction(
   client: CloudPgClient,
   context: { userId: string; tenantId: string; shopId: string },
@@ -571,18 +586,7 @@ export async function pushSyncBatchInTransaction(
   // Serialize duplicate mutation IDs and versioned entity writes inside this transaction.
   // Acquire every lock in a stable sorted order so multi-entity batches cannot deadlock
   // when two devices submit the same entities in a different order.
-  const advisoryLockKeys = new Set<string>();
-  for (const mutation of params.mutations) {
-    advisoryLockKeys.add(
-      `boh-sync-mutation:${context.tenantId}:${context.shopId}:${mutation.mutationId}`
-    );
-    if (MUTABLE_VERSIONED_ENTITIES.has(mutation.entityType)) {
-      advisoryLockKeys.add(
-        `boh-sync-entity:${context.tenantId}:${context.shopId}:${mutation.entityType}:${mutation.entityId}`
-      );
-    }
-  }
-  for (const lockKey of [...advisoryLockKeys].sort()) {
+  for (const lockKey of buildSyncAdvisoryLockKeys(context.tenantId, context.shopId, params.mutations)) {
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
       [lockKey]
