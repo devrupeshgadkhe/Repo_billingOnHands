@@ -18,9 +18,9 @@ CREATE TABLE public.payment_reversals (
   created_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (tenant_id, shop_id, payment_id)
     REFERENCES public.payments(tenant_id, shop_id, id) ON DELETE RESTRICT,
-  UNIQUE (tenant_id, shop_id, id),
-  UNIQUE (tenant_id, shop_id, id, payment_id),
-  UNIQUE (tenant_id, shop_id, idempotency_key)
+  CONSTRAINT payment_reversals_scope_id_key UNIQUE (tenant_id, shop_id, id),
+  CONSTRAINT payment_reversals_scope_payment_key UNIQUE (tenant_id, shop_id, id, payment_id),
+  CONSTRAINT payment_reversals_idempotency_key UNIQUE (tenant_id, shop_id, idempotency_key)
 );
 
 CREATE INDEX payment_reversals_payment_date_idx
@@ -43,7 +43,7 @@ CREATE TABLE public.payment_allocation_reversals (
     REFERENCES public.payment_reversals(tenant_id, shop_id, id, payment_id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id, shop_id, payment_allocation_id, payment_id, invoice_id)
     REFERENCES public.payment_allocations(tenant_id, shop_id, id, payment_id, invoice_id) ON DELETE RESTRICT,
-  UNIQUE (tenant_id, shop_id, payment_reversal_id, payment_allocation_id)
+  CONSTRAINT payment_allocation_reversals_scope_source_key UNIQUE (tenant_id, shop_id, payment_reversal_id, payment_allocation_id)
 );
 
 CREATE INDEX payment_allocation_reversals_allocation_idx
