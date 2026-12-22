@@ -152,6 +152,9 @@ jobs:
       - name: Verify cumulative reversal trigger ownership and least-privilege execution
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/016_payment_reversal_limits.sql
 
+      - name: Exercise cumulative payment and allocation reversal limits
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/017_payment_reversal_behavior.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'

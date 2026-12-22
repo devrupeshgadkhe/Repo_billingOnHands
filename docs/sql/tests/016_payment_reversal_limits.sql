@@ -33,6 +33,12 @@ BEGIN
     RAISE EXCEPTION 'Reversal limit trigger function must pin search_path.';
   END IF;
 
+  IF NOT has_table_privilege('billing_rls_guard','public.payments','SELECT')
+     OR NOT has_table_privilege('billing_rls_guard','public.payment_allocations','SELECT')
+     OR NOT has_table_privilege('billing_rls_guard','public.payment_reversals','SELECT') THEN
+    RAISE EXCEPTION 'SECURITY DEFINER owner is missing the minimum SELECT grants required by reversal triggers.';
+  END IF;
+
   public_execute := has_function_privilege('public','app_private.enforce_payment_reversal_limits()','EXECUTE');
   runtime_execute := has_function_privilege('billing_app_runtime','app_private.enforce_payment_reversal_limits()','EXECUTE');
   IF public_execute OR NOT runtime_execute THEN

@@ -84,6 +84,8 @@ END;
 $function$;
 
 GRANT CREATE ON SCHEMA app_private TO billing_rls_guard;
+-- SECURITY DEFINER trigger owner needs narrowly scoped read access to enforce limits.
+GRANT SELECT ON public.payments, public.payment_allocations, public.payment_reversals TO billing_rls_guard;
 ALTER FUNCTION app_private.enforce_payment_reversal_limits() OWNER TO billing_rls_guard;
 REVOKE CREATE ON SCHEMA app_private FROM billing_rls_guard;
 REVOKE ALL ON FUNCTION app_private.enforce_payment_reversal_limits() FROM PUBLIC;
