@@ -19,3 +19,25 @@ test("rejects wildcard, private-network, link-local, and public interface bindin
     assert.throws(() => resolveLocalServerHost(host), /LAN binding is disabled/);
   }
 });
+
+
+import { isAllowedLocalRequestOrigin } from "./localNetworkPolicy.js";
+
+test("allows only same-host loopback browser origins", () => {
+  assert.equal(isAllowedLocalRequestOrigin("http://127.0.0.1:3000", "127.0.0.1:3000"), true);
+  assert.equal(isAllowedLocalRequestOrigin("http://localhost:3000", "localhost:3000"), true);
+  assert.equal(isAllowedLocalRequestOrigin("http://[::1]:3000", "[::1]:3000"), true);
+});
+
+test("rejects cross-origin, DNS-rebinding, non-loopback, and HTTPS origins", () => {
+  for (const [origin, host] of [
+    ["https://127.0.0.1:3000", "127.0.0.1:3000"],
+    ["http://attacker.example", "attacker.example"],
+    ["http://attacker.example", "127.0.0.1:3000"],
+    ["http://localhost:3001", "localhost:3000"],
+    ["null", "127.0.0.1:3000"],
+    ["http://192.168.1.10:3000", "192.168.1.10:3000"]
+  ]) {
+    assert.equal(isAllowedLocalRequestOrigin(origin, host), false, `${origin} must not be trusted`);
+  }
+});
