@@ -553,6 +553,27 @@ export async function pushSyncBatchInTransaction(
     return { status: 403, body: { error: "This sync device is not active.", code: "DEVICE_INACTIVE" } };
   }
 
+  // Serialize duplicate mutation IDs and versioned entity writes inside this transaction.
+  // Acquire every lock in a stable sorted order so multi-entity batches cannot deadlock
+  // when two devices submit the same entities in a different order.
+  const advisoryLockKeys = new Set<string>();
+  for (const mutation of params.mutations) {
+    advisoryLockKeys.add(
+      `boh-sync-mutation:${context.tenantId}:${context.shopId}:${mutation.mutationId}`
+    );
+    if (MUTABLE_VERSIONED_ENTITIES.has(mutation.entityType)) {
+      advisoryLockKeys.add(
+        `boh-sync-entity:${context.tenantId}:${context.shopId}:${mutation.entityType}:${mutation.entityId}`
+      );
+    }
+  }
+  for (const lockKey of [...advisoryLockKeys].sort()) {
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+      [lockKey]
+    );
+  }
+
   const results: SyncPushItemResult[] = [];
   let latestSeq = 0;
 
