@@ -24,6 +24,7 @@ class QuotationRouteClient implements CloudPgClient {
     else if (sql.startsWith("INSERT INTO public.quotations")) rows = [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }];
     else if (sql.startsWith("INSERT INTO public.invoices")) rows = [{ id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }];
     else if (sql.startsWith("INSERT INTO public.invoice_lines")) rows = [{ id: "ffffffff-ffff-4fff-8fff-ffffffffffff" }];
+    else if (sql.startsWith("SELECT (now() AT TIME ZONE")) rows = [{ expired: this.quotationExpired }];
     else if (sql.startsWith("SELECT business_type,timezone FROM public.shops")) rows = [{ business_type: "retail", timezone: "Asia/Kolkata" }];
     else if (sql.startsWith("SELECT id FROM public.godowns")) rows = [{ id: "77777777-7777-4777-8777-777777777777" }];
     else if (sql.startsWith("SELECT name,gstin,state,party_type FROM public.parties")) rows = [{ name: "Test Customer", gstin: "", state: "Maharashtra", party_type: "customer" }];
