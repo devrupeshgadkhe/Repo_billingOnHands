@@ -608,7 +608,7 @@ test("invoice payment history returns reversal details and net allocation when m
     { id: "94000000-0000-4000-8000-000000000001", reversal_date: "2026-12-23", amount: "25.00", reason: "Customer refund" },
     { id: "94000000-0000-4000-8000-000000000002", reversal_date: "2026-12-24", amount: "15.00", reason: "Duplicate receipt" }
   ]);
-  assert.equal(result.pool.client.calls.some(sql => sql.includes("FROM public.payment_allocation_reversals")), true);
+  assert.equal(result.pool.client.calls.some(sql => sql.includes("LEFT JOIN public.payment_allocation_reversals")), true);
   assert.equal(result.pool.client.calls.some(sql => /^(INSERT|UPDATE|DELETE) /i.test(sql)), false);
 });
 
