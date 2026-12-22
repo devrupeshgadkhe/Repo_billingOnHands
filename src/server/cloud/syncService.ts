@@ -374,7 +374,7 @@ export async function executeBootstrapInTransaction(
     };
   }
   const computedChecksum = sha256Hex(input.snapshot);
-  if (input.sourceChecksum && input.sourceChecksum !== computedChecksum) {
+  if (input.sourceChecksum && input.sourceChecksum.toLowerCase() !== computedChecksum) {
     return {
       status: 400,
       body: {
@@ -812,7 +812,7 @@ export async function getLatestShopSnapshotInTransaction(
     return { status: 500, body: { error: "The stored cloud snapshot is invalid.", code: "SNAPSHOT_INVALID" } };
   }
   const checksum = sha256Hex(snapshot.payload);
-  if (!/^[a-f0-9]{64}$/i.test(snapshot.source_checksum) || checksum !== snapshot.source_checksum) {
+  if (!/^[a-f0-9]{64}$/i.test(snapshot.source_checksum) || checksum !== snapshot.source_checksum.toLowerCase()) {
     return { status: 409, body: { error: "The stored cloud snapshot failed checksum verification.", code: "SNAPSHOT_CHECKSUM_MISMATCH" } };
   }
   const computedCounts = computeSnapshotEntityCounts(snapshot.payload);
