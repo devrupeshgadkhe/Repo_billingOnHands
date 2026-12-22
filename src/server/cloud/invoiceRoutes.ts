@@ -23,9 +23,13 @@ async function reserve(client:CloudPgClient,tenantId:string,shopId:string,key:st
 }
 function save(client:CloudPgClient,t:string,s:string,k:string,status:number,body:Record<string,unknown>){return client.query("UPDATE public.idempotency_keys SET response_status=$4,response_body=$5::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[t,s,k,status,JSON.stringify(body)]);}
 export function parseMoneyCents(value: string): bigint | null {
- const match = /^(0|[1-9]\d{0,13})(?:\.(\d{1,2}))?$/.exec(value);
+ const match = /^(0|[1-9]\d{0,15})(?:\.(\d{1,2}))?$/.exec(value);
  if (!match) return null;
  return BigInt(match[1]!) * 100n + BigInt((match[2] ?? "").padEnd(2, "0") || "0");
+}
+export function parsePositiveMoneyCents(value: string): bigint | null {
+ const cents = parseMoneyCents(value);
+ return cents !== null && cents > 0n ? cents : null;
 }
 export function formatMoneyCents(value: bigint): string {
  if (value < 0n) throw new RangeError("Money cannot be negative.");
@@ -125,7 +129,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
      if(!v||typeof v!=="object"||Array.isArray(v))throw new TypeError("Payment "+(index+1)+" is invalid.");
      const r=v as Record<string,unknown>,amount=String(r.amount??""),paymentMode=String(r.paymentMode??"");
      const referenceNumber=typeof r.referenceNumber==="string"?r.referenceNumber.trim():"",paymentNotes=typeof r.notes==="string"?r.notes.trim():"";
-     if(!MONEY.test(amount)||Number(amount)<=0||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||paymentNotes.length>500)throw new TypeError("Payment "+(index+1)+" has invalid amount, mode or reference.");
+     if(!MONEY.test(amount)||parsePositiveMoneyCents(amount)===null||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||paymentNotes.length>500)throw new TypeError("Payment "+(index+1)+" has invalid amount, mode or reference.");
      return{amount,paymentMode:paymentMode as Payment["paymentMode"],referenceNumber,notes:paymentNotes};
     });
    }catch(error){res.status(400).json({error:error instanceof Error?error.message:"Invoice details are invalid."});return;}
@@ -264,15 +268,17 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
      if(available<qty){const out={error:"Insufficient stock for this sale.",itemId,available:available.toFixed(3),required:qty.toFixed(3)};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
     }
     const subtotal=round2(prepared.reduce((a,x)=>a+Number(x.quantity)*Number(x.unitPrice),0)),discountTotal=round2(prepared.reduce((a,x)=>a+Number(x.discountAmount),0)),taxableSubtotal=round2(prepared.reduce((a,x)=>a+x.taxable,0)),taxTotal=round2(prepared.reduce((a,x)=>a+x.tax,0)),cgstTotal=round2(prepared.reduce((a,x)=>a+x.cgst,0)),sgstTotal=round2(prepared.reduce((a,x)=>a+x.sgst,0)),igstTotal=round2(prepared.reduce((a,x)=>a+x.igst,0)),total=round2(taxableSubtotal+taxTotal);
-    const paid=round2(payments.reduce((a,x)=>a+Number(x.amount),0));
-    if(paid>total){const out={error:"Payments cannot exceed the invoice total."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
+    const totalCents=parseMoneyCents(total.toFixed(2));
+    const paidCents=payments.reduce((sum,payment)=>sum+(parsePositiveMoneyCents(payment.amount)??0n),0n);
+    if(totalCents===null||paidCents>totalCents){const out={error:"Payments cannot exceed the invoice total."};await save(client,tenantId,shopId,key,400,out);return{status:400,body:out};}
+    const paid=formatMoneyCents(paidCents),remaining=formatMoneyCents(totalCents-paidCents);
     const modes=new Set(payments.map(x=>x.paymentMode));
     const paymentType=payments.length===0?"unpaid":modes.size>1?"mixed":modes.has("cash")?"cash":"bank";
-    const status=paid===0?"posted":paid>=total?"paid":"part_paid";
+    const status=paidCents===0n?"posted":paidCents===totalCents?"paid":"part_paid";
     const invoice=await client.query<{id:string}>(
      "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,discount_total,tax_total,cgst_total,sgst_total,igst_total,total_amount,paid_amount,remaining_amount,status,payment_type,billing_mode,notes,source_challan_id,created_by,points_earned,points_redeemed,points_discount,posted_at) "+
      "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,now()) RETURNING id",
-     [tenantId,shopId,invoiceNumber,documentType,invoiceDate,partyId,p.name,p.gstin,subtotal.toFixed(2),discountTotal.toFixed(2),taxTotal.toFixed(2),cgstTotal.toFixed(2),sgstTotal.toFixed(2),igstTotal.toFixed(2),total.toFixed(2),paid.toFixed(2),(total-paid).toFixed(2),status,paymentType,billingMode,notes,sourceChallanId,userId,loyaltyPointsEarned,loyaltyPointsRedeemed,loyaltyPointsDiscount]);
+     [tenantId,shopId,invoiceNumber,documentType,invoiceDate,partyId,p.name,p.gstin,subtotal.toFixed(2),discountTotal.toFixed(2),taxTotal.toFixed(2),cgstTotal.toFixed(2),sgstTotal.toFixed(2),igstTotal.toFixed(2),total.toFixed(2),paid,remaining,status,paymentType,billingMode,notes,sourceChallanId,userId,loyaltyPointsEarned,loyaltyPointsRedeemed,loyaltyPointsDiscount]);
     const invoiceId=invoice.rows[0]?.id;if(!invoiceId)throw new Error("Invoice could not be posted.");
     if(pointsToRedeemMilli>0n){await client.query("INSERT INTO public.loyalty_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,points_delta,points_balance_after,source_invoice_id,source_reference,description,actor_user_id) VALUES($1,$2,$3,$4,'redeemed',$5,$6,$7,$8,$9,$10)",[tenantId,shopId,partyId,invoiceDate,formatMilliPoints(-pointsToRedeemMilli),formatMilliPoints((loyaltyBalance??0n)-pointsToRedeemMilli),invoiceId,invoiceNumber,"Points redeemed on sales invoice "+invoiceNumber,userId]);}
      if(loyaltyEarnedMilli>0n){await client.query("INSERT INTO public.loyalty_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,points_delta,points_balance_after,source_invoice_id,source_reference,description,actor_user_id) VALUES($1,$2,$3,$4,'earned',$5,$6,$7,$8,$9,$10)",[tenantId,shopId,partyId,invoiceDate,loyaltyPointsEarned,loyaltyBalanceAfter,invoiceId,invoiceNumber,"Points earned on sales invoice "+invoiceNumber,userId]);}
@@ -310,10 +316,10 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
      const paymentId=pmt.rows[0]?.id;if(!paymentId)throw new Error("Payment record could not be created.");
      await client.query("INSERT INTO public.payment_allocations(tenant_id,shop_id,payment_id,invoice_id,allocated_amount) VALUES($1,$2,$3,$4,$5)",[tenantId,shopId,paymentId,invoiceId,payment.amount]);
      await client.query("INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'invoice_payment',$9,$10,$11)",
-      [tenantId,shopId,partyId,invoiceDate,documentType==="sale"?"payment_received":"payment_made",documentType==="sale"?"0":payment.amount,documentType==="sale"?payment.amount:"0",(documentType==="sale"?-Number(payment.amount):Number(payment.amount)).toFixed(2),paymentId,"Payment against invoice "+invoiceNumber,userId]);
+      [tenantId,shopId,partyId,invoiceDate,documentType==="sale"?"payment_received":"payment_made",documentType==="sale"?"0":payment.amount,documentType==="sale"?payment.amount:"0",(documentType==="sale"?"-":"")+formatMoneyCents(parsePositiveMoneyCents(payment.amount)!),paymentId,"Payment against invoice "+invoiceNumber,userId]);
      savedPayments.push({id:paymentId,amount:payment.amount,paymentMode:payment.paymentMode,referenceNumber:payment.referenceNumber||null});
     }
-    const responseBody={invoice:{id:invoiceId,invoiceNumber,documentType,invoiceDate,partyId,partyName:p.name,sourceChallanId,billingMode,subtotal:subtotal.toFixed(2),discountTotal:discountTotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:total.toFixed(2),paidAmount:paid.toFixed(2),remainingAmount:(total-paid).toFixed(2),status,paymentType,pointsEarned:loyaltyPointsEarned,pointsRedeemed:loyaltyPointsRedeemed,pointsDiscount:loyaltyPointsDiscount,appliedOffer:appliedOffer?{id:appliedOffer.offerId,name:appliedOffer.offerName,type:appliedOffer.offerType,discountAmount:appliedOffer.discountAmount.toFixed(2)}:null,lines:savedLines,payments:savedPayments}};
+    const responseBody={invoice:{id:invoiceId,invoiceNumber,documentType,invoiceDate,partyId,partyName:p.name,sourceChallanId,billingMode,subtotal:subtotal.toFixed(2),discountTotal:discountTotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:total.toFixed(2),paidAmount:paid,remainingAmount:remaining,status,paymentType,pointsEarned:loyaltyPointsEarned,pointsRedeemed:loyaltyPointsRedeemed,pointsDiscount:loyaltyPointsDiscount,appliedOffer:appliedOffer?{id:appliedOffer.offerId,name:appliedOffer.offerName,type:appliedOffer.offerType,discountAmount:appliedOffer.discountAmount.toFixed(2)}:null,lines:savedLines,payments:savedPayments}};
     await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,$4,'invoice',$5,$6::jsonb,$7)",
      [tenantId,shopId,userId,documentType==="sale"?"invoice.sale.posted":"invoice.purchase.posted",invoiceId,JSON.stringify(responseBody),randomUUID()]);
     await save(client,tenantId,shopId,key,201,responseBody);return{status:201,body:responseBody};
@@ -359,7 +365,8 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
    const paymentDate=typeof body.paymentDate==="string"?body.paymentDate:"";
    const amount=String(body.amount??""),paymentMode=String(body.paymentMode??"");
    const referenceNumber=typeof body.referenceNumber==="string"?body.referenceNumber.trim():"",notes=typeof body.notes==="string"?body.notes.trim():"";
-   if(!isValidIsoDate(paymentDate)||!MONEY.test(amount)||(parseMoneyCents(amount)===null||parseMoneyCents(amount)!==null&&parseMoneyCents(amount)===0n)||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||notes.length>500){res.status(400).json({error:"Payment date, positive amount, supported mode and valid reference are required."});return;}
+   const amountCents=parsePositiveMoneyCents(amount);
+   if(!isValidIsoDate(paymentDate)||!MONEY.test(amount)||amountCents===null||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||notes.length>500){res.status(400).json({error:"Payment date, positive amount, supported mode and valid reference are required."});return;}
    const canonical={paymentDate,amount,paymentMode,referenceNumber,notes},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
    const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId}, "shop.profile.read",async client=>{
     const shop=await client.query<{business_type:string}>("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
@@ -379,7 +386,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     if("conflict" in idem)return{status:409,body:{error:"Idempotency key conflict."}};
     if("replay" in idem)return idem.replay;
     if(!["posted","part_paid"].includes(original.status)||Number(original.remaining_amount)<=0){const out={error:"This invoice has no outstanding balance."};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
-    const amountCents=parseMoneyCents(amount),paidCents=parseMoneyCents(original.paid_amount),remainingCents=parseMoneyCents(original.remaining_amount);
+    const paidCents=parseMoneyCents(original.paid_amount),remainingCents=parseMoneyCents(original.remaining_amount);
     if(amountCents===null||amountCents<=0n||paidCents===null||remainingCents===null)throw new Error("Stored invoice or payment amount has invalid precision.");
     if(amountCents>remainingCents){const out={error:"Payment cannot exceed the outstanding invoice balance.",remainingAmount:original.remaining_amount};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
     const payment=await client.query<{id:string}>(
@@ -404,7 +411,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
   try{
    const{tenantId,shopId}=req.params,from=typeof req.query.from==="string"?req.query.from:"",to=typeof req.query.to==="string"?req.query.to:"";
    if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
-   if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||Number.isNaN(Date.parse(from+"T00:00:00Z"))||Number.isNaN(Date.parse(to+"T00:00:00Z"))||from>to){res.status(400).json({error:"A valid date range is required."});return;}
+   if(!isValidIsoDate(from)||!isValidIsoDate(to)||from>to){res.status(400).json({error:"A valid date range is required."});return;}
    const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"reports.operational.read",async client=>{
     const shop=await client.query<{business_type:string;timezone:string}>("SELECT business_type,timezone FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
     if(!shop.rows[0])return{status:404,body:{error:"Shop was not found."}};
