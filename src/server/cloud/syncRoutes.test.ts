@@ -61,6 +61,9 @@ class MockSyncPool implements CloudPgPool {
     return {
       async query<Row = unknown>(sql: string, values: readonly unknown[] = []): Promise<CloudQueryResult<Row>> {
         const q = sql.trim();
+        if (q.startsWith("SELECT pg_advisory_xact_lock(")) {
+          return { rows: [{ pg_advisory_xact_lock: null } as unknown as Row], rowCount: 1 };
+        }
 
         if (q === "BEGIN" || q === "COMMIT" || q === "ROLLBACK") {
           return { rows: [], rowCount: 0 };
