@@ -1,6 +1,6 @@
 # Payment Reversal Foundation — Design and Safety Contract
 
-**Status:** migration 026 drafted and validated only on disposable PostgreSQL CI. No API route, UI, production migration, or production data change is included in this batch.
+**Status:** migration 026 drafted and validated only on disposable PostgreSQL CI. Exact-cent reversal planning and net payment activity aggregation are implemented as pure domain engines with tests. No reversal API route, UI, production migration, or production data change is included.
 
 ## Verified live baseline (read-only, 2026-12-22)
 
@@ -9,7 +9,7 @@
 - `payments` has no reversal state/reference columns.
 - `payment_allocations` has a unique (tenant, shop, payment, invoice) key and no reversal state/reference.
 - `party_ledger_entries.reversal_of` exists, but there is no unique index enforcing one reversal per source.
-- Existing production history is inconsistent across metadata systems: Supabase migration API lists two versions, while the legacy `public._boh_schema_migrations` table contains six filenames (001–006). The migration runner in this repository upgrades that legacy table into `boh_migrations.schema_migrations` and drops the public table. This must be reconciled and rehearsed on a disposable clone before production use.
+- Existing production history is inconsistent across metadata systems: Supabase migration API lists two versions, while the legacy `public._boh_schema_migrations` table contains six filenames (001–006). The migration runner now validates legacy filenames against repository migration files, imports only when canonical history is empty, fails closed on divergence, and retains the legacy table unchanged. The live history still requires operator-led reconciliation and a disposable-clone rehearsal before production use.
 - No production SQL was changed. All inspection used SELECT/metadata reads.
 
 ## Migration 026 scope
@@ -39,7 +39,8 @@ No existing payment/allocation/invoice/ledger row is updated or deleted. The mig
 
 ## Reporting and UI contract
 
-- Payment summaries must report net amounts: original payments minus reversal headers, grouped by direction/mode/date under an explicitly chosen date rule.
+- Payment summaries use transaction-date activity: an original payment contributes positively on its `payment_date`; each reversal contributes negatively on its `reversal_date`. A reversal of an older payment therefore appears as negative activity in the current period. Group by the original payment's direction and mode. `paymentReportEngine.ts` implements this rule with BigInt cents; its tests cover old-payment reversals and out-of-range activity.
+- Do not silently treat the payment date and reversal date as the same date. Reports and UI labels must identify the activity-date rule.
 - Payment history must show original payment, each reversal, original allocation and net allocated amount.
 - Invoice outstanding and party balances must use net allocations/ledger effects.
 - UI must require a reason and explicit confirmation; show original amount, already reversed, proposed reversal, and remaining reversible amount.
@@ -54,7 +55,7 @@ No existing payment/allocation/invoice/ledger row is updated or deleted. The mig
 ## Acceptance gates for next batches
 
 1. Apply migration 026 and schema tests to disposable PostgreSQL 15 and 16.
-2. Implement a pure exact-cent allocation/reversal planner with boundary and conservation tests.
+2. Implemented: pure exact-cent allocation/reversal planner and net payment activity engine with boundary, date-window, and precision tests.
 3. Implement locked, idempotent API transaction and fault-injection/concurrency tests.
 4. Update payment summary and history API/UI with net reversal presentation.
 5. Run cloud frontend, PostgreSQL 15/16, Electron build/release workflows; verify all before any pilot.
