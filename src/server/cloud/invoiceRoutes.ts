@@ -313,6 +313,32 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
   }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Invoice number or idempotency key already exists."});return;}if((error as {code?:string}).code==="23514"||(error as {code?:string}).code==="23503"){res.status(400).json({error:"Invoice data violates a database constraint."});return;}next(error);}
  });
 
+ router.get("/tenants/:tenantId/shops/:shopId/invoices/:invoiceId/payments",async(req,res,next)=>{
+  try{
+   const{tenantId,shopId,invoiceId}=req.params;
+   if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(invoiceId)){res.status(400).json({error:"Valid tenant, shop and invoice IDs are required."});return;}
+   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"reports.operational.read",async client=>{
+    const invoice=await client.query<{id:string;document_type:string}>(
+     "SELECT id,document_type FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND document_type IN ('sale','purchase')",
+     [tenantId,shopId,invoiceId]);
+    const original=invoice.rows[0];
+    if(!original)return{status:404,body:{error:"Invoice was not found."}};
+    const paymentCapability=original.document_type==="sale"?"payment.receive":"payment.make";
+    const membership=await client.query<{role:string;permissions:unknown}>(
+     "SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",
+     [tenantId,shopId,String(res.locals.cloudUserId)]);
+    if(!membership.rows[0]||!hasShopCapability(membership.rows[0].role,membership.rows[0].permissions,paymentCapability)){
+     return{status:403,body:{error:"Payment permission is required to view this invoice's payment history."}};
+    }
+    const rows=await client.query(
+     "SELECT p.id,p.payment_date,p.direction,p.amount::text,p.payment_mode,p.reference_number,p.notes,p.created_at,pa.allocated_amount::text FROM public.payment_allocations pa JOIN public.payments p ON p.tenant_id=pa.tenant_id AND p.shop_id=pa.shop_id AND p.id=pa.payment_id WHERE pa.tenant_id=$1 AND pa.shop_id=$2 AND pa.invoice_id=$3 ORDER BY p.payment_date DESC,p.created_at DESC,p.id DESC",
+     [tenantId,shopId,invoiceId]);
+    return{status:200,body:{items:rows.rows}};
+   });
+   res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+  }catch(error){next(error);}
+ });
+
  router.post("/tenants/:tenantId/shops/:shopId/invoices/:invoiceId/payments",async(req,res,next)=>{
   try{
    const{tenantId,shopId,invoiceId}=req.params,key=req.get("idempotency-key"),body=req.body as Record<string,unknown>|null;
