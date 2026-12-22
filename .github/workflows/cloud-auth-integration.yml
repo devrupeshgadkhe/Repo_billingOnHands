@@ -105,6 +105,39 @@ jobs:
       - name: Run cloud unit and configuration tests
         run: npm run test:cloud
 
+      - name: Verify read-only legacy migration-history diagnostic
+        env:
+          CLOUD_DATABASE_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_migration_history_test?sslmode=disable
+          MIGRATION_ALLOW_INSECURE_LOCAL_DB: "1"
+        run: |
+          psql --no-psqlrc -v ON_ERROR_STOP=1 --dbname="$PGDATABASE" -c "CREATE DATABASE billing_on_hand_migration_history_test;"
+          psql --no-psqlrc -v ON_ERROR_STOP=1 --dbname=billing_on_hand_migration_history_test <<'SQL'
+          CREATE TABLE public._boh_schema_migrations (
+            filename text PRIMARY KEY,
+            applied_at timestamptz NOT NULL DEFAULT now()
+          );
+          INSERT INTO public._boh_schema_migrations(filename) VALUES
+            ('001_initial_schema_draft.sql'),
+            ('002_complete_business_modules_draft.sql'),
+            ('003_auth_sessions_draft.sql'),
+            ('004_rls_security_draft.sql'),
+            ('005_auth_functions_draft.sql'),
+            ('006_shared_rate_limit.sql');
+          SQL
+          npm run db:migrate -- --check-history | tee /tmp/boh-migration-history-check.log
+          grep -F "Would import 6 validated legacy entries" /tmp/boh-migration-history-check.log
+          psql --no-psqlrc -v ON_ERROR_STOP=1 --dbname=billing_on_hand_migration_history_test <<'SQL'
+          DO $
+          BEGIN
+            IF to_regclass('boh_migrations.schema_migrations') IS NOT NULL THEN
+              RAISE EXCEPTION 'Read-only diagnostic created canonical migration history';
+            END IF;
+            IF (SELECT count(*) FROM public._boh_schema_migrations) <> 6 THEN
+              RAISE EXCEPTION 'Read-only diagnostic changed legacy migration history';
+            END IF;
+          END $;
+          SQL
+
       - name: Run migration history reconciliation safety tests
         run: npx tsx --test scripts/migrationHistory.test.ts
 
