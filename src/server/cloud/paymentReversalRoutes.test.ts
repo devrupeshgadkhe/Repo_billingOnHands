@@ -188,3 +188,69 @@ test("purchase payment reversals accept only purchase allocations and preserve t
  assert.equal(allocation?.values?.[5],invoiceId);
  assert.equal(pool.client.calls.at(-1),"COMMIT");
 });
+
+
+test("payment reversal serializes writers by locking the source payment before idempotency and allocations",async()=>{
+ const pool=new ReversalPool();
+ const result=await postReversal({reversalDate:"2026-12-22",amount:"30.00",reason:"Customer refund"},"payment-reversal-lock-order-0001","shop_owner",pool);
+ assert.equal(result.status,201);
+ const statements=pool.client.statements.map(x=>x.sql);
+ const paymentLock=statements.findIndex(sql=>sql.includes("FROM public.payments WHERE")&&sql.includes("FOR UPDATE"));
+ const idempotencyReservation=statements.findIndex(sql=>sql.startsWith("INSERT INTO public.idempotency_keys"));
+ const allocationLock=statements.findIndex(sql=>sql.includes("FROM public.payment_allocations pa JOIN public.invoices")&&sql.includes("FOR UPDATE OF pa,i"));
+ const allocationHistory=statements.findIndex(sql=>sql.includes("FROM public.payment_allocation_reversals"));
+ assert.ok(paymentLock>=0,"source payment row must be locked");
+ assert.ok(idempotencyReservation>paymentLock,"idempotency reservation must occur after the source payment lock");
+ assert.ok(allocationLock>idempotencyReservation,"allocation and invoice rows must be locked after idempotency reservation");
+ assert.ok(allocationHistory>allocationLock,"allocation reversal history must be read after source allocation locks");
+});
+
+test("multiple allocations to one invoice are aggregated into one balanced invoice and ledger adjustment",async()=>{
+ const pool=new ReversalPool();
+ const original=pool.client.query.bind(pool.client);
+ const secondAllocationId="93000000-0000-4000-8000-000000000002";
+ pool.client.query=async<Row=unknown>(sql:string,values?:readonly unknown[]):Promise<CloudQueryResult<Row>>=>{
+  if(sql.includes("FROM public.payment_allocations pa JOIN public.invoices")){
+   return{rows:[
+    {allocation_id:allocationId,invoice_id:invoiceId,allocated_amount:"30.00",invoice_number:"INV-REV-001",document_type:"sale",party_id:"40000000-0000-4000-8000-000000000001",paid_amount:"80.00",remaining_amount:"20.00",status:"paid"},
+    {allocation_id:secondAllocationId,invoice_id:invoiceId,allocated_amount:"50.00",invoice_number:"INV-REV-001",document_type:"sale",party_id:"40000000-0000-4000-8000-000000000001",paid_amount:"80.00",remaining_amount:"20.00",status:"paid"}
+   ] as Row[],rowCount:2};
+  }
+  if(sql.includes("FROM public.payment_allocation_reversals")){
+   return{rows:[] as Row[],rowCount:0};
+  }
+  return original(sql,values);
+ };
+ const result=await postReversal({reversalDate:"2026-12-22",amount:"50.00",reason:"Split allocation refund"},"payment-reversal-aggregate-0001","shop_owner",pool);
+ assert.equal(result.status,201);
+ const reversal=(result.body as {reversal:{allocationReversals:Array<{amount:string}>;invoices:Array<{reversedAmount:string;paidAmount:string;remainingAmount:string}>}}).reversal;
+ assert.deepEqual(reversal.allocationReversals.map(x=>x.amount),["30.00","20.00"]);
+ assert.equal(reversal.invoices.length,1);
+ assert.deepEqual(reversal.invoices[0],{invoiceId,invoiceNumber:"INV-REV-001",reversedAmount:"50.00",paidAmount:"30.00",remainingAmount:"70.00",status:"part_paid"});
+ const invoiceWrites=pool.client.statements.filter(x=>x.sql.startsWith("UPDATE public.invoices SET paid_amount"));
+ const ledgerWrites=pool.client.statements.filter(x=>x.sql.startsWith("INSERT INTO public.party_ledger_entries"));
+ assert.equal(invoiceWrites.length,1,"same-invoice allocations must be combined before updating invoice balance");
+ assert.deepEqual(invoiceWrites[0]?.values?.slice(3,6),["30.00","70.00","part_paid"]);
+ assert.equal(ledgerWrites.length,1,"one invoice reversal must produce one matching party-ledger entry");
+ assert.equal(ledgerWrites[0]?.values?.[4],"50.00");
+ assert.equal(ledgerWrites[0]?.values?.[6],"50.00");
+});
+
+test("invoice balance inconsistency rolls back reversal history and every ledger write",async()=>{
+ const pool=new ReversalPool();
+ const original=pool.client.query.bind(pool.client);
+ pool.client.query=async<Row=unknown>(sql:string,values?:readonly unknown[]):Promise<CloudQueryResult<Row>>=>{
+  if(sql.includes("FROM public.payment_allocations pa JOIN public.invoices")){
+   return{rows:[{allocation_id:allocationId,invoice_id:invoiceId,allocated_amount:"80.00",invoice_number:"INV-REV-001",document_type:"sale",party_id:"40000000-0000-4000-8000-000000000001",paid_amount:"20.00",remaining_amount:"80.00",status:"part_paid"}] as Row[],rowCount:1};
+  }
+  if(sql.includes("FROM public.payment_allocation_reversals"))return{rows:[] as Row[],rowCount:0};
+  return original(sql,values);
+ };
+ const result=await postReversal({reversalDate:"2026-12-22",amount:"30.00",reason:"Balance mismatch"},"payment-reversal-balance-guard-0001","shop_owner",pool);
+ assert.equal(result.status,409);
+ assert.match((result.body as {error:string}).error,/balance is inconsistent/);
+ assert.equal(pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.payment_reversals")),true);
+ assert.equal(pool.client.calls.some(sql=>sql.startsWith("UPDATE public.invoices SET paid_amount")),false);
+ assert.equal(pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.party_ledger_entries")),false);
+ assert.equal(pool.client.calls.at(-1),"ROLLBACK");
+});
