@@ -406,6 +406,23 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
     assert.equal(invalidBootRes.status, 400);
     assert.equal((await invalidBootRes.json() as Record<string, unknown>).code, "RECONCILIATION_MISMATCH");
 
+    for (const invalidInput of [
+      { expectedCounts: { items: "1" }, code: "INVALID_EXPECTED_COUNTS" },
+      { expectedCounts: { unknownCollection: 1 }, code: "INVALID_EXPECTED_COUNTS" },
+      { expectedCounts: { items: -1 }, code: "INVALID_EXPECTED_COUNTS" },
+      { expectedCounts: { items: 1.5 }, code: "INVALID_EXPECTED_COUNTS" },
+      { sourceChecksum: "not-a-sha256-digest", code: "INVALID_CHECKSUM" }
+    ]) {
+      const invalidRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/bootstrap`, {
+        method: "POST",
+        headers: { ...cookieHeaders, "Idempotency-Key": "boot-remote-tenant-0001" },
+        body: JSON.stringify({ clientId: CLIENT_ID, deviceId: "DEV-COUNTER-1", snapshot, ...invalidInput })
+      });
+      assert.equal(invalidRes.status, 400);
+      assert.equal((await invalidRes.json() as Record<string, unknown>).code, invalidInput.code);
+      assert.equal(state.idempotency.has("boot-remote-tenant-0001"), false);
+    }
+
     // 1. Bootstrap full local database into shared cloud DB
     const bootRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/bootstrap`, {
       method: "POST",
