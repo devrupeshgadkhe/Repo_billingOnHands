@@ -1,6 +1,9 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
+const { createHash } = require("node:crypto");
+const { DatabaseSync } = require("node:sqlite");
 const { _electron: electron } = require("playwright");
 
 const resultsDir = path.join(process.cwd(), "test-results");
@@ -32,16 +35,31 @@ async function writeDiagnostics(page, failed) {
   let page;
   let failed = false;
   const pageErrors = [];
+  const userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), "boh-electron-sqlite-e2e-"));
+  const dataDir = path.join(userDataPath, "data");
+  const legacyJsonPath = path.join(dataDir, "db.json");
+  const sqlitePath = path.join(dataDir, "billing-on-hand.sqlite");
+  const legacyFixture = {
+    business: { name: "SQLite Migration E2E Shop", businessType: "general", state: "Maharashtra" },
+    items: [{ id: "migration-item-1", name: "Legacy JSON Item", stockQuantity: 23, salePrice: 125 }],
+    parties: [],
+    invoices: [],
+    users: [{ username: "admin", passwordHash: "admin123", name: "Owner", role: "owner" }]
+  };
+  const legacyFixtureText = JSON.stringify(legacyFixture, null, 2);
 
   try {
     fs.mkdirSync(resultsDir, { recursive: true });
-    log("Starting Billing On Hand Electron desktop smoke test.");
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(legacyJsonPath, legacyFixtureText, "utf8");
+    log("Starting Billing On Hand Electron SQLite migration/recovery end-to-end test.");
     log(`Working directory: ${process.cwd()}`);
+    log(`Isolated Electron user data: ${userDataPath}`);
     log(`Electron binary: ${require("electron")}`);
 
     electronApp = await electron.launch({
       executablePath: require("electron"),
-      args: [process.cwd()],
+      args: [process.cwd(), `--user-data-dir=${userDataPath}`],
       timeout: 120000,
       env: {
         ...process.env,
@@ -91,9 +109,91 @@ async function writeDiagnostics(page, failed) {
     });
     log(`Local Express health endpoint status: ${healthStatus}`);
     assert.equal(healthStatus, 200, "Local Express backend health endpoint must return HTTP 200.");
-    assert.deepEqual(pageErrors, [], "Renderer must not emit uncaught page errors.");
 
-    log("PASS: Electron window rendered and local backend health check succeeded.");
+    const migratedState = await page.evaluate(async () => {
+      const response = await fetch("/api/db", { cache: "no-store" });
+      if (!response.ok) throw new Error(`Database read failed with HTTP ${response.status}`);
+      return response.json();
+    });
+    assert.equal(migratedState.business.name, "SQLite Migration E2E Shop");
+    assert.equal(migratedState.items.find((item) => item.id === "migration-item-1")?.stockQuantity, 23);
+
+    const backupName = fs.readdirSync(dataDir).find((name) => name.startsWith("db.json.pre-sqlite-") && name.endsWith(".bak"));
+    assert.ok(backupName, "A pre-migration JSON backup must be created.");
+    const backupPath = path.join(dataDir, backupName);
+    assert.equal(fs.readFileSync(legacyJsonPath, "utf8"), legacyFixtureText, "The original JSON source must remain unchanged.");
+    assert.equal(fs.readFileSync(backupPath, "utf8"), legacyFixtureText, "The pre-migration backup must match the source byte-for-byte.");
+
+    const restorePayload = {
+      business: { name: "SQLite Restored E2E Shop", businessType: "general", state: "Maharashtra" },
+      items: [{ id: "restored-item-1", name: "Restored Item", stockQuantity: 41, salePrice: 250 }],
+      parties: [],
+      invoices: [],
+      users: [{ username: "admin", passwordHash: "admin123", name: "Owner", role: "owner" }]
+    };
+    const restoreStatus = await page.evaluate(async (payload) => {
+      const response = await fetch("/api/db/restore", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      return response.status;
+    }, restorePayload);
+    assert.equal(restoreStatus, 200, "Existing JSON backup restore API must persist into SQLite.");
+    const restoredState = await page.evaluate(async () => (await fetch("/api/db", { cache: "no-store" })).json());
+    assert.equal(restoredState.business.name, "SQLite Restored E2E Shop");
+    assert.equal(restoredState.items.find((item) => item.id === "restored-item-1")?.stockQuantity, 41);
+
+    const sqlite = new DatabaseSync(sqlitePath, { readOnly: true });
+    try {
+      const integrity = sqlite.prepare("PRAGMA quick_check").all();
+      assert.deepEqual(integrity, [{ quick_check: "ok" }], "SQLite quick_check must pass.");
+      const row = sqlite.prepare("SELECT schema_version, payload_json, payload_sha256 FROM boh_local_state WHERE id = 1").get();
+      assert.ok(row, "SQLite must contain its durable state row.");
+      assert.equal(row.schema_version, 1);
+      assert.equal(createHash("sha256").update(row.payload_json, "utf8").digest("hex"), row.payload_sha256);
+      const migration = sqlite.prepare("SELECT migration_name FROM boh_local_migrations WHERE version = 1").get();
+      assert.equal(migration?.migration_name, "json-state-envelope-to-sqlite");
+      const storedPayload = JSON.parse(row.payload_json);
+      assert.equal(storedPayload.business.name, "SQLite Restored E2E Shop");
+      assert.equal(storedPayload.items[0].stockQuantity, 41);
+    } finally {
+      sqlite.close();
+    }
+
+    assert.deepEqual(pageErrors, [], "Renderer must not emit uncaught page errors.");
+    log("PASS: legacy JSON imported, immutable backup retained, restore API persisted into SQLite, and integrity metadata verified.");
+
+    await electronApp.close();
+    electronApp = null;
+    log("Closed Electron before restart durability check.");
+
+    electronApp = await electron.launch({
+      executablePath: require("electron"),
+      args: [process.cwd(), `--user-data-dir=${userDataPath}`],
+      timeout: 120000,
+      env: {
+        ...process.env,
+        ELECTRON_IS_AUTOMATED_TEST: "1",
+        ELECTRON_DISABLE_SECURITY_WARNINGS: "true"
+      }
+    });
+    page = await electronApp.firstWindow();
+    page.setDefaultTimeout(60000);
+    await page.waitForLoadState("domcontentloaded");
+    await page.locator("#root").waitFor({ state: "attached" });
+    await page.waitForFunction(() => {
+      const root = document.querySelector("#root");
+      return Boolean(root && root.childElementCount > 0);
+    }, null, { timeout: 90000 });
+    const restartHealth = await page.evaluate(async () => (await fetch("/api/health")).status);
+    assert.equal(restartHealth, 200);
+    const afterRestart = await page.evaluate(async () => (await fetch("/api/db", { cache: "no-store" })).json());
+    assert.equal(afterRestart.business.name, "SQLite Restored E2E Shop");
+    assert.equal(afterRestart.items.find((item) => item.id === "restored-item-1")?.stockQuantity, 41);
+    assert.equal(fs.readFileSync(legacyJsonPath, "utf8"), legacyFixtureText, "SQLite writes must not rewrite the legacy JSON source.");
+    assert.equal(fs.readFileSync(backupPath, "utf8"), legacyFixtureText, "The migration backup must remain unchanged after restore and restart.");
+    log("PASS: restored SQLite state survived a full Electron shutdown/restart without re-importing or mutating legacy JSON.");
   } catch (error) {
     failed = true;
     log(`FAIL: ${error && error.stack ? error.stack : String(error)}`);
@@ -109,6 +209,11 @@ async function writeDiagnostics(page, failed) {
       }
     }
     fs.writeFileSync(logPath, logLines.join("\n") + "\n", "utf8");
+    try {
+      fs.rmSync(userDataPath, { recursive: true, force: true });
+    } catch (cleanupError) {
+      log(`Temporary Electron user-data cleanup warning: ${cleanupError.message}`);
+    }
   }
 })().catch((error) => {
   process.stderr.write(`Electron smoke test failed: ${error.message}\n`);
