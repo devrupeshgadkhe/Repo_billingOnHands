@@ -101,6 +101,7 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await page.getByLabel("Quotation status").selectOption("sent");
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(page.locator(".cw-table").getByText("QTN-E2E-001-EDIT")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
   await page.getByRole("button", { name: "Accept" }).click();
   await expect(page.locator(".cw-table").getByText("accepted")).toBeVisible();
   await page.getByRole("button", { name: "Convert QTN-E2E-001-EDIT to invoice" }).click();
