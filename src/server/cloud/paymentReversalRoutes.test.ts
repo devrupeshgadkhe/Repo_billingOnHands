@@ -21,6 +21,7 @@ class ReversalClient implements CloudPgClient {
   else if(sql.includes("has_active_tenant_membership"))rows=[{allowed:true}];
   else if(sql.includes("has_active_shop_membership"))rows=[{allowed:true}];
   else if(sql.includes("FROM public.payments WHERE"))rows=[{id:paymentId,party_id:"40000000-0000-4000-8000-000000000001",direction:"received",amount:this.paymentAmount}];
+  else if(sql.startsWith("INSERT INTO public.idempotency_keys"))rows=[{id:"95000000-0000-4000-8000-000000000001"}];
   else if(sql.includes("FROM public.shop_memberships"))rows=[{role:this.role,permissions:null}];
   else if(sql.includes("sum(amount)")&&sql.includes("payment_reversals"))rows=[{amount:this.priorReversed}];
   else if(sql.includes("FROM public.payment_allocations pa JOIN public.invoices"))rows=[{
