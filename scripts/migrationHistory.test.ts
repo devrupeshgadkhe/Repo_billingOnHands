@@ -57,3 +57,10 @@ test("does not treat canonical-only migrations as legacy-history corruption", ()
     { importLegacy: [] },
   );
 });
+
+test("reports no import when neither migration history table exists", () => {
+  assert.deepEqual(
+    planMigrationHistoryReconciliation(files, [], []),
+    { importLegacy: [] },
+  );
+});
