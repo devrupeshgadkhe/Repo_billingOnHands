@@ -133,6 +133,34 @@ async function getInvoicePayments(role = "accountant", invoice = "90000000-0000-
   }
 }
 
+async function postInvoicePayment(body: unknown, key = "invoice-payment-route-test-000001") {
+  const pool = new InvoiceRoutePool("cashier");
+  const app = express();
+  app.use(express.json());
+  const testSession: RequestHandler = (_req, res, next) => {
+    res.locals.cloudUserId = userId;
+    next();
+  };
+  app.use(createInvoiceRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error instanceof Error && error.name === "CloudAuthorizationError" ? 403 : 500)
+      .json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/invoices/90000000-0000-4000-8000-000000000002/payments`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": key },
+      body: JSON.stringify(body)
+    });
+    return { status: response.status, body: await response.json(), pool };
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
 async function getInvoiceList(role = "manager") {
   const pool = new InvoiceRoutePool(role);
   const app = express();
@@ -565,6 +593,34 @@ test("invoice payment history validates identifiers before opening a database tr
   assert.equal(result.pool.client.calls.length, 0);
 });
 
+
+test("invoice payment endpoint rejects invalid dates and amounts before opening a transaction", async () => {
+  const invalidPayments = [
+    { paymentDate: "2026-02-30", amount: "10.00", paymentMode: "cash" },
+    { paymentDate: "2026-12-22", amount: "0", paymentMode: "cash" },
+    { paymentDate: "2026-12-22", amount: "-1.00", paymentMode: "cash" },
+    { paymentDate: "2026-12-22", amount: "1.001", paymentMode: "cash" },
+    { paymentDate: "2026-12-22", amount: "10.00", paymentMode: "crypto" },
+    { paymentDate: "2026-12-22", amount: "10.00", paymentMode: "cash", unsupported: true }
+  ];
+
+  for (const body of invalidPayments) {
+    const result = await postInvoicePayment(body);
+    assert.equal(result.status, 400, JSON.stringify(body));
+    assert.equal(result.pool.connections, 0, JSON.stringify(body));
+    assert.equal(result.pool.client.calls.length, 0, JSON.stringify(body));
+  }
+});
+
+test("invoice payment endpoint requires an idempotency key before opening a transaction", async () => {
+  const result = await postInvoicePayment(
+    { paymentDate: "2026-12-22", amount: "10.00", paymentMode: "cash" },
+    ""
+  );
+  assert.equal(result.status, 400);
+  assert.equal(result.pool.connections, 0);
+  assert.equal(result.pool.client.calls.length, 0);
+});
 
 test("positive payment money parsing rejects zero and preserves exact cents", () => {
   assert.equal(parsePositiveMoneyCents("0"), null);
