@@ -38,11 +38,11 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
         async client => {
           const rows = await client.query(
             "SELECT q.id,q.quotation_number,q.quotation_date,q.valid_until,q.party_id,q.party_name_snapshot," +
-            "q.status,q.subtotal::text,q.discount_total::text,q.tax_total::text,q.total_amount::text,q.notes,q.terms," +
+            "CASE WHEN q.valid_until IS NOT NULL AND q.status IN ('draft','sent','accepted') AND (now() AT TIME ZONE COALESCE((SELECT s.timezone FROM public.shops s WHERE s.tenant_id=q.tenant_id AND s.id=q.shop_id),'UTC'))::date > q.valid_until THEN 'expired' ELSE q.status END AS status,q.subtotal::text,q.discount_total::text,q.tax_total::text,q.total_amount::text,q.notes,q.terms," +
             "q.converted_invoice_id,q.created_at,q.updated_at " +
             "FROM public.quotations q WHERE q.tenant_id=$1 AND q.shop_id=$2 " +
             "AND ($3='' OR position(lower($3) in lower(q.quotation_number))>0 OR position(lower($3) in lower(q.party_name_snapshot))>0) " +
-            "AND ($4='' OR q.status=$4) ORDER BY q.quotation_date DESC,q.created_at DESC LIMIT 200",
+            "AND ($4='' OR CASE WHEN q.valid_until IS NOT NULL AND q.status IN ('draft','sent','accepted') AND (now() AT TIME ZONE COALESCE((SELECT s.timezone FROM public.shops s WHERE s.tenant_id=q.tenant_id AND s.id=q.shop_id),'UTC'))::date > q.valid_until THEN 'expired' ELSE q.status END=$4) ORDER BY q.quotation_date DESC,q.created_at DESC LIMIT 200",
             [tenantId, shopId, q, status]
           );
           return { items: rows.rows };
