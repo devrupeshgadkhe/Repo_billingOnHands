@@ -25,13 +25,15 @@ class InvoiceRouteClient implements CloudPgClient {
     readonly loyaltyConfig: unknown = null,
     readonly loyaltyBalance = "0",
     readonly existingIdempotency?: { request_hash: string; response_status: number | null; response_body: Record<string, unknown> | null },
+    readonly reversalSchemaAvailable = false,
   ) {}
 
   async query<Row = unknown>(sql: string, values?: readonly unknown[]): Promise<CloudQueryResult<Row>> {
     this.calls.push(sql);
     this.statements.push({ sql, values });
     let rows: unknown[] = [];
-    if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
+    if (sql.includes("to_regclass('public.payment_reversals')")) rows = [{ available: this.reversalSchemaAvailable }];
+    else if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
     else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: null }];
     else if (sql.includes("FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND document_type IN ('sale','purchase') FOR UPDATE")) rows = [{
@@ -39,10 +41,21 @@ class InvoiceRouteClient implements CloudPgClient {
       party_id: partyId, paid_amount: "0.00", remaining_amount: "106.20", status: "posted", payment_type: "unpaid"
     }];
     else if (sql.includes("FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3")) rows = [{ id: "90000000-0000-4000-8000-000000000002", document_type: "sale" }];
+    else if (sql.includes("FROM public.payment_allocations pa") && sql.includes("payment_allocation_reversals")) rows = [{
+      id: "91000000-0000-4000-8000-000000000001", payment_date: "2026-12-22", direction: "received",
+      amount: "250.00", payment_mode: "upi", reference_number: "UPI-REF-1", notes: "Advance",
+      created_at: "2026-12-22T10:00:00.000Z", allocation_id: "93000000-0000-4000-8000-000000000001",
+      allocated_amount: "250.00", reversed_allocated_amount: "40.00", net_allocated_amount: "210.00",
+      reversals: [
+        { id: "94000000-0000-4000-8000-000000000001", reversal_date: "2026-12-23", amount: "25.00", reason: "Customer refund" },
+        { id: "94000000-0000-4000-8000-000000000002", reversal_date: "2026-12-24", amount: "15.00", reason: "Duplicate receipt" }
+      ]
+    }];
     else if (sql.includes("FROM public.payment_allocations pa")) rows = [{
       id: "91000000-0000-4000-8000-000000000001", payment_date: "2026-12-22", direction: "received",
       amount: "250.00", payment_mode: "upi", reference_number: "UPI-REF-1", notes: "Advance",
-      created_at: "2026-12-22T10:00:00.000Z", allocated_amount: "250.00"
+      created_at: "2026-12-22T10:00:00.000Z", allocation_id: "93000000-0000-4000-8000-000000000001",
+      allocated_amount: "250.00", reversed_allocated_amount: "0.00", net_allocated_amount: "250.00", reversals: []
     }];
     else if (sql.includes("FROM public.invoices i")) rows = [{
       id: "90000000-0000-4000-8000-000000000002", invoice_number: "INV-OFFER-001", document_type: "sale",
@@ -73,8 +86,8 @@ class InvoiceRouteClient implements CloudPgClient {
 class InvoiceRoutePool implements CloudPgPool {
   readonly client: InvoiceRouteClient;
   connections = 0;
-  constructor(role = "viewer", offers: InvoiceOfferCandidate[] = [], loyaltyConfig: unknown = null, loyaltyBalance = "0", existingIdempotency?: InvoiceRouteClient["existingIdempotency"]) {
-    this.client = new InvoiceRouteClient(role, offers, loyaltyConfig, loyaltyBalance, existingIdempotency);
+  constructor(role = "viewer", offers: InvoiceOfferCandidate[] = [], loyaltyConfig: unknown = null, loyaltyBalance = "0", existingIdempotency?: InvoiceRouteClient["existingIdempotency"], reversalSchemaAvailable = false) {
+    this.client = new InvoiceRouteClient(role, offers, loyaltyConfig, loyaltyBalance, existingIdempotency, reversalSchemaAvailable);
   }
   async connect() { this.connections += 1; return this.client; }
 }
@@ -115,8 +128,8 @@ async function postInvoice(
   }
 }
 
-async function getInvoicePayments(role = "accountant", invoice = "90000000-0000-4000-8000-000000000002") {
-  const pool = new InvoiceRoutePool(role);
+async function getInvoicePayments(role = "accountant", invoice = "90000000-0000-4000-8000-000000000002", reversalSchemaAvailable = false) {
+  const pool = new InvoiceRoutePool(role, [], null, "0", undefined, reversalSchemaAvailable);
   const app = express();
   const testSession: RequestHandler = (_req, res, next) => {
     res.locals.cloudUserId = userId;
@@ -571,11 +584,31 @@ test("invoice payment history returns only allocated payments for the authorized
     reference_number: "UPI-REF-1",
     notes: "Advance",
     created_at: "2026-12-22T10:00:00.000Z",
-    allocated_amount: "250.00"
+    allocation_id: "93000000-0000-4000-8000-000000000001",
+    allocated_amount: "250.00",
+    reversed_allocated_amount: "0.00",
+    net_allocated_amount: "250.00",
+    reversals: []
   }]);
   const query = result.pool.client.statements.find(x => x.sql.includes("FROM public.payment_allocations pa"));
   assert.ok(query);
   assert.match(query.sql, /pa\.tenant_id=\$1 AND pa\.shop_id=\$2 AND pa\.invoice_id=\$3/);
+  assert.equal(result.pool.client.calls.some(sql => /^(INSERT|UPDATE|DELETE) /i.test(sql)), false);
+});
+
+test("invoice payment history returns reversal details and net allocation when migration 026 is available", async () => {
+  const result = await getInvoicePayments("accountant", "90000000-0000-4000-8000-000000000002", true);
+  assert.equal(result.status, 200);
+  const items = (result.body as { items: Array<Record<string, unknown>> }).items;
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.allocated_amount, "250.00");
+  assert.equal(items[0]?.reversed_allocated_amount, "40.00");
+  assert.equal(items[0]?.net_allocated_amount, "210.00");
+  assert.deepEqual(items[0]?.reversals, [
+    { id: "94000000-0000-4000-8000-000000000001", reversal_date: "2026-12-23", amount: "25.00", reason: "Customer refund" },
+    { id: "94000000-0000-4000-8000-000000000002", reversal_date: "2026-12-24", amount: "15.00", reason: "Duplicate receipt" }
+  ]);
+  assert.equal(result.pool.client.calls.some(sql => sql.includes("FROM public.payment_allocation_reversals")), true);
   assert.equal(result.pool.client.calls.some(sql => /^(INSERT|UPDATE|DELETE) /i.test(sql)), false);
 });
 
