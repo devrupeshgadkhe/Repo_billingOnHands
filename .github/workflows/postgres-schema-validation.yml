@@ -143,6 +143,9 @@ jobs:
       - name: Run payment reversal schema and append-only access tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/014_payment_reversal_foundation.sql
 
+      - name: Verify tenant/payment/invoice composite reversal references
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/015_payment_reversal_fk_scope.sql
+
       - name: Assert expected schema objects and valid indexes
         run: |
           psql --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
