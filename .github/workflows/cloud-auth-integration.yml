@@ -9,6 +9,9 @@ on:
       - "src/server/cloud/**"
       - "src/server/localSyncReadiness.ts"
       - "src/server/localSyncReadiness.test.ts"
+      - "scripts/migrationHistory.ts"
+      - "scripts/migrationHistory.test.ts"
+      - "scripts/migrate-supabase.ts"
       - "docs/sql/**"
       - "package.json"
       - "package-lock.json"
@@ -98,6 +101,9 @@ jobs:
 
       - name: Run cloud unit and configuration tests
         run: npm run test:cloud
+
+      - name: Run migration history reconciliation safety tests
+        run: npx tsx --test scripts/migrationHistory.test.ts
 
       - name: Run local-to-cloud sync cursor regression tests
         run: npx tsx --test src/server/localSyncReadiness.test.ts
