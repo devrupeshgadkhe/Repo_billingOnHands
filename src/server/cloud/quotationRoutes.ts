@@ -522,8 +522,9 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
           id: string; quotation_number: string; status: string; party_id: string;
           party_name_snapshot: string; party_gstin_snapshot: string; subtotal: string;
           discount_total: string; total_amount: string; notes: string; converted_invoice_id: string | null;
+          valid_until: string | null;
         }>(
-          "SELECT id,quotation_number,status,party_id,party_name_snapshot,party_gstin_snapshot,subtotal::text,discount_total::text,total_amount::text,notes,converted_invoice_id FROM public.quotations WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",
+          "SELECT id,quotation_number,status,party_id,party_name_snapshot,party_gstin_snapshot,subtotal::text,discount_total::text,total_amount::text,notes,converted_invoice_id,valid_until::text FROM public.quotations WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",
           [tenantId, shopId, quotationId]
         );
         const quotation = locked.rows[0];
@@ -543,6 +544,15 @@ export function createQuotationRouter(pool: CloudPgPool, sessionMiddleware: Requ
           "SELECT business_type,timezone FROM public.shops WHERE tenant_id=$1 AND id=$2", [tenantId, shopId]
         );
         if (!shop.rows[0]) return saveResponse(404, { error: "Shop was not found." });
+        if (quotation.valid_until) {
+          const expiry = await client.query<{ expired: boolean }>(
+            "SELECT (now() AT TIME ZONE $1)::date > $2::date AS expired",
+            [shop.rows[0].timezone || "UTC", quotation.valid_until]
+          );
+          if (expiry.rows[0]?.expired) {
+            return saveResponse(409, { error: "This quotation has expired and cannot be converted. Create a new quotation or update its validity before sending." });
+          }
+        }
         if (shop.rows[0].business_type === "wine_shop") return saveResponse(404, { error: "Use the dedicated Wine Shop transaction workflows." });
         const godown = await client.query("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId, shopId, godownId]);
         if (!godown.rows[0]) return saveResponse(400, { error: "Stock location was not found for this shop." });
