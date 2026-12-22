@@ -93,6 +93,16 @@ const validDraft = {
   lines: [{ itemId: "55555555-5555-4555-8555-555555555555", itemName: "Custom service", hsn: "", quantity: "2", unit: "PCS", unitPrice: "50", discountAmount: "0", gstRate: "5" }]
 };
 
+test("quotation list derives expired status using the shop timezone and applies the effective status filter", async () => {
+  const result = await request("GET", quotationPath + "?status=expired", undefined, "shop_owner");
+  assert.equal(result.status, 200);
+  const listQuery = result.pool.client.calls.find(sql => sql.includes("FROM public.quotations q WHERE q.tenant_id=$1 AND q.shop_id=$2"));
+  assert.ok(listQuery);
+  assert.match(listQuery, /CASE WHEN q\.valid_until IS NOT NULL AND q\.status IN \('draft','sent','accepted'\)/);
+  assert.match(listQuery, /AT TIME ZONE COALESCE/);
+  assert.match(listQuery, /END=\$4/);
+});
+
 test("quotation creation rejects malformed documents before opening a database transaction", async () => {
   const result = await request("POST", quotationPath, []);
   assert.equal(result.status, 400);
