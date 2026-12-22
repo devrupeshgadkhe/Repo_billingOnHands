@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pushSyncBatchInTransaction } from "./syncService.ts";
+import { pullSyncDeltaInTransaction, pushSyncBatchInTransaction } from "./syncService.ts";
 import type { CloudPgClient, CloudQueryResult } from "./tenantTransaction.ts";
 
 const TENANT_ID = "10000000-0000-4000-8000-000000000001";
@@ -25,6 +25,12 @@ function makeClient(serverVersion = 0) {
       }
       if (normalized.includes("SELECT COALESCE(MAX(version), 0) AS version FROM public.sync_change_log")) {
         return { rows: [{ version: serverVersion } as unknown as Row], rowCount: 1 };
+      }
+      if (normalized.startsWith("SELECT next_seq FROM public.sync_shop_watermarks")) {
+        return { rows: [{ next_seq: 4 } as unknown as Row], rowCount: 1 };
+      }
+      if (normalized.startsWith("SELECT sync_seq, mutation_id, device_id")) {
+        return { rows: [], rowCount: 0 };
       }
       if (normalized.startsWith("UPDATE public.sync_shop_watermarks SET next_seq")) {
         return { rows: [{ next_seq: 1 } as unknown as Row], rowCount: 1 };
@@ -122,4 +128,51 @@ test("sync push rejects a client baseVersion ahead of the server version", async
   assert.equal(body.results[0]?.errorCode, "VERSION_CONFLICT");
   assert.equal(statements.some(entry => entry.sql.startsWith("UPDATE public.sync_shop_watermarks SET next_seq")), false);
   assert.equal(statements.some(entry => entry.sql.startsWith("INSERT INTO public.sync_change_log")), false);
+});
+
+
+test("sync push locks the registered device row before accepting mutations", async () => {
+  const { client, statements } = makeClient();
+  const result = await pushSyncBatchInTransaction(
+    client,
+    { userId: "30000000-0000-4000-8000-000000000001", tenantId: TENANT_ID, shopId: SHOP_ID },
+    {
+      clientId: CLIENT_ID,
+      deviceId: DEVICE_ID,
+      mutations: [{ mutationId: "mutation-device-lock-0001", entityType: "item", entityId: "item-lock", operation: "upsert", payload: { name: "Locked device" } }]
+    }
+  );
+  assert.equal(result.status, 200);
+  const deviceRead = statements.findIndex(entry => entry.sql.includes("FROM public.client_sync_devices") && entry.sql.includes("FOR UPDATE"));
+  const firstMutationLock = statements.findIndex(entry => entry.sql.startsWith("SELECT pg_advisory_xact_lock"));
+  assert.ok(deviceRead >= 0);
+  assert.ok(firstMutationLock > deviceRead);
+});
+
+test("sync pull locks device and rejects a cursor ahead of the server watermark without advancing it", async () => {
+  const { client, statements } = makeClient();
+  const result = await pullSyncDeltaInTransaction(
+    client,
+    { tenantId: TENANT_ID, shopId: SHOP_ID },
+    { afterSeq: 9, limit: 100, deviceId: DEVICE_ID }
+  );
+  assert.equal(result.status, 409);
+  assert.equal(result.body.code, "SYNC_CURSOR_AHEAD");
+  assert.equal(result.body.latestSeq, 3);
+  assert.ok(statements[0]?.sql.includes("FOR UPDATE"));
+  assert.equal(statements.some(entry => entry.sql.startsWith("UPDATE public.client_sync_devices SET last_pulled_seq")), false);
+  assert.equal(statements.some(entry => entry.sql.startsWith("SELECT sync_seq, mutation_id, device_id")), false);
+});
+
+test("sync pull accepts the current server cursor and never skips future sequences", async () => {
+  const { client, statements } = makeClient();
+  const result = await pullSyncDeltaInTransaction(
+    client,
+    { tenantId: TENANT_ID, shopId: SHOP_ID },
+    { afterSeq: 3, limit: 100, deviceId: DEVICE_ID }
+  );
+  assert.equal(result.status, 200);
+  assert.equal((result.body as { latestSeq: number }).latestSeq, 3);
+  assert.ok(statements[0]?.sql.includes("FOR UPDATE"));
+  assert.ok(statements.some(entry => entry.sql.startsWith("UPDATE public.client_sync_devices SET last_pulled_seq")));
 });

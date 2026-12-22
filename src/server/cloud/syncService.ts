@@ -253,7 +253,7 @@ export async function registerDeviceInTransaction(
   }
 
   const existing = await client.query<{ id: string; status: string }>(
-    "SELECT id, status FROM public.client_sync_devices WHERE tenant_id = $1 AND shop_id = $2 AND device_id = $3 LIMIT 1",
+    "SELECT id, status FROM public.client_sync_devices WHERE tenant_id = $1 AND shop_id = $2 AND device_id = $3 LIMIT 1 FOR UPDATE",
     [tenantId, shopId, params.deviceId]
   );
 
@@ -534,7 +534,7 @@ export async function pushSyncBatchInTransaction(
   }
 
   const deviceRow = await client.query<{ status: string }>(
-    "SELECT status FROM public.client_sync_devices WHERE tenant_id = $1 AND shop_id = $2 AND device_id = $3 LIMIT 1",
+    "SELECT status FROM public.client_sync_devices WHERE tenant_id = $1 AND shop_id = $2 AND device_id = $3 LIMIT 1 FOR UPDATE",
     [context.tenantId, context.shopId, params.deviceId]
   );
   if (deviceRow.rows[0]?.status === "revoked") {
@@ -771,7 +771,7 @@ export async function getLatestShopSnapshotInTransaction(
   deviceId: string
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const device = await client.query<{ status: string }>(
-    "SELECT status FROM public.client_sync_devices WHERE tenant_id = $1 AND shop_id = $2 AND device_id = $3 LIMIT 1",
+    "SELECT status FROM public.client_sync_devices WHERE tenant_id = $1 AND shop_id = $2 AND device_id = $3 LIMIT 1 FOR UPDATE",
     [context.tenantId, context.shopId, deviceId]
   );
   if (!device.rows[0]) return { status: 403, body: { error: "This device is not registered for cloud sync.", code: "DEVICE_NOT_REGISTERED" } };
@@ -814,7 +814,7 @@ export async function pullSyncDeltaInTransaction(
   params: { afterSeq: number; limit: number; deviceId: string; excludeSelf?: boolean }
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const device = await client.query<{ status: string }>(
-    "SELECT status FROM public.client_sync_devices WHERE tenant_id = $1 AND shop_id = $2 AND device_id = $3 LIMIT 1",
+    "SELECT status FROM public.client_sync_devices WHERE tenant_id = $1 AND shop_id = $2 AND device_id = $3 LIMIT 1 FOR UPDATE",
     [context.tenantId, context.shopId, params.deviceId]
   );
   if (!device.rows[0]) {
@@ -828,6 +828,22 @@ export async function pullSyncDeltaInTransaction(
   }
   if (device.rows[0].status !== "active") {
     return { status: 403, body: { error: "This sync device is not active.", code: "DEVICE_INACTIVE" } };
+  }
+
+  const watermark = await client.query<{ next_seq: string | number }>(
+    "SELECT next_seq FROM public.sync_shop_watermarks WHERE tenant_id = $1 AND shop_id = $2 LIMIT 1",
+    [context.tenantId, context.shopId]
+  );
+  const serverLatestSeq = Math.max(0, Number(watermark.rows[0]?.next_seq ?? 1) - 1);
+  if (!Number.isSafeInteger(serverLatestSeq) || params.afterSeq > serverLatestSeq) {
+    return {
+      status: 409,
+      body: {
+        error: "The requested sync cursor is ahead of the latest server sequence. Refresh the device cursor before pulling.",
+        code: "SYNC_CURSOR_AHEAD",
+        latestSeq: Number.isSafeInteger(serverLatestSeq) ? serverLatestSeq : 0
+      }
+    };
   }
 
   const rows = await client.query<{
