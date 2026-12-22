@@ -25,7 +25,7 @@ export function isAllowedLocalRequestOrigin(origin: string, requestHost: string)
   try {
     const parsedOrigin = new URL(origin);
     const parsedHost = new URL(`http://${requestHost}`);
-    const originHost = parsedOrigin.hostname.toLowerCase().replace(/^\\[|\\]$/g, "");
+    const originHost = parsedOrigin.hostname.toLowerCase().replace(/^\[|\]$/g, "");
     const isLoopbackOrigin = originHost === "localhost" ||
       originHost === "::1" ||
       (isIP(originHost) === 4 && originHost.split(".")[0] === "127");
