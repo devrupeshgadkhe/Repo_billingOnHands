@@ -36,8 +36,8 @@ BEGIN
   WHERE conrelid IN ('public.payment_reversals'::regclass,'public.payment_allocation_reversals'::regclass)
     AND contype='f' AND convalidated;
 
-  IF fk_count <> 3 THEN
-    RAISE EXCEPTION 'Expected three validated scope/source foreign keys; found %', fk_count;
+  IF fk_count <> 4 THEN
+    RAISE EXCEPTION 'Expected four validated payment, actor and allocation foreign keys; found %', fk_count;
   END IF;
 
   SELECT count(*) INTO unique_count
