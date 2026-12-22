@@ -738,7 +738,7 @@ class InvoiceSummaryClient implements CloudPgClient {
     let rows: unknown[] = [];
     if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
-    else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: "owner", permissions: null }];
+    else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: "shop_owner", permissions: null }];
     else if (sql.includes("FROM public.shops")) rows = [{ business_type: "general", timezone: "Asia/Kolkata" }];
     else if (sql.includes("AS revenue FROM public.invoices")) rows = [{ revenue: this.invalidSales ? "not-money" : "90071992547409.91" }];
     else if (sql.includes("AS amount FROM public.invoices")) rows = [{ amount: "2.00" }];
