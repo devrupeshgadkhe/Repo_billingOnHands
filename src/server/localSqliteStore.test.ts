@@ -175,3 +175,76 @@ test("refuses a database created by a newer schema version", () => {
     /newer application version/
   );
 });
+
+
+test("refuses to expose SQLite state when its migration history is missing", () => {
+  const paths = fixture();
+  const store = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: { business: {}, items: [] }
+  });
+  store.close();
+
+  const db = new DatabaseSync(paths.databasePath);
+  db.prepare("DELETE FROM boh_local_migrations WHERE version = 1").run();
+  db.close();
+
+  assert.throws(
+    () => openLocalSqliteStore({
+      databasePath: paths.databasePath,
+      legacyJsonPath: paths.legacyJsonPath,
+      initialState: { business: {}, items: [] }
+    }),
+    /migration history is missing or inconsistent/
+  );
+});
+
+test("rolls back a failed SQLite write and preserves the last committed state", () => {
+  const paths = fixture();
+  const initialState = { business: { name: "Committed Shop" }, items: [{ id: "safe" }] };
+  const store = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState
+  });
+  const db = new DatabaseSync(paths.databasePath);
+  db.exec(`
+    CREATE TRIGGER reject_local_state_update
+    BEFORE UPDATE ON boh_local_state
+    BEGIN
+      SELECT RAISE(ABORT, "simulated disk write failure");
+    END;
+  `);
+
+  try {
+    assert.throws(
+      () => store.write({ business: { name: "Uncommitted Shop" }, items: [] }),
+      /simulated disk write failure/
+    );
+    assert.deepEqual(store.read(), initialState);
+  } finally {
+    db.close();
+    store.close();
+  }
+});
+
+test("rejects a non-object write without changing the committed state", () => {
+  const paths = fixture();
+  const initialState = { business: { name: "Committed Shop" }, items: [] };
+  const store = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState
+  });
+
+  try {
+    assert.throws(
+      () => store.write([] as unknown as typeof initialState),
+      /must be a JSON object/
+    );
+    assert.deepEqual(store.read(), initialState);
+  } finally {
+    store.close();
+  }
+});
