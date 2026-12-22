@@ -33,6 +33,7 @@ import {
 import { createCloudEnrollmentRouter } from "./src/server/cloudEnrollmentRouter.js";
 import { verifyActivationToken } from "./src/server/licenseService.js";
 import { openLocalSqliteStore, type LocalSqliteStore } from "./src/server/localSqliteStore.js";
+import { resolveLocalServerHost } from "./src/server/localNetworkPolicy.js";
 
 
 const app = express();
@@ -6757,7 +6758,10 @@ export function startServer(portToUse?: number): Promise<{ app: typeof app; port
       const bootDb = readDb();
       const hostIdx = process.argv.indexOf("--host");
       const cliHost = hostIdx !== -1 && process.argv[hostIdx + 1] ? process.argv[hostIdx + 1] : null;
-      const host = cliHost || ((process.env.ELECTRON_ENV && !bootDb.business?.allowLanWaiterAccess) ? "127.0.0.1" : "0.0.0.0");
+      const host = resolveLocalServerHost(cliHost);
+      if (bootDb.business?.allowLanWaiterAccess || (cliHost && cliHost !== host)) {
+        console.warn("[LAN] Network binding is blocked until authenticated device pairing and server-side RBAC are enabled. The local API remains loopback-only.");
+      }
       
       const tryBind = (portAttempt: number, retriesLeft: number) => {
         const server = app.listen(portAttempt, host, () => {
