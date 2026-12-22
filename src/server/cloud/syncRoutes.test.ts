@@ -395,6 +395,7 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
   };
   const counts = computeSnapshotEntityCounts(snapshot);
   const checksum = sha256Hex(snapshot);
+  const uppercaseChecksum = checksum.toUpperCase();
 
   await withTestSyncServer(state, async baseUrl => {
     // Validation failures must not reserve the idempotency key; a corrected retry can use it.
@@ -432,7 +433,7 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
         deviceId: "DEV-COUNTER-1",
         deviceName: "Counter 1",
         platform: "desktop",
-        sourceChecksum: checksum,
+        sourceChecksum: uppercaseChecksum,
         expectedCounts: counts,
         snapshot
       })
@@ -441,7 +442,7 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
     const bootBody = await bootRes.json() as { bootstrap: { syncSeq: number; mappedRecordCount: number; sourceChecksum: string } };
     assert.equal(bootBody.bootstrap.syncSeq, 1);
     assert.equal(bootBody.bootstrap.mappedRecordCount, 5);
-    assert.equal(bootBody.bootstrap.sourceChecksum, checksum);
+    assert.equal(bootBody.bootstrap.sourceChecksum, checksum); // Server persists and returns canonical lowercase SHA-256.
 
     // 2. Duplicate bootstrap retry returns identical cached result without duplicating rows
     const retryRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/bootstrap`, {
@@ -452,7 +453,7 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
         deviceId: "DEV-COUNTER-1",
         deviceName: "Counter 1",
         platform: "desktop",
-        sourceChecksum: checksum,
+        sourceChecksum: uppercaseChecksum,
         expectedCounts: counts,
         snapshot
       })
