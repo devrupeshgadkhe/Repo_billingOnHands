@@ -8,6 +8,10 @@ INSERT INTO public.app_users(id,email,password_hash,display_name)
 VALUES ('a2000000-0000-0000-0000-000000000002','reversal-test@example.test','$argon2id$fixture','Reversal Test User');
 INSERT INTO public.shops(id,tenant_id,name,code,business_type)
 VALUES ('a3000000-0000-0000-0000-000000000003','a1000000-0000-0000-0000-000000000001','Reversal Test Shop','REV-TEST','general');
+INSERT INTO public.tenant_memberships(tenant_id,user_id,role,status)
+VALUES ('a1000000-0000-0000-0000-000000000001','a2000000-0000-0000-0000-000000000002','member','active');
+INSERT INTO public.shop_memberships(tenant_id,shop_id,user_id,role,permissions,status)
+VALUES ('a1000000-0000-0000-0000-000000000001','a3000000-0000-0000-0000-000000000003','a2000000-0000-0000-0000-000000000002','owner','{}'::jsonb,'active');
 INSERT INTO public.parties(id,tenant_id,shop_id,name,party_type)
 VALUES ('a4000000-0000-0000-0000-000000000004','a1000000-0000-0000-0000-000000000001','a3000000-0000-0000-0000-000000000003','Test Customer','customer');
 INSERT INTO public.invoices(id,tenant_id,shop_id,invoice_number,document_type,document_date,party_id,total_amount,paid_amount,remaining_amount,status)
