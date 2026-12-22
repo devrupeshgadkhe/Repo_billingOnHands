@@ -76,6 +76,7 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
     return route.fulfill({ status: 404, json: { error: "Unexpected quotation E2E request: " + method + " " + path } });
   });
 
+  await page.addInitScript(() => { window.print = () => { document.documentElement.dataset.quotationPrintInvoked = "true"; }; });
   console.log("[quotation-e2e] phase: open cloud app");
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "Quotation E2E Shop" })).toBeVisible();
@@ -90,7 +91,6 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await expect(page.getByText(/Quotation QTN-E2E-001 saved/)).toBeVisible();
   await expect(page.locator(".cw-table").getByText("QTN-E2E-001")).toBeVisible();
   await expect(page.locator(".cw-table").getByText("Test Customer")).toBeVisible();
-  await page.addInitScript(() => { window.print = () => { document.documentElement.dataset.quotationPrintInvoked = "true"; }; });
   console.log("[quotation-e2e] phase: view quotation details");
   await page.getByRole("button", { name: "View QTN-E2E-001" }).click();
   await expect(page.getByRole("region", { name: "Quotation details" })).toContainText("Test Product");
