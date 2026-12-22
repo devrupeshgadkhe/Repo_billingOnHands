@@ -545,6 +545,24 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
     assert.equal(unregisteredPullRes.status, 403);
     assert.equal((await unregisteredPullRes.json() as Record<string, unknown>).code, "DEVICE_NOT_REGISTERED");
 
+    // Cursor and page-size parameters must be scalar decimal integers.
+    for (const invalidQuery of [
+      "afterSeq=-1&deviceId=DEV-COUNTER-2",
+      "afterSeq=1.5&deviceId=DEV-COUNTER-2",
+      "afterSeq=1e2&deviceId=DEV-COUNTER-2",
+      "afterSeq=1&afterSeq=2&deviceId=DEV-COUNTER-2",
+      "afterSeq=1&limit=0&deviceId=DEV-COUNTER-2",
+      "afterSeq=1&limit=501&deviceId=DEV-COUNTER-2",
+      "afterSeq=1&limit=2.5&deviceId=DEV-COUNTER-2",
+      "afterSeq=1&limit=2&limit=3&deviceId=DEV-COUNTER-2"
+    ]) {
+      const invalidPullRes = await fetch(
+        `${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/pull?${invalidQuery}`,
+        { headers: { Cookie: cookieHeaders.Cookie } }
+      );
+      assert.equal(invalidPullRes.status, 400, invalidQuery);
+    }
+
     // Pull requires an explicit device identity.
     const missingDevicePullRes = await fetch(
       `${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/pull?afterSeq=0`,
