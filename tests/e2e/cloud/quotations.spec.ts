@@ -27,7 +27,11 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
       return route.fulfill({ json: { items: [{ id: "88888888-8888-4888-8888-888888888888", name: "Main Store", is_default: true }] } });
     }
     if (path.endsWith("/quotations") && method === "GET") {
-      return route.fulfill({ json: { items: quotations } });
+      const url = new URL(route.request().url());
+      const query = (url.searchParams.get("q") || "").toLowerCase();
+      const status = url.searchParams.get("status") || "";
+      const filtered = quotations.filter(q => (!query || q.quotation_number.toLowerCase().includes(query) || q.party_name_snapshot.toLowerCase().includes(query)) && (!status || q.status === status));
+      return route.fulfill({ json: { items: filtered } });
     }
     if (path.endsWith("/quotations/" + "77777777-7777-4777-8777-777777777777") && method === "GET") {
       return route.fulfill({ json: {
@@ -87,8 +91,16 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await page.getByRole("button", { name: "Update quotation" }).click();
   await expect(page.getByText(/Quotation QTN-E2E-001-EDIT updated/)).toBeVisible();
   await expect(page.locator(".cw-table").getByText("QTN-E2E-001-EDIT")).toBeVisible();
+  await page.getByLabel("Search quotations").fill("QTN-E2E-001-EDIT");
+  await page.getByLabel("Quotation status").selectOption("draft");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.locator(".cw-table").getByText("QTN-E2E-001-EDIT")).toBeVisible();
+  await expect(page.locator(".cw-table").getByText("QTN-E2E-001")).toHaveCount(0);
   await page.getByRole("button", { name: "Mark sent" }).click();
   await expect(page.locator(".cw-table").getByText("sent")).toBeVisible();
+  await page.getByLabel("Quotation status").selectOption("sent");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.locator(".cw-table").getByText("QTN-E2E-001-EDIT")).toBeVisible();
   await page.getByRole("button", { name: "Accept" }).click();
   await expect(page.locator(".cw-table").getByText("accepted")).toBeVisible();
   await page.getByRole("button", { name: "Convert QTN-E2E-001-EDIT to invoice" }).click();
@@ -97,5 +109,6 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await page.getByLabel("Stock location").selectOption("88888888-8888-4888-8888-888888888888");
   await page.getByRole("button", { name: "Confirm conversion" }).click();
   await expect(page.getByText(/Quotation converted to sales invoice SALE-QTN-E2E-001/)).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.locator(".cw-table").getByText("converted")).toBeVisible();
 });
