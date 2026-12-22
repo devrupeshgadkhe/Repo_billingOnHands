@@ -18,6 +18,9 @@ on:
       - ".github/workflows/cloud-auth-integration.yml"
   pull_request:
     paths:
+      - "scripts/migrationHistory.ts"
+      - "scripts/migrationHistory.test.ts"
+      - "scripts/migrate-supabase.ts"
       - "src/server/cloud/**"
       - "src/server/localSyncReadiness.ts"
       - "src/server/localSyncReadiness.test.ts"
