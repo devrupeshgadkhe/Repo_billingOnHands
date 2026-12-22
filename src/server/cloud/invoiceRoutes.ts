@@ -6,6 +6,7 @@ import type { CloudPgClient, CloudPgPool } from "./tenantTransaction.ts";
 import { hasShopCapability } from "./shopAuthorization.ts";
 import { calculateInvoiceOffer, type InvoiceOfferCandidate } from "./invoiceOfferEngine.ts";
 import { readCloudLoyaltyConfig } from "./loyaltySettingsRoutes.ts";
+import { summarizeNetPaymentActivity } from "./paymentReportEngine.ts";
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY=/^[A-Za-z0-9._:-]{16,128}$/;
@@ -427,9 +428,31 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     const taxSummary=await client.query(
      "SELECT i.document_type,COALESCE(sum(il.cgst_amount),0)::numeric(18,2)::text AS cgst,COALESCE(sum(il.sgst_amount),0)::numeric(18,2)::text AS sgst,COALESCE(sum(il.igst_amount),0)::numeric(18,2)::text AS igst,COALESCE(sum(il.tax_amount),0)::numeric(18,2)::text AS total_tax FROM public.invoice_lines il JOIN public.invoices i ON i.tenant_id=il.tenant_id AND i.shop_id=il.shop_id AND i.id=il.invoice_id WHERE i.tenant_id=$1 AND i.shop_id=$2 AND i.document_type IN ('sale','purchase') AND i.status IN ('posted','part_paid','paid') AND i.document_date BETWEEN $3::date AND $4::date GROUP BY i.document_type",
      [tenantId,shopId,from,to]);
-    const paymentSummary=await client.query(
-     "SELECT direction,payment_mode,COALESCE(sum(amount),0)::numeric(18,2)::text AS amount,count(*)::int AS payment_count FROM public.payments WHERE tenant_id=$1 AND shop_id=$2 AND payment_date BETWEEN $3::date AND $4::date GROUP BY direction,payment_mode ORDER BY direction,payment_mode",
-     [tenantId,shopId,from,to]);
+    // Migration 026 is intentionally not applied to production yet. Keep the
+    // legacy report query until both additive reversal tables exist; once they
+    // do, report original payments and reversals on their respective activity dates.
+    const reversalSchema=await client.query<{available:boolean}>(
+     "SELECT to_regclass('public.payment_reversals') IS NOT NULL AND to_regclass('public.payment_allocation_reversals') IS NOT NULL AS available");
+    let paymentSummary;
+    if(reversalSchema.rows[0]?.available){
+     const activity=await client.query<{payment_id:string;payment_date:string;direction:"received"|"paid";payment_mode:"cash"|"bank"|"upi"|"card"|"cheque"|"other";amount:string}>(
+      "SELECT p.id AS payment_id,p.payment_date::text,p.direction,p.payment_mode,p.amount::text FROM public.payments p WHERE p.tenant_id=$1 AND p.shop_id=$2 AND (p.payment_date BETWEEN $3::date AND $4::date OR EXISTS(SELECT 1 FROM public.payment_reversals pr WHERE pr.tenant_id=p.tenant_id AND pr.shop_id=p.shop_id AND pr.payment_id=p.id AND pr.reversal_date BETWEEN $3::date AND $4::date)) ORDER BY p.payment_date,p.id",
+      [tenantId,shopId,from,to]);
+     const paymentIds=activity.rows.map(row=>row.payment_id);
+     const reversals=paymentIds.length?await client.query<{reversal_id:string;payment_id:string;reversal_date:string;amount:string}>(
+      "SELECT id AS reversal_id,payment_id,reversal_date::text,amount::text FROM public.payment_reversals WHERE tenant_id=$1 AND shop_id=$2 AND payment_id=ANY($3::uuid[]) ORDER BY payment_id,reversal_date,created_at,id",
+      [tenantId,shopId,paymentIds]):{rows:[],rowCount:0};
+     const summaries=summarizeNetPaymentActivity({
+      from,to,
+      payments:activity.rows.map(row=>({paymentId:row.payment_id,paymentDate:row.payment_date,direction:row.direction,paymentMode:row.payment_mode,amount:row.amount})),
+      reversals:reversals.rows.map(row=>({reversalId:row.reversal_id,paymentId:row.payment_id,reversalDate:row.reversal_date,amount:row.amount}))
+     });
+     paymentSummary={rows:summaries.map(row=>({direction:row.direction,payment_mode:row.paymentMode,amount:row.netAmount,gross_amount:row.grossAmount,reversed_amount:row.reversedAmount,payment_count:row.paymentCount,reversal_count:row.reversalCount}))};
+    }else{
+     paymentSummary=await client.query(
+      "SELECT direction,payment_mode,COALESCE(sum(amount),0)::numeric(18,2)::text AS amount,count(*)::int AS payment_count FROM public.payments WHERE tenant_id=$1 AND shop_id=$2 AND payment_date BETWEEN $3::date AND $4::date GROUP BY direction,payment_mode ORDER BY direction,payment_mode",
+      [tenantId,shopId,from,to]);
+    }
     const outstanding=await client.query(
      "SELECT p.id AS party_id,p.name,COALESCE(sum(le.signed_amount),0)::numeric(18,2)::text AS balance FROM public.parties p LEFT JOIN public.party_ledger_entries le ON le.tenant_id=p.tenant_id AND le.shop_id=p.shop_id AND le.party_id=p.id AND le.entry_date<=$3::date WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.is_active=true GROUP BY p.id,p.name HAVING COALESCE(sum(le.signed_amount),0)<>0 ORDER BY abs(COALESCE(sum(le.signed_amount),0)) DESC LIMIT 200",
      [tenantId,shopId,to]);
