@@ -444,9 +444,9 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     const reversed=new Map(historical.rows.map(row=>[row.payment_allocation_id,row.amount]));
     const plan=planPaymentReversal({paymentAmount:payment.amount,alreadyReversedAmount:prior.rows[0]?.amount??"0.00",requestedReversalAmount:amount,allocations:allocations.rows.map(row=>({allocationId:row.allocation_id,invoiceId:row.invoice_id,allocatedAmount:row.allocated_amount,alreadyReversedAmount:reversed.get(row.allocation_id)??"0.00"}))});
     for(const row of allocations.rows){
-     if(row.party_id!==payment.party_id)throw new Error("Payment allocation party does not match its source invoice.");
-     if((payment.direction==="received"&&row.document_type!=="sale")||(payment.direction==="paid"&&row.document_type!=="purchase"))throw new Error("Payment direction does not match its source invoice.");
-     if(!["posted","part_paid","paid"].includes(row.status))throw new Error("Payment allocation references an invoice that cannot be adjusted.");
+     if(row.party_id!==payment.party_id)throw new RangeError("Payment allocation party does not match its source invoice.");
+     if((payment.direction==="received"&&row.document_type!=="sale")||(payment.direction==="paid"&&row.document_type!=="purchase"))throw new RangeError("Payment direction does not match its source invoice.");
+     if(!["posted","part_paid","paid"].includes(row.status))throw new RangeError("Payment allocation references an invoice that cannot be adjusted.");
     }
     const header=await client.query<{id:string}>("INSERT INTO public.payment_reversals(tenant_id,shop_id,payment_id,reversal_date,amount,reason,idempotency_key,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",[tenantId,shopId,paymentId,reversalDate,amount,reason,key,userId]);
     const reversalId=header.rows[0]?.id;if(!reversalId)throw new Error("Payment reversal record could not be created.");
@@ -459,7 +459,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     const invoiceAdjustments=[];
     for(const [invoiceId,entry] of byInvoice){
      const paidCents=parseMoneyCents(entry.row.paid_amount),remainingCents=parseMoneyCents(entry.row.remaining_amount);
-     if(paidCents===null||remainingCents===null||paidCents<entry.amount)throw new Error("Invoice payment balance is inconsistent with its allocation reversal.");
+     if(paidCents===null||remainingCents===null||paidCents<entry.amount)throw new RangeError("Invoice payment balance is inconsistent with its allocation reversal.");
      const paidAfter=paidCents-entry.amount,remainingAfter=remainingCents+entry.amount,paid=formatMoneyCents(paidAfter),remaining=formatMoneyCents(remainingAfter),status=paidAfter===0n?"posted":"part_paid";
      await client.query("UPDATE public.invoices SET paid_amount=$4,remaining_amount=$5,status=$6,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,invoiceId,paid,remaining,status]);
      const sale=entry.row.document_type==="sale";
