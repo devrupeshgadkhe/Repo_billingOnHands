@@ -7,6 +7,7 @@ import { hasShopCapability } from "./shopAuthorization.ts";
 import { calculateInvoiceOffer, type InvoiceOfferCandidate } from "./invoiceOfferEngine.ts";
 import { readCloudLoyaltyConfig } from "./loyaltySettingsRoutes.ts";
 import { summarizeNetPaymentActivity } from "./paymentReportEngine.ts";
+import { planPaymentReversal } from "./paymentReversalEngine.ts";
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY=/^[A-Za-z0-9._:-]{16,128}$/;
@@ -419,6 +420,69 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
   }catch(error){if((error as {code?:string}).code==="23505"){res.status(409).json({error:"Payment or idempotency key already exists."});return;}next(error);}
  });
 
+ router.post("/tenants/:tenantId/shops/:shopId/payments/:paymentId/reversals",async(req,res,next)=>{
+  try{
+   const{tenantId,shopId,paymentId}=req.params,key=req.get("idempotency-key"),body=req.body as Record<string,unknown>|null;
+   if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(paymentId)){res.status(400).json({error:"Valid tenant, shop and payment IDs are required."});return;}
+   if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
+   if(!body||typeof body!=="object"||Array.isArray(body)){res.status(400).json({error:"A reversal object is required."});return;}
+   if(Object.keys(body).some(k=>!["reversalDate","amount","reason"].includes(k))){res.status(400).json({error:"Reversal contains unsupported properties."});return;}
+   const reversalDate=typeof body.reversalDate==="string"?body.reversalDate:"",amount=String(body.amount??""),reason=typeof body.reason==="string"?body.reason.trim():"";
+   if(!isValidIsoDate(reversalDate)||!MONEY.test(amount)||parsePositiveMoneyCents(amount)===null||reason.length<3||reason.length>500){res.status(400).json({error:"A valid reversal date, positive amount and reason (3–500 characters) are required."});return;}
+   const canonical={reversalDate,amount,reason},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
+   const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"shop.profile.read",async client=>{
+    const schema=await client.query<{available:boolean}>("SELECT to_regclass('public.payment_reversals') IS NOT NULL AND to_regclass('public.payment_allocation_reversals') IS NOT NULL AS available");
+    if(schema.rows[0]?.available!==true)return{status:503,body:{error:"Payment reversal is not enabled until the cloud database migration is applied."}};
+    const paymentResult=await client.query<{id:string;party_id:string;direction:"received"|"paid";amount:string}>("SELECT id,party_id,direction,amount::text FROM public.payments WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,paymentId]);
+    const payment=paymentResult.rows[0];if(!payment)return{status:404,body:{error:"Payment was not found."}};
+    const membership=await client.query<{role:string;permissions:unknown}>("SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",[tenantId,shopId,userId]);
+    if(!membership.rows[0]||!hasShopCapability(membership.rows[0].role,membership.rows[0].permissions,"payment.reverse"))return{status:403,body:{error:"Payment reversal is restricted to authorized owners or explicitly delegated staff."}};
+    const idem=await reserve(client,tenantId,shopId,key,hash);if("conflict" in idem)return{status:409,body:{error:"Idempotency key conflict."}};if("replay" in idem)return idem.replay;
+    const prior=await client.query<{amount:string}>("SELECT COALESCE(sum(amount),0)::numeric(18,2)::text AS amount FROM public.payment_reversals WHERE tenant_id=$1 AND shop_id=$2 AND payment_id=$3",[tenantId,shopId,paymentId]);
+    const allocations=await client.query<{allocation_id:string;invoice_id:string;allocated_amount:string;invoice_number:string;document_type:"sale"|"purchase";party_id:string;paid_amount:string;remaining_amount:string;status:string}>(
+     "SELECT pa.id AS allocation_id,pa.invoice_id,pa.allocated_amount::text,i.invoice_number,i.document_type,i.party_id,i.paid_amount::text,i.remaining_amount::text,i.status FROM public.payment_allocations pa JOIN public.invoices i ON i.tenant_id=pa.tenant_id AND i.shop_id=pa.shop_id AND i.id=pa.invoice_id WHERE pa.tenant_id=$1 AND pa.shop_id=$2 AND pa.payment_id=$3 ORDER BY pa.created_at,pa.id FOR UPDATE OF pa,i",[tenantId,shopId,paymentId]);
+    const ids=allocations.rows.map(row=>row.allocation_id);
+    const historical=ids.length?await client.query<{payment_allocation_id:string;amount:string}>("SELECT payment_allocation_id,COALESCE(sum(allocated_amount),0)::numeric(18,2)::text AS amount FROM public.payment_allocation_reversals WHERE tenant_id=$1 AND shop_id=$2 AND payment_allocation_id=ANY($3::uuid[]) GROUP BY payment_allocation_id",[tenantId,shopId,ids]):{rows:[],rowCount:0};
+    const reversed=new Map(historical.rows.map(row=>[row.payment_allocation_id,row.amount]));
+    const plan=planPaymentReversal({paymentAmount:payment.amount,alreadyReversedAmount:prior.rows[0]?.amount??"0.00",requestedReversalAmount:amount,allocations:allocations.rows.map(row=>({allocationId:row.allocation_id,invoiceId:row.invoice_id,allocatedAmount:row.allocated_amount,alreadyReversedAmount:reversed.get(row.allocation_id)??"0.00"}))});
+    for(const row of allocations.rows){
+     if(row.party_id!==payment.party_id)throw new Error("Payment allocation party does not match its source invoice.");
+     if((payment.direction==="received"&&row.document_type!=="sale")||(payment.direction==="paid"&&row.document_type!=="purchase"))throw new Error("Payment direction does not match its source invoice.");
+     if(!["posted","part_paid","paid"].includes(row.status))throw new Error("Payment allocation references an invoice that cannot be adjusted.");
+    }
+    const header=await client.query<{id:string}>("INSERT INTO public.payment_reversals(tenant_id,shop_id,payment_id,reversal_date,amount,reason,idempotency_key,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",[tenantId,shopId,paymentId,reversalDate,amount,reason,key,userId]);
+    const reversalId=header.rows[0]?.id;if(!reversalId)throw new Error("Payment reversal record could not be created.");
+    const byInvoice=new Map<string,{amount:bigint;row:(typeof allocations.rows)[number]}>();
+    for(const planned of plan.allocationReversals){
+     const source=allocations.rows.find(row=>row.allocation_id===planned.allocationId);if(!source)throw new Error("Payment allocation changed while reversal was being planned.");
+     await client.query("INSERT INTO public.payment_allocation_reversals(tenant_id,shop_id,payment_reversal_id,payment_id,payment_allocation_id,invoice_id,allocated_amount) VALUES($1,$2,$3,$4,$5,$6,$7)",[tenantId,shopId,reversalId,paymentId,planned.allocationId,planned.invoiceId,planned.amount]);
+     const existing=byInvoice.get(source.invoice_id);byInvoice.set(source.invoice_id,{amount:(existing?.amount??0n)+parseMoneyCents(planned.amount)!,row:source});
+    }
+    const invoiceAdjustments=[];
+    for(const [invoiceId,entry] of byInvoice){
+     const paidCents=parseMoneyCents(entry.row.paid_amount),remainingCents=parseMoneyCents(entry.row.remaining_amount);
+     if(paidCents===null||remainingCents===null||paidCents<entry.amount)throw new Error("Invoice payment balance is inconsistent with its allocation reversal.");
+     const paidAfter=paidCents-entry.amount,remainingAfter=remainingCents+entry.amount,paid=formatMoneyCents(paidAfter),remaining=formatMoneyCents(remainingAfter),status=paidAfter===0n?"posted":"part_paid";
+     await client.query("UPDATE public.invoices SET paid_amount=$4,remaining_amount=$5,status=$6,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,invoiceId,paid,remaining,status]);
+     const sale=entry.row.document_type==="sale";
+     await client.query("INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,'reversal',$5,$6,$7,'payment_reversal',$8,$9,$10)",
+      [tenantId,shopId,payment.party_id,reversalDate,sale?formatMoneyCents(entry.amount):"0.00",sale?"0.00":formatMoneyCents(entry.amount),formatSignedMoneyCents(sale?entry.amount:-entry.amount),reversalId,"Reversal against invoice "+entry.row.invoice_number,userId]);
+     invoiceAdjustments.push({invoiceId,invoiceNumber:entry.row.invoice_number,reversedAmount:formatMoneyCents(entry.amount),paidAmount:paid,remainingAmount:remaining,status});
+    }
+    const unappliedCents=parseMoneyCents(plan.unappliedAmount);
+    if(unappliedCents===null)throw new Error("Unapplied payment reversal amount has invalid precision.");
+    if(unappliedCents>0n){
+     const received=payment.direction==="received";
+     await client.query("INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,'reversal',$5,$6,$7,'payment_reversal',$8,$9,$10)",
+      [tenantId,shopId,payment.party_id,reversalDate,received?formatMoneyCents(unappliedCents):"0.00",received?"0.00":formatMoneyCents(unappliedCents),formatSignedMoneyCents(received?unappliedCents:-unappliedCents),reversalId,"Unapplied payment reversal",userId]);
+    }
+    const responseBody={reversal:{id:reversalId,paymentId,reversalDate,amount,reason,allocationReversals:plan.allocationReversals,unappliedAmount:plan.unappliedAmount,remainingPaymentAmount:plan.remainingPaymentAmount,invoices:invoiceAdjustments}};
+    await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'payment.reversal.posted','payment_reversal',$4,$5::jsonb,$6)",[tenantId,shopId,userId,reversalId,JSON.stringify(responseBody),randomUUID()]);
+    await save(client,tenantId,shopId,key,201,responseBody);return{status:201,body:responseBody};
+   });
+   res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+  }catch(error){const code=(error as {code?:string}).code;if(error instanceof RangeError){res.status(409).json({error:error.message});return;}if(code==="23505"){res.status(409).json({error:"Payment reversal or idempotency key already exists."});return;}if(code==="23514"||code==="23503"){res.status(409).json({error:"Payment reversal exceeds the available payment or allocation balance."});return;}next(error);}
+ });
  router.get("/tenants/:tenantId/shops/:shopId/reports/summary",async(req,res,next)=>{
   try{
    const{tenantId,shopId}=req.params,from=typeof req.query.from==="string"?req.query.from:"",to=typeof req.query.to==="string"?req.query.to:"";
