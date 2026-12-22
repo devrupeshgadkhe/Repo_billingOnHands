@@ -546,6 +546,12 @@ test("invoice payment history returns only allocated payments for the authorized
   assert.equal(result.pool.client.calls.some(sql => /^(INSERT|UPDATE|DELETE) /i.test(sql)), false);
 });
 
+test("cashier can view sales payment history without operational report access", async () => {
+  const result = await getInvoicePayments("cashier");
+  assert.equal(result.status, 200);
+  assert.equal(result.pool.client.calls.some(sql => sql.includes("FROM public.payment_allocations pa")), true);
+});
+
 test("invoice payment history denies users without payment capability", async () => {
   const result = await getInvoicePayments("viewer");
   assert.equal(result.status, 403);
