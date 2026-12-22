@@ -22,6 +22,15 @@ async function reserve(client:CloudPgClient,tenantId:string,shopId:string,key:st
  return{conflict:true as const};
 }
 function save(client:CloudPgClient,t:string,s:string,k:string,status:number,body:Record<string,unknown>){return client.query("UPDATE public.idempotency_keys SET response_status=$4,response_body=$5::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[t,s,k,status,JSON.stringify(body)]);}
+export function parseMoneyCents(value: string): bigint | null {
+ const match = /^(0|[1-9]\\d{0,13})(?:\\.(\\d{1,2}))?$/.exec(value);
+ if (!match) return null;
+ return BigInt(match[1]!) * 100n + BigInt((match[2] ?? "").padEnd(2, "0") || "0");
+}
+export function formatMoneyCents(value: bigint): string {
+ if (value < 0n) throw new RangeError("Money cannot be negative.");
+ return (value / 100n).toString() + "." + (value % 100n).toString().padStart(2, "0");
+}
 function round2(n:number){return Math.round((n+Number.EPSILON)*100)/100;}
 function parseMilliPoints(value: string): bigint | null {
  const match = /^(-?)(0|[1-9]\d{0,14})(?:\.(\d{1,3}))?$/.exec(value);
@@ -64,7 +73,7 @@ export function challanLinesMatchInvoice(lines: ChallanInvoiceMatchLine[], sourc
  });
 }
 
-function isValidIsoDate(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(value+"T00:00:00.000Z");return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;}
+export function isValidIsoDate(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(value+"T00:00:00.000Z");return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;}
 export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHandler=createCloudSessionMiddleware(pool)){
  const router=Router();router.use(sessionMiddleware);
  router.get("/tenants/:tenantId/shops/:shopId/invoices",async(req,res,next)=>{
@@ -350,7 +359,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
    const paymentDate=typeof body.paymentDate==="string"?body.paymentDate:"";
    const amount=String(body.amount??""),paymentMode=String(body.paymentMode??"");
    const referenceNumber=typeof body.referenceNumber==="string"?body.referenceNumber.trim():"",notes=typeof body.notes==="string"?body.notes.trim():"";
-   if(!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)||Number.isNaN(Date.parse(paymentDate+"T00:00:00Z"))||!MONEY.test(amount)||Number(amount)<=0||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||notes.length>500){res.status(400).json({error:"Payment date, positive amount, supported mode and valid reference are required."});return;}
+   if(!isValidIsoDate(paymentDate)||!MONEY.test(amount)||parseMoneyCents(amount)===null||parseMoneyCents(amount)!==null&&parseMoneyCents(amount)!==0n||!["cash","bank","upi","card","cheque","other"].includes(paymentMode)||referenceNumber.length>120||notes.length>500){res.status(400).json({error:"Payment date, positive amount, supported mode and valid reference are required."});return;}
    const canonical={paymentDate,amount,paymentMode,referenceNumber,notes},hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
    const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId}, "shop.profile.read",async client=>{
     const shop=await client.query<{business_type:string}>("SELECT business_type FROM public.shops WHERE tenant_id=$1 AND id=$2",[tenantId,shopId]);
@@ -370,18 +379,20 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
     if("conflict" in idem)return{status:409,body:{error:"Idempotency key conflict."}};
     if("replay" in idem)return idem.replay;
     if(!["posted","part_paid"].includes(original.status)||Number(original.remaining_amount)<=0){const out={error:"This invoice has no outstanding balance."};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
-    if(Number(amount)>Number(original.remaining_amount)+0.000001){const out={error:"Payment cannot exceed the outstanding invoice balance.",remainingAmount:original.remaining_amount};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
+    const amountCents=parseMoneyCents(amount),paidCents=parseMoneyCents(original.paid_amount),remainingCents=parseMoneyCents(original.remaining_amount);
+    if(amountCents===null||amountCents<=0n||paidCents===null||remainingCents===null)throw new Error("Stored invoice or payment amount has invalid precision.");
+    if(amountCents>remainingCents){const out={error:"Payment cannot exceed the outstanding invoice balance.",remainingAmount:original.remaining_amount};await save(client,tenantId,shopId,key,409,out);return{status:409,body:out};}
     const payment=await client.query<{id:string}>(
      "INSERT INTO public.payments(tenant_id,shop_id,party_id,payment_date,direction,amount,payment_mode,reference_number,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
      [tenantId,shopId,original.party_id,paymentDate,original.document_type==="sale"?"received":"paid",amount,paymentMode,referenceNumber||null,notes||null,userId]);
     const paymentId=payment.rows[0]?.id;if(!paymentId)throw new Error("Payment record could not be created.");
     await client.query("INSERT INTO public.payment_allocations(tenant_id,shop_id,payment_id,invoice_id,allocated_amount) VALUES($1,$2,$3,$4,$5)",[tenantId,shopId,paymentId,invoiceId,amount]);
-    const paid=round2(Number(original.paid_amount)+Number(amount)),remaining=round2(Number(original.remaining_amount)-Number(amount)),status=remaining===0?"paid":"part_paid";
+    const paidCentsAfter=paidCents+amountCents,remainingCentsAfter=remainingCents-amountCents,paid=formatMoneyCents(paidCentsAfter),remaining=formatMoneyCents(remainingCentsAfter),status=remainingCentsAfter===0n?"paid":"part_paid";
     const modeClass=paymentMode==="cash"?"cash":"bank",paymentType=original.payment_type==="unpaid"?modeClass:original.payment_type==="mixed"||original.payment_type!==modeClass?"mixed":original.payment_type;
-    await client.query("UPDATE public.invoices SET paid_amount=$4,remaining_amount=$5,status=$6,payment_type=$7,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,invoiceId,paid.toFixed(2),remaining.toFixed(2),status,paymentType]);
+    await client.query("UPDATE public.invoices SET paid_amount=$4,remaining_amount=$5,status=$6,payment_type=$7,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,invoiceId,paid,remaining,status,paymentType]);
     await client.query("INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'invoice_payment',$9,$10,$11)",
-     [tenantId,shopId,original.party_id,paymentDate,original.document_type==="sale"?"payment_received":"payment_made",original.document_type==="purchase"?amount:"0",original.document_type==="sale"?amount:"0",(original.document_type==="sale"?-Number(amount):Number(amount)).toFixed(2),paymentId,"Payment against invoice "+original.invoice_number,userId]);
-    const responseBody={payment:{id:paymentId,invoiceId,invoiceNumber:original.invoice_number,paymentDate,amount,paymentMode,paidAmount:paid.toFixed(2),remainingAmount:remaining.toFixed(2),status}};
+     [tenantId,shopId,original.party_id,paymentDate,original.document_type==="sale"?"payment_received":"payment_made",original.document_type==="purchase"?amount:"0",original.document_type==="sale"?amount:"0",(original.document_type==="sale"?-amountCents:amountCents).toString(),paymentId,"Payment against invoice "+original.invoice_number,userId]);
+    const responseBody={payment:{id:paymentId,invoiceId,invoiceNumber:original.invoice_number,paymentDate,amount,paymentMode,paidAmount:paid,remainingAmount:remaining,status}};
     await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'invoice.payment.posted','payment',$4,$5::jsonb,$6)",[tenantId,shopId,userId,paymentId,JSON.stringify(responseBody),randomUUID()]);
     await save(client,tenantId,shopId,key,201,responseBody);return{status:201,body:responseBody};
    });
