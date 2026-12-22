@@ -34,7 +34,7 @@ class InvoiceRouteClient implements CloudPgClient {
     if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
     else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: null }];
-    else if (sql.includes("FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE")) rows = [{
+    else if (sql.includes("FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND document_type IN ('sale','purchase') FOR UPDATE")) rows = [{
       id: "90000000-0000-4000-8000-000000000002", document_type: "sale", invoice_number: "INV-PAY-001",
       party_id: partyId, paid_amount: "0.00", remaining_amount: "106.20", status: "posted", payment_type: "unpaid"
     }];
