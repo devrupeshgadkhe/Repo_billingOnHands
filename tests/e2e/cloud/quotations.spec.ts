@@ -90,10 +90,14 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await expect(page.getByText(/Quotation QTN-E2E-001 saved/)).toBeVisible();
   await expect(page.locator(".cw-table").getByText("QTN-E2E-001")).toBeVisible();
   await expect(page.locator(".cw-table").getByText("Test Customer")).toBeVisible();
+  await page.addInitScript(() => { window.print = () => { document.documentElement.dataset.quotationPrintInvoked = "true"; }; });
   console.log("[quotation-e2e] phase: view quotation details");
   await page.getByRole("button", { name: "View QTN-E2E-001" }).click();
   await expect(page.getByRole("region", { name: "Quotation details" })).toContainText("Test Product");
   await expect(page.getByRole("region", { name: "Quotation details" })).toContainText("105.00");
+  await page.getByLabel("Quotation paper size").selectOption("a5");
+  await page.getByRole("button", { name: "Print or save quotation PDF" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-quotation-print-invoked", "true");
   await page.getByRole("button", { name: "Close details" }).click();
   console.log("[quotation-e2e] phase: edit quotation");
   await page.getByRole("button", { name: "Edit QTN-E2E-001" }).click();
