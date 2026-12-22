@@ -1,5 +1,18 @@
 # CURRENT_TASK.md
 
+## Latest Continuation Checkpoint — 2026-12-22
+
+- **Authoritative repository:** `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. Do not switch to `Billing-On-Hands-2.0` or modify it as part of this project.
+- **Checkpoint commit:** `79a5357b1c398be7bf9c9d99e35686f61bad001a`.
+- **Recent verified development:** cloud payment allocation/reversal history now exposes allocated, reversed, and net allocated amounts with read-only reversal details; migration runner includes a read-only `--check-history` diagnostic. The latest migration runner history work is covered by `scripts/migrationHistory.test.ts`.
+- **Latest Cloud PostgreSQL CI:** workflow run `50997468465` passed on PostgreSQL 15 and 16. Both jobs passed the new legacy-only migration-history diagnostic, unit tests, migration reconciliation tests, cloud API/web builds, browser workflow tests, tenant discovery, catalog/stock integrity, restaurant order integrity, and PostgreSQL auth integration.
+- **Read-only production database inspection:** original Supabase project `nnnjhfdjwkdzwwqnzjiq` is `ACTIVE_HEALTHY` in `ap-south-1`. Its legacy `public._boh_schema_migrations` table has six filenames that match `docs/sql/001_...sql` through `006_...sql`; canonical `boh_migrations.schema_migrations` is absent. No production schema, migration history, or customer data was changed.
+- **Vercel:** project lookup filtered to this repository returned no project. Do not claim a live Vercel deployment is verified.
+- **Electron:** run `50997211268` was still building the Windows installer at the time of this checkpoint. Its SQLite migration/persistence test, TypeScript validation, web/Express build, and icon check had passed; the final `.exe` packaging and release upload were not yet verified by that run. An earlier run `50994034880` had passed the full Electron build/release workflow.
+- **Next engineering priorities:** harden payment reversal concurrency/locking and idempotency; verify stock, party-ledger, and loyalty reversal uniqueness/eligibility; add fault-injection and end-to-end acceptance coverage; rehearse migration-history reconciliation on a disposable clone before any operator-approved production migration.
+- **Safety:** production migrations/data writes and production deployment remain approval-gated. Keep local/offline storage and cloud tenant isolation intact.
+
+
 ## Current Status: COMPLETED & VERIFIED (Sandbox)
 - **Feature**: Provider-Controlled Mode Enforcement, Dedicated Developer Super-Admin Portal (`/dev` / `/enroll`), and HMAC-Signed Licensing (`BOH1.*`)
 - **Summary of Implementation**:

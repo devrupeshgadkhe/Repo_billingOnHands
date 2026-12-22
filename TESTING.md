@@ -1,5 +1,12 @@
 # TESTING.md — Verification & Testing Guide
 
+## 2026-12-22 — Read-only migration-history diagnostic CI
+
+- GitHub Actions run `50997468465`: **PASSED** on PostgreSQL 15 and PostgreSQL 16.
+- The integration workflow creates a disposable database containing only the six known legacy migration-history rows, runs `npm run db:migrate -- --check-history`, and asserts the canonical history table remains absent and the six legacy rows remain unchanged.
+- This verifies the diagnostic's legacy-only path without changing the original Supabase project or production data.
+
+
 ## Automated Verification Commands
 1. **Type Check & Lint**:
    ```bash
