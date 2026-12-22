@@ -1,6 +1,6 @@
 # Payment Reversal Foundation — Design and Safety Contract
 
-**Status:** migration 026 drafted and validated only on disposable PostgreSQL CI. Exact-cent reversal planning and net payment activity aggregation are implemented as pure domain engines with tests. No reversal API route, UI, production migration, or production data change is included.
+**Status:** migration 026 drafted and validated only on disposable PostgreSQL CI. Exact-cent reversal planning and net payment activity aggregation are implemented as pure domain engines with tests, including duplicate reversal identity and cumulative over-reversal guards. No reversal API route, UI, production migration, or production data change is included.
 
 ## Verified live baseline (read-only, 2026-12-22)
 
@@ -14,11 +14,9 @@
 
 ## Migration 026 scope
 
-The additive draft adds:
-
-1. `payment_reversals`: append-only full/partial reversal header, positive amount, reason, reversal date, actor, tenant/shop scoped idempotency key.
-2. `payment_allocation_reversals`: append-only amount reversed from each original allocation, with composite FKs proving the allocation and reversal belong to the same payment and shop.
-3. Tenant/shop forced RLS policies for the backend runtime role.
+1. Append-only `payment_reversals` header for full/partial reversal, with positive amount, reason, date, actor and tenant/shop-scoped idempotency key.
+2. Append-only `payment_allocation_reversals` rows, with composite foreign keys proving tenant/shop/payment/invoice allocation scope.
+3. Forced tenant/shop RLS policies for the backend runtime role.
 4. Runtime SELECT/INSERT only; no UPDATE/DELETE privileges on reversal history.
 5. Unique idempotency and allocation identity constraints plus lookup indexes.
 
@@ -39,7 +37,8 @@ No existing payment/allocation/invoice/ledger row is updated or deleted. The mig
 
 ## Reporting and UI contract
 
-- Payment summaries use transaction-date activity: an original payment contributes positively on its `payment_date`; each reversal contributes negatively on its `reversal_date`. A reversal of an older payment therefore appears as negative activity in the current period. Group by the original payment's direction and mode. `paymentReportEngine.ts` implements this rule with BigInt cents; its tests cover old-payment reversals and out-of-range activity.
+- Payment summaries use transaction-date activity: an original payment contributes positively on its `payment_date`; each reversal contributes negatively on its `reversal_date`. A reversal of an older payment therefore appears as negative activity in the current period. Group by the original payment's direction and mode.
+- The pure report engine validates every reversal row (including rows outside the selected reporting period), rejects duplicate reversal IDs, and fails closed if cumulative reversals exceed the source payment amount. All totals use BigInt cents.
 - Do not silently treat the payment date and reversal date as the same date. Reports and UI labels must identify the activity-date rule.
 - Payment history must show original payment, each reversal, original allocation and net allocated amount.
 - Invoice outstanding and party balances must use net allocations/ledger effects.
@@ -55,7 +54,7 @@ No existing payment/allocation/invoice/ledger row is updated or deleted. The mig
 ## Acceptance gates for next batches
 
 1. Apply migration 026 and schema tests to disposable PostgreSQL 15 and 16.
-2. Implemented: pure exact-cent allocation/reversal planner and net payment activity engine with boundary, date-window, and precision tests.
+2. Implemented: pure exact-cent allocation/reversal planner and net payment activity engine with boundary, date-window, precision, duplicate-identity and cumulative-over-reversal tests.
 3. Implement locked, idempotent API transaction and fault-injection/concurrency tests.
 4. Update payment summary and history API/UI with net reversal presentation.
 5. Run cloud frontend, PostgreSQL 15/16, Electron build/release workflows; verify all before any pilot.
