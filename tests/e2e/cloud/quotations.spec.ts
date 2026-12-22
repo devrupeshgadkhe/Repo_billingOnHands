@@ -19,6 +19,9 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
+    if (path.endsWith("/profile") && method === "GET") {
+      return route.fulfill({ json: { profile: { legalName: "Pradipayan Software Solutions", displayName: "Pradipayan Stores", gstin: "27ABCDE1234F1Z5", address: "Main Road", city: "Pune", state: "Maharashtra", pincode: "411001", phone: "9876543210", email: "billing@example.test", signatureText: "Authorized Signatory" } } });
+    }
     if (path.endsWith("/items") && method === "GET") {
       return route.fulfill({ json: { items: [{ id: itemId, name: "Test Product", hsn: "1234", baseUnit: "PCS", salePrice: "100.00", gstRate: "5.000" }] } });
     }
@@ -95,6 +98,9 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await page.getByRole("button", { name: "View QTN-E2E-001" }).click();
   await expect(page.getByRole("region", { name: "Quotation details" })).toContainText("Test Product");
   await expect(page.getByRole("region", { name: "Quotation details" })).toContainText("105.00");
+  await expect(page.getByRole("region", { name: "Quotation details" })).toContainText("Pradipayan Stores");
+  await expect(page.getByRole("region", { name: "Quotation details" })).toContainText("27ABCDE1234F1Z5");
+  await expect(page.getByRole("region", { name: "Quotation details" })).toContainText("Authorized Signatory");
   await page.getByLabel("Quotation paper size").selectOption("a5");
   await page.getByRole("button", { name: "Print or save quotation PDF" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-quotation-print-invoked", "true");
