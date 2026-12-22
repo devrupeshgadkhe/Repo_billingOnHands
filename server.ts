@@ -34,6 +34,7 @@ import { createCloudEnrollmentRouter } from "./src/server/cloudEnrollmentRouter.
 import { verifyActivationToken } from "./src/server/licenseService.js";
 import { openLocalSqliteStore, type LocalSqliteStore } from "./src/server/localSqliteStore.js";
 import { resolveLocalServerHost } from "./src/server/localNetworkPolicy.js";
+import { createLocalMutationQueueMiddleware } from "./src/server/localMutationQueue.js";
 
 
 const app = express();
@@ -93,6 +94,10 @@ export const DEFAULT_GOOGLE_DEPLOYMENT_ID = "AKfycbyAYKVB5xsVTtyKjQv1R-9sSRKsCJo
 // Support large invoice photos and documents (up to 50MB base64)
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+// SQLite compatibility storage holds the complete state document; serialize API mutations
+// so concurrent requests cannot read the same old snapshot and overwrite one another.
+app.use(createLocalMutationQueueMiddleware(isSqliteLocalStorageEnabled));
 
 // Loopback and desktop CORS headers to guarantee seamless local API communication
 app.use((req, res, next) => {
