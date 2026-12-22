@@ -119,6 +119,5 @@ test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
   await page.getByLabel("Stock location").selectOption("88888888-8888-4888-8888-888888888888");
   await page.getByRole("button", { name: "Confirm conversion" }).click();
   await expect(page.getByText(/Quotation converted to sales invoice SALE-QTN-E2E-001/)).toBeVisible();
-  await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.locator(".cw-table").getByText("converted")).toBeVisible();
 });
