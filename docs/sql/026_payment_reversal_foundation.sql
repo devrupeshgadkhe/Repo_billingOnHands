@@ -5,6 +5,10 @@
 
 BEGIN;
 
+ALTER TABLE public.payment_allocations
+  ADD CONSTRAINT payment_allocations_reversal_identity_key
+  UNIQUE (tenant_id, shop_id, id, payment_id, invoice_id);
+
 CREATE TABLE public.payment_reversals (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
@@ -48,10 +52,6 @@ CREATE TABLE public.payment_allocation_reversals (
 
 CREATE INDEX payment_allocation_reversals_allocation_idx
   ON public.payment_allocation_reversals(tenant_id, shop_id, payment_allocation_id);
-
-ALTER TABLE public.payment_allocations
-  ADD CONSTRAINT payment_allocations_reversal_identity_key
-  UNIQUE (tenant_id, shop_id, id, payment_id, invoice_id);
 
 ALTER TABLE public.payment_reversals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.payment_reversals FORCE ROW LEVEL SECURITY;
