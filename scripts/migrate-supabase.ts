@@ -62,6 +62,39 @@ async function main() {
   });
 
   try {
+    // Read-only diagnostic mode: inspect migration metadata without creating
+    // schemas/tables, importing history, applying SQL, or changing privileges.
+    if (process.argv.includes("--check-history")) {
+      const existence = await pool.query<{ canonical_exists: boolean; legacy_exists: boolean }>(
+        "SELECT to_regclass('boh_migrations.schema_migrations') IS NOT NULL AS canonical_exists, " +
+        "to_regclass('public._boh_schema_migrations') IS NOT NULL AS legacy_exists"
+      );
+      const canonicalExists = existence.rows[0]?.canonical_exists === true;
+      const legacyExists = existence.rows[0]?.legacy_exists === true;
+      const [canonicalRes, legacyRes] = await Promise.all([
+        canonicalExists
+          ? pool.query<{ filename: string }>("SELECT filename FROM boh_migrations.schema_migrations ORDER BY filename")
+          : Promise.resolve({ rows: [] as { filename: string }[] }),
+        legacyExists
+          ? pool.query<{ filename: string }>("SELECT filename FROM public._boh_schema_migrations ORDER BY filename")
+          : Promise.resolve({ rows: [] as { filename: string }[] }),
+      ]);
+      const plan = planMigrationHistoryReconciliation(
+        files,
+        canonicalRes.rows.map(row => row.filename),
+        legacyRes.rows.map(row => row.filename),
+      );
+      console.log("Read-only migration history check passed.");
+      console.log(`Canonical table: ${canonicalExists ? "present" : "absent"} (${canonicalRes.rows.length} entries).`);
+      console.log(`Legacy table: ${legacyExists ? "present" : "absent"} (${legacyRes.rows.length} entries).`);
+      if (plan.importLegacy.length > 0) {
+        console.log(`Would import ${plan.importLegacy.length} validated legacy entries on a normal migration run; no changes were made.`);
+      } else {
+        console.log("No legacy history import is required; no changes were made.");
+      }
+      return;
+    }
+
     await pool.query("CREATE SCHEMA IF NOT EXISTS boh_migrations");
     await pool.query("REVOKE ALL ON SCHEMA boh_migrations FROM PUBLIC");
     await pool.query(
