@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
-import { challanLinesMatchInvoice, createInvoiceRouter, formatMoneyCents, isValidIsoDate, parseMoneyCents, shouldCheckInvoiceStockAvailability, shouldPostInvoiceStock } from "./invoiceRoutes.ts";
+import { challanLinesMatchInvoice, createInvoiceRouter, formatMoneyCents, isValidIsoDate, parseMoneyCents, parsePositiveMoneyCents, shouldCheckInvoiceStockAvailability, shouldPostInvoiceStock } from "./invoiceRoutes.ts";
 import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
 import type { InvoiceOfferCandidate } from "./invoiceOfferEngine.ts";
 
@@ -565,6 +565,15 @@ test("invoice payment history validates identifiers before opening a database tr
   assert.equal(result.pool.client.calls.length, 0);
 });
 
+
+test("positive payment money parsing rejects zero and preserves exact cents", () => {
+  assert.equal(parsePositiveMoneyCents("0"), null);
+  assert.equal(parsePositiveMoneyCents("0.00"), null);
+  assert.equal(parsePositiveMoneyCents("0.01"), 1n);
+  assert.equal(parsePositiveMoneyCents("12.30"), 1230n);
+  assert.equal(parsePositiveMoneyCents("1.001"), null);
+  assert.equal(parsePositiveMoneyCents("-0.01"), null);
+});
 
 test("payment money parsing uses exact integer cents and rejects unsupported precision", () => {
   assert.equal(parseMoneyCents("0"), 0n);
