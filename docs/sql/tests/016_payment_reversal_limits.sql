@@ -35,7 +35,8 @@ BEGIN
 
   IF NOT has_table_privilege('billing_rls_guard','public.payments','SELECT')
      OR NOT has_table_privilege('billing_rls_guard','public.payment_allocations','SELECT')
-     OR NOT has_table_privilege('billing_rls_guard','public.payment_reversals','SELECT') THEN
+     OR NOT has_table_privilege('billing_rls_guard','public.payment_reversals','SELECT')
+     OR NOT has_table_privilege('billing_rls_guard','public.payment_allocation_reversals','SELECT') THEN
     RAISE EXCEPTION 'SECURITY DEFINER owner is missing the minimum SELECT grants required by reversal triggers.';
   END IF;
 

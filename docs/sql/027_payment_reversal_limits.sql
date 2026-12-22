@@ -86,6 +86,7 @@ $function$;
 GRANT CREATE ON SCHEMA app_private TO billing_rls_guard;
 -- SECURITY DEFINER trigger owner needs narrowly scoped read access to enforce limits.
 GRANT SELECT ON public.payments, public.payment_allocations, public.payment_reversals TO billing_rls_guard;
+GRANT SELECT ON public.payment_allocation_reversals TO billing_rls_guard;
 -- PostgreSQL requires UPDATE privilege on a column for SELECT ... FOR UPDATE.
 -- Column-scoped grants permit row locking without granting financial-row mutation.
 GRANT UPDATE (id) ON public.payments, public.payment_allocations, public.payment_reversals TO billing_rls_guard;
