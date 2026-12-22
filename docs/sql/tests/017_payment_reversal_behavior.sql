@@ -47,13 +47,16 @@ BEGIN
     NULL;
   END;
 
-  BEGIN
-    INSERT INTO public.payment_allocation_reversals(tenant_id,shop_id,payment_reversal_id,payment_id,payment_allocation_id,invoice_id,allocated_amount)
-    VALUES('a1000000-0000-0000-0000-000000000001','a3000000-0000-0000-0000-000000000003',second_reversal,'a6000000-0000-0000-0000-000000000006','a7000000-0000-0000-0000-000000000007','a5000000-0000-0000-0000-000000000005',40.00);
-    RAISE EXCEPTION 'Expected allocation reversals above the header amount to be rejected.';
-  EXCEPTION WHEN check_violation THEN
-    NULL;
-  END;
+  -- The exact remaining allocation/header boundary is valid and must be accepted.
+  INSERT INTO public.payment_allocation_reversals(tenant_id,shop_id,payment_reversal_id,payment_id,payment_allocation_id,invoice_id,allocated_amount)
+  VALUES('a1000000-0000-0000-0000-000000000001','a3000000-0000-0000-0000-000000000003',second_reversal,'a6000000-0000-0000-0000-000000000006','a7000000-0000-0000-0000-000000000007','a5000000-0000-0000-0000-000000000005',40.00);
+
+  IF (SELECT COALESCE(sum(allocated_amount),0) FROM public.payment_allocation_reversals
+      WHERE tenant_id='a1000000-0000-0000-0000-000000000001'
+        AND shop_id='a3000000-0000-0000-0000-000000000003'
+        AND payment_allocation_id='a7000000-0000-0000-0000-000000000007') <> 100.00 THEN
+    RAISE EXCEPTION 'Exact allocation reversal boundary did not conserve the original allocation amount.';
+  END IF;
 END;
 $payment_reversal_behavior_test$;
 
