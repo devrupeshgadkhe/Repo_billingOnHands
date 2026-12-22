@@ -53,8 +53,8 @@ test("quotation preview rejects malformed and non-positive extra charges", () =>
 test("quotation preview rounds each line tax before summing", () => {
   const result = calculateQuotationTotals(
     [
-      { quantity: "1", unitPrice: "0.05", discountAmount: "0", gstRate: "5" },
-      { quantity: "1", unitPrice: "0.05", discountAmount: "0", gstRate: "5" },
+      { quantity: "1", unitPrice: "0.05", discountAmount: "0", gstRate: "10" },
+      { quantity: "1", unitPrice: "0.05", discountAmount: "0", gstRate: "10" },
     ],
     [],
     "0",
