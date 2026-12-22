@@ -6,6 +6,8 @@ const itemId = "55555555-5555-4555-8555-555555555555";
 const partyId = "66666666-6666-4666-8666-666666666666";
 
 test("creates and lists a tenant-scoped cloud quotation", async ({ page }) => {
+  // This is a full create → edit → filter → status → convert workflow; allow CI enough total time.
+  test.setTimeout(90_000);
   const quotations: any[] = [];
   await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "quotation-e2e-csrf" } }));
   await page.route("**/api/context/tenants", route => route.fulfill({
