@@ -31,7 +31,16 @@ class InvoiceRouteClient implements CloudPgClient {
     this.calls.push(sql);
     this.statements.push({ sql, values });
     let rows: unknown[] = [];
-    if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
+    if (sql.includes("to_regclass('public.payment_reversals')")) rows = [{ available: this.reversalSchemaAvailable }];
+    else if (sql.includes("FROM public.payments p")) rows = [
+      { payment_id: "91000000-0000-4000-8000-000000000001", payment_date: "2026-12-01", direction: "received", payment_mode: "cash", amount: "100.00" },
+      { payment_id: "91000000-0000-4000-8000-000000000002", payment_date: "2026-11-20", direction: "received", payment_mode: "upi", amount: "20.00" }
+    ];
+    else if (sql.includes("FROM public.payment_reversals WHERE")) rows = [
+      { reversal_id: "92000000-0000-4000-8000-000000000001", payment_id: "91000000-0000-4000-8000-000000000001", reversal_date: "2026-12-10", amount: "25.00" },
+      { reversal_id: "92000000-0000-4000-8000-000000000002", payment_id: "91000000-0000-4000-8000-000000000002", reversal_date: "2026-12-11", amount: "5.00" }
+    ];
+    else if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
     else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: null }];
     else if (sql.includes("FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND document_type IN ('sale','purchase') FOR UPDATE")) rows = [{
@@ -732,7 +741,7 @@ test("strict ISO calendar validation rejects normalized and impossible payment d
 class InvoiceSummaryClient implements CloudPgClient {
   readonly calls: string[] = [];
   released = false;
-  constructor(private readonly invalidSales = false) {}
+  constructor(private readonly invalidSales = false, private readonly reversalSchemaAvailable = false) {}
   async query<Row = unknown>(sql: string): Promise<CloudQueryResult<Row>> {
     this.calls.push(sql);
     let rows: unknown[] = [];
@@ -750,11 +759,11 @@ class InvoiceSummaryClient implements CloudPgClient {
 }
 class InvoiceSummaryPool implements CloudPgPool {
   readonly client: InvoiceSummaryClient;
-  constructor(invalidSales = false) { this.client = new InvoiceSummaryClient(invalidSales); }
+  constructor(invalidSales = false, reversalSchemaAvailable = false) { this.client = new InvoiceSummaryClient(invalidSales, reversalSchemaAvailable); }
   async connect() { return this.client; }
 }
-async function getInvoiceSummary(invalidSales = false) {
-  const pool = new InvoiceSummaryPool(invalidSales);
+async function getInvoiceSummary(invalidSales = false, reversalSchemaAvailable = false) {
+  const pool = new InvoiceSummaryPool(invalidSales, reversalSchemaAvailable);
   const app = express();
   const testSession: RequestHandler = (_req, res, next) => { res.locals.cloudUserId = userId; next(); };
   app.use(createInvoiceRouter(pool, testSession));
@@ -772,6 +781,48 @@ async function getInvoiceSummary(invalidSales = false) {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 }
+
+test("payment summary reports original receipts and reversals on their own activity dates after migration 026", async () => {
+  const result = await getInvoiceSummary(false, true);
+  assert.equal(result.status, 200);
+  const summary = (result.body as { paymentSummary: Array<Record<string, unknown>> }).paymentSummary;
+  assert.deepEqual(summary, [
+    { direction: "received", payment_mode: "cash", amount: "75.00", gross_amount: "100.00", reversed_amount: "25.00", payment_count: 1, reversal_count: 1 },
+    { direction: "received", payment_mode: "upi", amount: "-5.00", gross_amount: "0.00", reversed_amount: "5.00", payment_count: 0, reversal_count: 1 }
+  ]);
+  assert.equal(result.pool.client.calls.some(sql => sql.includes("FROM public.payment_reversals WHERE")), true);
+  assert.equal(result.pool.client.calls.at(-1), "COMMIT");
+});
+
+test("payment summary fails closed when historical cumulative reversals exceed a payment", async () => {
+  const pool = new InvoiceSummaryPool(false, true);
+  const originalQuery = pool.client.query.bind(pool.client);
+  pool.client.query = async <Row = unknown>(sql: string): Promise<CloudQueryResult<Row>> => {
+    if (sql.includes("FROM public.payment_reversals WHERE")) {
+      return { rows: [
+        { reversal_id: "92000000-0000-4000-8000-000000000001", payment_id: "91000000-0000-4000-8000-000000000001", reversal_date: "2026-12-10", amount: "100.01" }
+      ] as Row[], rowCount: 1 };
+    }
+    return originalQuery(sql);
+  };
+  const app = express();
+  const testSession: RequestHandler = (_req, res, next) => { res.locals.cloudUserId = userId; next(); };
+  app.use(createInvoiceRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(500).json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/reports/summary?from=2026-12-01&to=2026-12-22`);
+    assert.equal(response.status, 500);
+    assert.match((await response.json() as { error: string }).error, /Cumulative payment reversals exceed/);
+    assert.equal(pool.client.calls.at(-1), "ROLLBACK");
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
 
 test("profit and loss summary preserves cent precision beyond JavaScript safe integer range", async () => {
   const result = await getInvoiceSummary();
