@@ -135,6 +135,11 @@ jobs:
       - name: Run local-to-cloud sync cursor regression tests
         run: npx tsx --test src/server/localSyncReadiness.test.ts
 
+      - name: Run real PostgreSQL sync advisory-lock concurrency tests
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_auth_test
+        run: npx tsx --test src/server/cloud/syncConcurrencyPostgres.integration.test.ts
+
       - name: Build standalone cloud API bundle
         run: npm run build:cloud
 
