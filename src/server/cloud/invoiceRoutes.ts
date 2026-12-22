@@ -35,6 +35,11 @@ export function formatMoneyCents(value: bigint): string {
  if (value < 0n) throw new RangeError("Money cannot be negative.");
  return (value / 100n).toString() + "." + (value % 100n).toString().padStart(2, "0");
 }
+export function formatSignedMoneyCents(value: bigint): string {
+ const negative = value < 0n;
+ const absolute = negative ? -value : value;
+ return (negative ? "-" : "") + formatMoneyCents(absolute);
+}
 function round2(n:number){return Math.round((n+Number.EPSILON)*100)/100;}
 function parseMilliPoints(value: string): bigint | null {
  const match = /^(-?)(0|[1-9]\d{0,14})(?:\.(\d{1,3}))?$/.exec(value);
@@ -438,8 +443,10 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
      [tenantId,shopId,from,to,shop.rows[0].timezone]);
     const miscTransactions=await client.query("SELECT transaction_type,category,count(*)::int AS transaction_count,COALESCE(sum(amount),0)::numeric(18,2)::text AS amount FROM public.misc_transactions WHERE tenant_id=$1 AND shop_id=$2 AND transaction_date BETWEEN $3::date AND $4::date GROUP BY transaction_type,category ORDER BY transaction_type,category",[tenantId,shopId,from,to]);
     const miscTotals=await client.query<{income:string;expenses:string}>("SELECT COALESCE(sum(amount) FILTER(WHERE transaction_type='income'),0)::numeric(18,2)::text AS income,COALESCE(sum(amount) FILTER(WHERE transaction_type='expense'),0)::numeric(18,2)::text AS expenses FROM public.misc_transactions WHERE tenant_id=$1 AND shop_id=$2 AND transaction_date BETWEEN $3::date AND $4::date",[tenantId,shopId,from,to]);
-    const salesRevenue=Number(sales.rows[0]?.revenue??0),costOfGoodsSold=Number(cogs.rows[0]?.amount??0),otherIncome=Number(miscTotals.rows[0]?.income??0),expenses=Number(miscTotals.rows[0]?.expenses??0),grossProfit=round2(salesRevenue-costOfGoodsSold);
-    return{status:200,body:{from,to,invoiceTotals:invoiceTotals.rows,taxSummary:taxSummary.rows,paymentSummary:paymentSummary.rows,outstanding:outstanding.rows,stockValuation:stockValuation.rows,miscTransactions:miscTransactions.rows,profitAndLoss:{salesRevenue:salesRevenue.toFixed(2),purchaseAmount:purchases.rows[0]?.amount??"0.00",costOfGoodsSold:costOfGoodsSold.toFixed(2),grossProfit:grossProfit.toFixed(2),otherIncome:otherIncome.toFixed(2),expenses:expenses.toFixed(2),netProfit:round2(grossProfit+otherIncome-expenses).toFixed(2)}}};
+    const salesRevenueCents=parseMoneyCents(sales.rows[0]?.revenue??"0.00"),costOfGoodsSoldCents=parseMoneyCents(cogs.rows[0]?.amount??"0.00"),otherIncomeCents=parseMoneyCents(miscTotals.rows[0]?.income??"0.00"),expensesCents=parseMoneyCents(miscTotals.rows[0]?.expenses??"0.00");
+    if(salesRevenueCents===null||costOfGoodsSoldCents===null||otherIncomeCents===null||expensesCents===null)throw new Error("Stored report amount has invalid monetary precision.");
+    const grossProfitCents=salesRevenueCents-costOfGoodsSoldCents,netProfitCents=grossProfitCents+otherIncomeCents-expensesCents;
+    return{status:200,body:{from,to,invoiceTotals:invoiceTotals.rows,taxSummary:taxSummary.rows,paymentSummary:paymentSummary.rows,outstanding:outstanding.rows,stockValuation:stockValuation.rows,miscTransactions:miscTransactions.rows,profitAndLoss:{salesRevenue:formatMoneyCents(salesRevenueCents),purchaseAmount:purchases.rows[0]?.amount??"0.00",costOfGoodsSold:formatMoneyCents(costOfGoodsSoldCents),grossProfit:formatSignedMoneyCents(grossProfitCents),otherIncome:formatMoneyCents(otherIncomeCents),expenses:formatMoneyCents(expensesCents),netProfit:formatSignedMoneyCents(netProfitCents)}}};
    });
    res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
   }catch(error){next(error);}
