@@ -34,6 +34,12 @@ class InvoiceRouteClient implements CloudPgClient {
     if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
     else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: null }];
+    else if (sql.includes("FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3")) rows = [{ id: "90000000-0000-4000-8000-000000000002", document_type: "sale" }];
+    else if (sql.includes("FROM public.payment_allocations pa")) rows = [{
+      id: "91000000-0000-4000-8000-000000000001", payment_date: "2026-12-22", direction: "received",
+      amount: "250.00", payment_mode: "upi", reference_number: "UPI-REF-1", notes: "Advance",
+      created_at: "2026-12-22T10:00:00.000Z", allocated_amount: "250.00"
+    }];
     else if (sql.includes("FROM public.invoices i")) rows = [{
       id: "90000000-0000-4000-8000-000000000002", invoice_number: "INV-OFFER-001", document_type: "sale",
       document_date: "2026-12-21", party_name_snapshot: "Test Customer", subtotal: "100.00",
@@ -98,6 +104,29 @@ async function postInvoice(
       headers: { "content-type": "application/json", "idempotency-key": key },
       body: JSON.stringify(body)
     });
+    return { status: response.status, body: await response.json(), pool };
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+async function getInvoicePayments(role = "owner", invoice = "90000000-0000-4000-8000-000000000002") {
+  const pool = new InvoiceRoutePool(role);
+  const app = express();
+  const testSession: RequestHandler = (_req, res, next) => {
+    res.locals.cloudUserId = userId;
+    next();
+  };
+  app.use(createInvoiceRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error instanceof Error && error.name === "CloudAuthorizationError" ? 403 : 500)
+      .json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/invoices/${invoice}/payments`);
     return { status: response.status, body: await response.json(), pool };
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -494,4 +523,38 @@ test("invoice creation rejects an idempotency key reused for a different request
   assert.match(String((result.body as { error?: string }).error), /Idempotency key conflict/);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoices")), false);
   assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.invoice_lines")), false);
+});
+
+
+test("invoice payment history returns only allocated payments for the authorized invoice", async () => {
+  const result = await getInvoicePayments();
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.items, [{
+    id: "91000000-0000-4000-8000-000000000001",
+    payment_date: "2026-12-22",
+    direction: "received",
+    amount: "250.00",
+    payment_mode: "upi",
+    reference_number: "UPI-REF-1",
+    notes: "Advance",
+    created_at: "2026-12-22T10:00:00.000Z",
+    allocated_amount: "250.00"
+  }]);
+  const query = result.pool.client.statements.find(x => x.sql.includes("FROM public.payment_allocations pa"));
+  assert.ok(query);
+  assert.match(query.sql, /pa\.tenant_id=\$1 AND pa\.shop_id=\$2 AND pa\.invoice_id=\$3/);
+  assert.equal(result.pool.client.calls.some(sql => /^(INSERT|UPDATE|DELETE) /i.test(sql)), false);
+});
+
+test("invoice payment history denies users without payment capability", async () => {
+  const result = await getInvoicePayments("viewer");
+  assert.equal(result.status, 403);
+  assert.equal(result.pool.client.calls.some(sql => sql.includes("FROM public.payment_allocations pa")), false);
+});
+
+test("invoice payment history validates identifiers before opening a database transaction", async () => {
+  const result = await getInvoicePayments("owner", "not-a-uuid");
+  assert.equal(result.status, 400);
+  assert.equal(result.pool.connections, 0);
+  assert.equal(result.pool.client.calls.length, 0);
 });
