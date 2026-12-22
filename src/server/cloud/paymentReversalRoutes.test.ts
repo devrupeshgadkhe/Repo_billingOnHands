@@ -15,20 +15,20 @@ const allocationId="93000000-0000-4000-8000-000000000001";
 
 class ReversalClient implements CloudPgClient {
  calls:string[]=[];statements:Array<{sql:string;values?:readonly unknown[]}>=[];released=false;
- constructor(readonly role="shop_owner",readonly paymentAmount="100.00",readonly priorReversed="0.00",readonly allocated="80.00",readonly paid="80.00",readonly remaining="20.00",readonly existingIdempotency?:{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}){}
+ constructor(readonly role="shop_owner",readonly paymentAmount="100.00",readonly priorReversed="0.00",readonly allocated="80.00",readonly paid="80.00",readonly remaining="20.00",readonly existingIdempotency?:{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null},readonly paymentDirection:"received"|"paid"="received",readonly allocationPartyId="40000000-0000-4000-8000-000000000001",readonly invoiceDocumentType:"sale"|"purchase"="sale"){}
  async query<Row=unknown>(sql:string,values?:readonly unknown[]):Promise<CloudQueryResult<Row>>{
   this.calls.push(sql);this.statements.push({sql,values});let rows:unknown[]=[];
   if(sql.includes("to_regclass('public.payment_reversals')"))rows=[{available:true}];
   else if(sql.includes("has_active_tenant_membership"))rows=[{allowed:true}];
   else if(sql.includes("has_active_shop_membership"))rows=[{allowed:true}];
-  else if(sql.includes("FROM public.payments WHERE"))rows=[{id:paymentId,party_id:"40000000-0000-4000-8000-000000000001",direction:"received",amount:this.paymentAmount}];
+  else if(sql.includes("FROM public.payments WHERE"))rows=[{id:paymentId,party_id:"40000000-0000-4000-8000-000000000001",direction:this.paymentDirection,amount:this.paymentAmount}];
   else if(sql.startsWith("INSERT INTO public.idempotency_keys"))rows=this.existingIdempotency?[]:[{id:"95000000-0000-4000-8000-000000000001"}];
   else if(sql.startsWith("SELECT request_hash,response_status,response_body FROM public.idempotency_keys"))rows=this.existingIdempotency?[this.existingIdempotency]:[];
   else if(sql.includes("FROM public.shop_memberships"))rows=[{role:this.role,permissions:null}];
   else if(sql.includes("sum(amount)")&&sql.includes("payment_reversals"))rows=[{amount:this.priorReversed}];
   else if(sql.includes("FROM public.payment_allocations pa JOIN public.invoices"))rows=[{
    allocation_id:allocationId,invoice_id:invoiceId,allocated_amount:this.allocated,invoice_number:"INV-REV-001",
-   document_type:"sale",party_id:"40000000-0000-4000-8000-000000000001",paid_amount:this.paid,remaining_amount:this.remaining,status:"paid"
+   document_type:this.invoiceDocumentType,party_id:this.allocationPartyId,paid_amount:this.paid,remaining_amount:this.remaining,status:"paid"
   }];
   else if(sql.includes("FROM public.payment_allocation_reversals"))rows=[{payment_allocation_id:allocationId,amount:"0.00"}];
   else if(sql.startsWith("INSERT INTO public.payment_reversals"))rows=[{id:"94000000-0000-4000-8000-000000000001"}];
@@ -38,7 +38,7 @@ class ReversalClient implements CloudPgClient {
 }
 class ReversalPool implements CloudPgPool{
  readonly client:ReversalClient;connections=0;
- constructor(role="shop_owner",paymentAmount="100.00",prior="0.00",allocated="80.00",paid="80.00",remaining="20.00",existingIdempotency?:{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null}){this.client=new ReversalClient(role,paymentAmount,prior,allocated,paid,remaining,existingIdempotency);}
+ constructor(role="shop_owner",paymentAmount="100.00",prior="0.00",allocated="80.00",paid="80.00",remaining="20.00",existingIdempotency?:{request_hash:string;response_status:number|null;response_body:Record<string,unknown>|null},paymentDirection:"received"|"paid"="received",allocationPartyId="40000000-0000-4000-8000-000000000001",invoiceDocumentType:"sale"|"purchase"="sale"){this.client=new ReversalClient(role,paymentAmount,prior,allocated,paid,remaining,existingIdempotency,paymentDirection,allocationPartyId,invoiceDocumentType);}
  async connect(){this.connections++;return this.client;}
 }
 async function postReversal(body:unknown,key="payment-reversal-route-test-0001",role="shop_owner",pool=new ReversalPool(role)){
@@ -157,5 +157,34 @@ test("reusing an idempotency key for a different reversal request returns confli
  assert.match((result.body as {error:string}).error,/Idempotency key conflict/);
  assert.equal(pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.payment_reversals")),false);
  assert.equal(pool.client.calls.some(sql=>sql.startsWith("UPDATE public.invoices SET paid_amount")),false);
+ assert.equal(pool.client.calls.at(-1),"COMMIT");
+});
+
+test("payment reversal rejects allocations whose party differs from the source payment",async()=>{
+ const pool=new ReversalPool("shop_owner","100.00","0.00","80.00","80.00","20.00",undefined,"received","49999999-0000-4000-8000-000000000009","sale");
+ const result=await postReversal({reversalDate:"2026-12-22",amount:"10.00",reason:"Refund"},"payment-reversal-party-mismatch-0001","shop_owner",pool);
+ assert.equal(result.status,500);
+ assert.match((result.body as {error:string}).error,/party does not match/);
+ assert.equal(pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.payment_reversals")),false);
+ assert.equal(pool.client.calls.at(-1),"ROLLBACK");
+});
+
+test("payment reversal rejects payment directions that do not match invoice document types",async()=>{
+ const pool=new ReversalPool("shop_owner","100.00","0.00","80.00","80.00","20.00",undefined,"paid","40000000-0000-4000-8000-000000000001","sale");
+ const result=await postReversal({reversalDate:"2026-12-22",amount:"10.00",reason:"Refund"},"payment-reversal-direction-mismatch-0001","shop_owner",pool);
+ assert.equal(result.status,500);
+ assert.match((result.body as {error:string}).error,/direction does not match/);
+ assert.equal(pool.client.calls.some(sql=>sql.startsWith("INSERT INTO public.payment_reversals")),false);
+ assert.equal(pool.client.calls.at(-1),"ROLLBACK");
+});
+
+test("purchase payment reversals accept only purchase allocations and preserve tenant-scoped linkage",async()=>{
+ const pool=new ReversalPool("shop_owner","100.00","0.00","80.00","80.00","20.00",undefined,"paid","40000000-0000-4000-8000-000000000001","purchase");
+ const result=await postReversal({reversalDate:"2026-12-22",amount:"10.00",reason:"Supplier refund"},"payment-reversal-purchase-0001","shop_owner",pool);
+ assert.equal(result.status,201);
+ const header=pool.client.statements.find(x=>x.sql.startsWith("INSERT INTO public.payment_reversals"));
+ assert.equal(header?.values?.[5],"Supplier refund");
+ const allocation=pool.client.statements.find(x=>x.sql.startsWith("INSERT INTO public.payment_allocation_reversals"));
+ assert.equal(allocation?.values?.[5],invoiceId);
  assert.equal(pool.client.calls.at(-1),"COMMIT");
 });
