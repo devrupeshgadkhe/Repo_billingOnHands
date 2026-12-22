@@ -34,6 +34,10 @@ class InvoiceRouteClient implements CloudPgClient {
     if (sql.includes("has_active_tenant_membership")) rows = [{ allowed: true }];
     else if (sql.includes("has_active_shop_membership")) rows = [{ allowed: true }];
     else if (sql.includes("FROM public.shop_memberships")) rows = [{ role: this.role, permissions: null }];
+    else if (sql.includes("FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE")) rows = [{
+      id: "90000000-0000-4000-8000-000000000002", document_type: "sale", invoice_number: "INV-PAY-001",
+      party_id: partyId, paid_amount: "0.00", remaining_amount: "106.20", status: "posted", payment_type: "unpaid"
+    }];
     else if (sql.includes("FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3")) rows = [{ id: "90000000-0000-4000-8000-000000000002", document_type: "sale" }];
     else if (sql.includes("FROM public.payment_allocations pa")) rows = [{
       id: "91000000-0000-4000-8000-000000000001", payment_date: "2026-12-22", direction: "received",
@@ -57,6 +61,7 @@ class InvoiceRouteClient implements CloudPgClient {
     else if (sql.includes("FROM public.offer_schemes")) rows = this.offers;
     else if (sql.startsWith("INSERT INTO public.idempotency_keys")) rows = this.existingIdempotency ? [] : [{ id: "90000000-0000-4000-8000-000000000001" }];
     else if (sql.startsWith("SELECT request_hash,response_status,response_body FROM public.idempotency_keys")) rows = this.existingIdempotency ? [this.existingIdempotency] : [];
+    else if (sql.startsWith("INSERT INTO public.payments")) rows = [{ id: "92000000-0000-4000-8000-000000000001" }];
     else if (sql.startsWith("INSERT INTO public.invoices")) rows = [{ id: "90000000-0000-4000-8000-000000000002" }];
     else if (sql.startsWith("INSERT INTO public.invoice_lines")) rows = [{ id: "90000000-0000-4000-8000-000000000003" }];
     return { rows: rows as Row[], rowCount: rows.length };
@@ -610,6 +615,37 @@ test("invoice payment endpoint rejects invalid dates and amounts before opening 
     assert.equal(result.pool.connections, 0, JSON.stringify(body));
     assert.equal(result.pool.client.calls.length, 0, JSON.stringify(body));
   }
+});
+
+test("invoice payment endpoint posts exact cents and updates the invoice and party ledger atomically", async () => {
+  const result = await postInvoicePayment({
+    paymentDate: "2026-12-22",
+    amount: "0.01",
+    paymentMode: "upi",
+    referenceNumber: "UPI-TEST-1",
+    notes: "One paisa precision test"
+  });
+
+  assert.equal(result.status, 201);
+  assert.deepEqual(result.body.payment, {
+    id: "92000000-0000-4000-8000-000000000001",
+    invoiceId: "90000000-0000-4000-8000-000000000002",
+    invoiceNumber: "INV-PAY-001",
+    paymentDate: "2026-12-22",
+    amount: "0.01",
+    paymentMode: "upi",
+    paidAmount: "0.01",
+    remainingAmount: "106.19",
+    status: "part_paid"
+  });
+  const paymentInsert = result.pool.client.statements.find(x => x.sql.startsWith("INSERT INTO public.payments"));
+  assert.equal(paymentInsert?.values?.[5], "0.01");
+  const invoiceUpdate = result.pool.client.statements.find(x => x.sql.startsWith("UPDATE public.invoices SET paid_amount"));
+  assert.deepEqual(invoiceUpdate?.values?.slice(3, 7), ["0.01", "106.19", "part_paid", "bank"]);
+  const partyLedger = result.pool.client.statements.find(x => x.sql.startsWith("INSERT INTO public.party_ledger_entries"));
+  assert.equal(partyLedger?.values?.[7], "-0.01");
+  assert.equal(result.pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.payment_allocations")), true);
+  assert.equal(result.pool.client.calls.some(sql => sql.includes("invoice.payment.posted")), true);
 });
 
 test("invoice payment endpoint requires an idempotency key before opening a transaction", async () => {
