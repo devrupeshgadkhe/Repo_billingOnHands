@@ -672,7 +672,7 @@ export async function pushSyncBatchInTransaction(
         [context.tenantId, context.shopId, m.entityType, m.entityId]
       );
       const serverVersion = Number(verRow.rows[0]?.version ?? 0);
-      if (typeof m.baseVersion === "number" && serverVersion > 0 && m.baseVersion < serverVersion) {
+      if (typeof m.baseVersion === "number" && m.baseVersion !== serverVersion) {
         await client.query(
           "INSERT INTO public.sync_inbox (tenant_id, shop_id, client_id, device_id, mutation_id, entity_type, entity_id, operation, base_version, payload_hash, status, error_code, client_timestamp) " +
             "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'conflict', 'VERSION_CONFLICT', $11)",

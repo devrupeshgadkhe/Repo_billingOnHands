@@ -8,7 +8,7 @@ const SHOP_ID = "20000000-0000-4000-8000-000000000001";
 const CLIENT_ID = "BOH-SYNC-TEST";
 const DEVICE_ID = "DEV-COUNTER-01";
 
-function makeClient() {
+function makeClient(serverVersion = 0) {
   const statements: Array<{ sql: string; values: readonly unknown[] }> = [];
   const client: CloudPgClient = {
     async query<Row = unknown>(sql: string, values: readonly unknown[] = []): Promise<CloudQueryResult<Row>> {
@@ -24,7 +24,7 @@ function makeClient() {
         return { rows: [], rowCount: 0 };
       }
       if (normalized.includes("SELECT COALESCE(MAX(version), 0) AS version FROM public.sync_change_log")) {
-        return { rows: [{ version: 0 } as unknown as Row], rowCount: 1 };
+        return { rows: [{ version: serverVersion } as unknown as Row], rowCount: 1 };
       }
       if (normalized.startsWith("UPDATE public.sync_shop_watermarks SET next_seq")) {
         return { rows: [{ next_seq: 1 } as unknown as Row], rowCount: 1 };
@@ -94,4 +94,32 @@ test("sync push locks every mutation in deterministic order for multi-entity bat
     .map(entry => String(entry.values[0]));
   assert.equal(lockKeys.length, 4);
   assert.deepEqual(lockKeys, [...lockKeys].sort());
+});
+
+
+test("sync push rejects a client baseVersion ahead of the server version", async () => {
+  const { client, statements } = makeClient(2);
+  const result = await pushSyncBatchInTransaction(
+    client,
+    { userId: "30000000-0000-4000-8000-000000000001", tenantId: TENANT_ID, shopId: SHOP_ID },
+    {
+      clientId: CLIENT_ID,
+      deviceId: DEVICE_ID,
+      mutations: [{
+        mutationId: "mutation-future-version-0001",
+        entityType: "item",
+        entityId: "item-future",
+        operation: "upsert",
+        baseVersion: 7,
+        payload: { id: "item-future", name: "Must not overwrite" }
+      }]
+    }
+  );
+
+  assert.equal(result.status, 200);
+  const body = result.body as { results: Array<{ status: string; errorCode: string | null }> };
+  assert.equal(body.results[0]?.status, "conflict");
+  assert.equal(body.results[0]?.errorCode, "VERSION_CONFLICT");
+  assert.equal(statements.some(entry => entry.sql.startsWith("UPDATE public.sync_shop_watermarks SET next_seq")), false);
+  assert.equal(statements.some(entry => entry.sql.startsWith("INSERT INTO public.sync_change_log")), false);
 });
