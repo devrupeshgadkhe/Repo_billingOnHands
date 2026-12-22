@@ -126,17 +126,8 @@ jobs:
           SQL
           npm run db:migrate -- --check-history | tee /tmp/boh-migration-history-check.log
           grep -F "Would import 6 validated legacy entries" /tmp/boh-migration-history-check.log
-          psql --no-psqlrc -v ON_ERROR_STOP=1 --dbname=billing_on_hand_migration_history_test <<'SQL'
-          DO $
-          BEGIN
-            IF to_regclass('boh_migrations.schema_migrations') IS NOT NULL THEN
-              RAISE EXCEPTION 'Read-only diagnostic created canonical migration history';
-            END IF;
-            IF (SELECT count(*) FROM public._boh_schema_migrations) <> 6 THEN
-              RAISE EXCEPTION 'Read-only diagnostic changed legacy migration history';
-            END IF;
-          END $;
-          SQL
+          history_state=$(psql --no-psqlrc -v ON_ERROR_STOP=1 -At --dbname=billing_on_hand_migration_history_test -c "SELECT (to_regclass('boh_migrations.schema_migrations') IS NULL)::text || '|' || (SELECT count(*) FROM public._boh_schema_migrations)::text")
+          test "$history_state" = "true|6"
 
       - name: Run migration history reconciliation safety tests
         run: npx tsx --test scripts/migrationHistory.test.ts
