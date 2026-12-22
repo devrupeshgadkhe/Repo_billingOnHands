@@ -86,8 +86,8 @@ jobs:
           git tag -a "$CLEAN_TAG" -m "Release $CLEAN_TAG"
           git push origin "$CLEAN_TAG"
 
-      - name: Verify offline SQLite migration and persistence
-        run: npx tsx --test src/server/localSqliteStore.test.ts
+      - name: Verify offline SQLite migration, persistence, and local network policy
+        run: npx tsx --test src/server/localSqliteStore.test.ts src/server/localNetworkPolicy.test.ts
 
       - name: TypeScript validation
         run: npm run lint
