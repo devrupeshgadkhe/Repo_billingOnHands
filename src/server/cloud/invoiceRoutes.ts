@@ -317,7 +317,7 @@ export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHa
   try{
    const{tenantId,shopId,invoiceId}=req.params;
    if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(invoiceId)){res.status(400).json({error:"Valid tenant, shop and invoice IDs are required."});return;}
-   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"reports.operational.read",async client=>{
+   const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"shop.profile.read",async client=>{
     const invoice=await client.query<{id:string;document_type:string}>(
      "SELECT id,document_type FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND document_type IN ('sale','purchase')",
      [tenantId,shopId,invoiceId]);
