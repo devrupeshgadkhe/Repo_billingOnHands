@@ -1,3 +1,10 @@
+## 2026-12-23 — SQLite-backed local authentication metadata (CI pending)
+
+- Previous device-pairing workflow 51324543506 completed successfully across all 17 main steps.
+- Added checksummed transactional metadata persistence to the SQLite store. When SQLite mode is selected, session token digests, pairing-code digests, device identities and revocations use SQLite metadata; legacy JSON registries are imported without deleting their source files.
+- Added restart tests for device-bound sessions and pairing/revocation, plus metadata checksum tampering tests. Device revocation is checked again when a session is verified.
+- JSON mode remains unchanged/default. LAN binding remains loopback-only. This batch is pending CI; no production DB or customer data was modified.
+
 ## 2026-12-23 — Local device pairing implementation (CI pending)
 
 - Both previous auth hardening Windows runs 51321575967 and 51321832975 completed successfully, including local security tests, TypeScript, web/backend build, Windows installer, Electron SQLite smoke, metadata, and release publishing.
