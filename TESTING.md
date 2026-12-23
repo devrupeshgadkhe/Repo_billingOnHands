@@ -1,3 +1,9 @@
+## 2026-12-23 — Local session and user-administration security (CI pending)
+
+- Added `src/server/localSessionStore.test.ts` coverage for opaque token persistence (digest only), 30-day expiry, legacy token digest migration, per-user revocation, malformed-file fail-closed behavior, bearer extraction, and owner/admin/manager authorization policy.
+- The Electron Windows workflow now runs this suite alongside SQLite persistence, loopback network policy, and local mutation queue tests.
+- Workflow run `51321537152` is pending for the current main branch. No pass is claimed until the run completes.
+
 # TESTING.md — Verification & Testing Guide
 
 ## 2026-12-22 — Read-only migration-history diagnostic CI
