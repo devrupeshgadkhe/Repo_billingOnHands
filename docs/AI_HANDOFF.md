@@ -16,7 +16,7 @@ Purpose: durable continuation state. Read this file and the latest entry in `doc
 - User prefers substantial related end-to-end batches, direct safe commits to main, no unnecessary branches/PRs, and concise reports with exact evidence.
 
 ## Current repository checkpoint (live GitHub read, 2026-12-23)
-- Default branch: `main`; latest observed branch HEAD: `8e548d51b1843198afd8de46b6ef97a6bfe4dc96`.
+- Default branch: `main`; latest code/release automation HEAD before this documentation batch: `8e548d51b1843198afd8de46b6ef97a6bfe4dc96`. Documentation batch then added `40a33bde` (handoff), `085524b7` (work log), and `10ea0d3e` (continuation prompt); re-read live main HEAD before the next code change.
 - Parent application commit: `6c243194ab26f43c0e79dccab186d3aa4e859df9` (paired-device management exposed in Access Control).
 - Previous UI commit: `5baf87a2aea9243bf30f6a78448e3f1c7921584f`.
 - Latest observed auto-version commit: `8e548d51...`, release version automation message v1.1.250. A separately fetched package.json at the same audit time showed v1.1.251; re-read package.json and branch HEAD before relying on version numbers.
@@ -86,6 +86,10 @@ These are pending verification or implementation, not permission to assume a spe
 - Never raise readiness percentages without a defined denominator and evidence-backed checklist. The old 58% Production / 60% Client Delivery figures are unverified estimates; do not repeat them as measured facts.
 - Update this handoff and append one dated work-log entry after every meaningful implementation/audit batch. Include commit SHA, changed files, tests, workflow IDs, results, remaining blockers. Do not duplicate entire history; append delta and keep this file concise.
 - Keep `CURRENT_TASK.md` and `TESTING.md` updated when meaningful current status/test evidence changes.
+
+## Documentation checkpoint
+- Created `docs/AI_HANDOFF.md` (authoritative state), `docs/AI_WORK_LOG.md` (append-only dated deltas), and `docs/AI_CONTINUATION_PROMPT.md` (copy/paste prompt). All three were fetched back from GitHub after creation to verify they exist on main.
+- Their creation commits: `40a33bdeedfdb46dd7173241a0324e9263b5296a`, `085524b778aac26316450683c3443873f7573c21`, `10ea0d3e6d29e9dfa22a8646a62d5eaa948ac1c8`.
 
 ## Immediate next action
 Poll workflow Run #520 (`51330614092`) for commit `6c243194...`. Then perform focused route/UI contract audit and add missing integration tests if absent. Do not restart quotation work.
