@@ -123,8 +123,9 @@ app.use((req, res, next) => {
 
 // Durable local session registry. Token digests are stored on disk; raw bearer tokens
 // are returned only to the authenticated client and expire after 30 days.
-const localSessionStore = new LocalSessionStore(SESSIONS_PATH);
-const localDeviceRegistry = new LocalDeviceRegistry(LOCAL_DEVICES_PATH);
+const authMetadataStore = isSqliteLocalStorageEnabled() ? getLocalSqliteStore() : undefined;
+const localSessionStore = new LocalSessionStore(SESSIONS_PATH, Date.now, undefined, authMetadataStore);
+const localDeviceRegistry = new LocalDeviceRegistry(LOCAL_DEVICES_PATH, Date.now, undefined, authMetadataStore);
 function issueSessionToken(username: string, deviceId?: string): string {
   return localSessionStore.issue(username, deviceId);
 }
