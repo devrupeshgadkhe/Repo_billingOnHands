@@ -48,7 +48,7 @@ test("migrates legacy plaintext token keys to hashed keys without changing ident
       [token]: { username: "LegacyUser", createdAt: 3_000_000 }
     }));
     const store = new LocalSessionStore(filePath, () => 3_000_100);
-    assert.equal(store.verify(token), null, "Legacy tokens are intentionally not accepted by the new opaque-token format.");
+    assert.equal(store.verify(token)?.username, "legacyuser", "Existing unexpired sessions remain valid during digest migration.");
     const persisted = fs.readFileSync(filePath, "utf8");
     assert.equal(persisted.includes(token), false);
     assert.equal(Object.keys(JSON.parse(persisted)).length, 1);
