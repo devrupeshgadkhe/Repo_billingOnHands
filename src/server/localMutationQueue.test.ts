@@ -101,3 +101,30 @@ test("middleware releases a disconnected client exactly once", async () => {
   assert.equal(secondNext, true);
   thirdResponse.emit("finish");
 });
+
+test("middleware skips a mutation when its client disconnects while queued", async () => {
+  const firstResponse = new EventEmitter();
+  const waitingResponse = new EventEmitter() as EventEmitter & { destroyed: boolean };
+  waitingResponse.destroyed = false;
+  const middleware = createLocalMutationQueueMiddleware(() => true);
+  let firstNext = 0;
+  let waitingNext = 0;
+
+  middleware({ method: "POST", path: "/api/first", aborted: false } as never, firstResponse as never, () => { firstNext += 1; });
+  await tick();
+  middleware({ method: "POST", path: "/api/waiting", aborted: true } as never, waitingResponse as never, () => { waitingNext += 1; });
+  await tick();
+  assert.equal(firstNext, 1);
+  assert.equal(waitingNext, 0);
+
+  firstResponse.emit("finish");
+  await tick();
+  assert.equal(waitingNext, 0, "Disconnected queued writes must not reach route handlers.");
+
+  const nextResponse = new EventEmitter();
+  let nextCalls = 0;
+  middleware({ method: "POST", path: "/api/next", aborted: false } as never, nextResponse as never, () => { nextCalls += 1; });
+  await tick();
+  assert.equal(nextCalls, 1, "The queue must remain usable after skipping a disconnected request.");
+  nextResponse.emit("finish");
+});
