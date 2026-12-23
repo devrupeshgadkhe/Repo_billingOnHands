@@ -2,6 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 
+export interface LocalMetadataAdapter {
+  readMetadata(key: string): unknown | null;
+  writeMetadata(key: string, value: unknown): void;
+}
+
 export interface LocalSessionRecord {
   username: string;
   createdAt: number;
@@ -30,17 +35,39 @@ export class LocalSessionStore {
   constructor(
     private readonly filePath: string,
     private readonly now: () => number = Date.now,
-    private readonly ttlMs = DEFAULT_SESSION_TTL_MS
+    private readonly ttlMs = DEFAULT_SESSION_TTL_MS,
+    private readonly metadata?: LocalMetadataAdapter
   ) {}
 
   private load(): Record<string, LocalSessionRecord> {
     if (this.records) return this.records;
     const next: Record<string, LocalSessionRecord> = {};
     let migratedLegacyTokens = false;
+    let migratedToMetadata = false;
 
     try {
-      if (fs.existsSync(this.filePath)) {
+      const stored = this.metadata?.readMetadata("local-sessions");
+      if (stored !== null && stored !== undefined) {
+        if (!isRecord(stored)) throw new Error("Local session metadata is invalid.");
+        for (const [digest, value] of Object.entries(stored)) {
+          if (!TOKEN_HASH_PATTERN.test(digest) || !isRecord(value) ||
+              typeof value.username !== "string" ||
+              typeof value.createdAt !== "number" || !Number.isSafeInteger(value.createdAt) ||
+              typeof value.expiresAt !== "number" || !Number.isSafeInteger(value.expiresAt)) {
+            throw new Error("Local session metadata is invalid.");
+          }
+          if (value.expiresAt > this.now() && value.createdAt <= this.now() + 5 * 60 * 1000) {
+            next[digest.toLowerCase()] = {
+              username: value.username.toLowerCase(),
+              createdAt: value.createdAt,
+              expiresAt: value.expiresAt,
+              ...(typeof value.deviceId === "string" ? { deviceId: value.deviceId } : {})
+            };
+          }
+        }
+      } else if (fs.existsSync(this.filePath)) {
         const raw: unknown = JSON.parse(fs.readFileSync(this.filePath, "utf8"));
+        migratedToMetadata = Boolean(this.metadata);
         if (isRecord(raw)) {
           for (const [storedKey, value] of Object.entries(raw)) {
             if (!isRecord(value) || typeof value.username !== "string" || !value.username.trim()) continue;
@@ -62,11 +89,15 @@ export class LocalSessionStore {
     }
 
     this.records = next;
-    if (migratedLegacyTokens) this.persist();
+    if (migratedLegacyTokens || migratedToMetadata) this.persist();
     return next;
   }
 
   private persist(): void {
+    if (this.metadata) {
+      this.metadata.writeMetadata("local-sessions", this.records || {});
+      return;
+    }
     const directory = path.dirname(this.filePath);
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     const temporaryPath = `${this.filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
