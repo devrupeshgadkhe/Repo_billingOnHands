@@ -6,6 +6,7 @@ export interface LocalSessionRecord {
   username: string;
   createdAt: number;
   expiresAt: number;
+  deviceId?: string;
 }
 
 const DEFAULT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -77,7 +78,7 @@ export class LocalSessionStore {
     }
   }
 
-  issue(username: string): string {
+  issue(username: string, deviceId?: string): string {
     const normalized = username.trim().toLowerCase();
     if (!normalized) throw new Error("A username is required to issue a local session.");
     const token = `sess_${randomBytes(32).toString("hex")}`;
@@ -86,7 +87,8 @@ export class LocalSessionStore {
     records[tokenDigest(token)] = {
       username: normalized,
       createdAt,
-      expiresAt: createdAt + this.ttlMs
+      expiresAt: createdAt + this.ttlMs,
+      ...(deviceId ? { deviceId } : {})
     };
     this.persist();
     return token;
@@ -104,6 +106,19 @@ export class LocalSessionStore {
       return null;
     }
     return { ...record };
+  }
+
+  revokeDevice(deviceId: string): void {
+    if (!deviceId) return;
+    const records = this.load();
+    let changed = false;
+    for (const [digest, record] of Object.entries(records)) {
+      if (record.deviceId === deviceId) {
+        delete records[digest];
+        changed = true;
+      }
+    }
+    if (changed) this.persist();
   }
 
   invalidateCache(): void {
