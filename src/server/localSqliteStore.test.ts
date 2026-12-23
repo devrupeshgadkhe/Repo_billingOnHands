@@ -288,3 +288,49 @@ test("read rejects a checksum mismatch introduced after the database was opened"
     store.close();
   }
 });
+
+test("stores checksummed local metadata durably across SQLite restarts", () => {
+  const paths = fixture();
+  const first = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: { business: {}, items: [] }
+  });
+  first.writeMetadata("test-metadata", { enabled: true, count: 3 });
+  assert.deepEqual(first.readMetadata("test-metadata"), { enabled: true, count: 3 });
+  first.close();
+
+  const second = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: { business: {}, items: [] }
+  });
+  try {
+    assert.deepEqual(second.readMetadata("test-metadata"), { enabled: true, count: 3 });
+    assert.equal(second.readMetadata("missing"), null);
+    assert.throws(() => second.readMetadata("x".repeat(129)), /key is invalid/);
+  } finally {
+    second.close();
+    fs.rmSync(paths.dir, { recursive: true, force: true });
+  }
+});
+
+test("refuses tampered SQLite metadata without returning altered values", () => {
+  const paths = fixture();
+  const store = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: { business: {}, items: [] }
+  });
+  store.writeMetadata("security", { revoked: true });
+  const db = new DatabaseSync(paths.databasePath);
+  db.prepare("UPDATE boh_local_metadata SET payload_json = ? WHERE metadata_key = ?")
+    .run(JSON.stringify({ revoked: false }), "security");
+  db.close();
+  try {
+    assert.throws(() => store.readMetadata("security"), /metadata integrity check failed/);
+  } finally {
+    store.close();
+    fs.rmSync(paths.dir, { recursive: true, force: true });
+  }
+});
