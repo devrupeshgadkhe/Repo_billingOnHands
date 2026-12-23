@@ -1,3 +1,5 @@
+<!-- Current verification ledger and continuation state: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. Historical entries below must be rechecked against live GitHub Actions before being treated as current. -->
+
 ## 2026-12-23 — SQLite-backed local authentication metadata (CI pending)
 
 - Added a checksummed `boh_local_metadata` table with transactional upserts and read-time SHA-256 verification.
