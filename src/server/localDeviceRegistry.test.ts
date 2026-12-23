@@ -31,7 +31,7 @@ function withTempStore(run: (filePath: string) => void): void {
   try {
     run(path.join(directory, "sessions.json"));
   } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
+    removeTempDirectory(directory);
   }
 }
 
@@ -146,7 +146,7 @@ test("persists device-bound sessions in SQLite metadata across store restarts", 
     secondDb.close();
     assert.equal(fs.existsSync(filePath), false);
   } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
+    removeTempDirectory(directory);
   }
 });
 
@@ -179,6 +179,6 @@ test("persists pairing codes and device revocations in SQLite metadata across re
     thirdDb.close();
     assert.equal(fs.existsSync(filePath), false);
   } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
+    removeTempDirectory(directory);
   }
 });
