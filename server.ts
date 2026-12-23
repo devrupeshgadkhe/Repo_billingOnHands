@@ -7,7 +7,7 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import os from "os";
-import { scryptSync, timingSafeEqual } from "crypto";
+import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import dotenv from "dotenv";
 dotenv.config({ override: true });
 
