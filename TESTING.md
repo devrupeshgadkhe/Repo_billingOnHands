@@ -1,3 +1,10 @@
+## 2026-12-23 — SQLite-backed local authentication metadata (CI pending)
+
+- Added a checksummed `boh_local_metadata` table with transactional upserts and read-time SHA-256 verification.
+- When `BOH_LOCAL_STORAGE_DRIVER=sqlite`, local session digests, pairing-code digests, device records, and revocation state are persisted in SQLite metadata instead of separate JSON files. Existing JSON registries are imported on first access without deleting the originals.
+- Added restart-persistence tests for device-bound sessions and pairing/device revocation, plus metadata checksum tampering tests. Device revocation is also rechecked during session verification.
+- JSON-file persistence remains the default when SQLite is not selected. LAN remains loopback-only; multi-process/LAN locking and complete endpoint RBAC are not yet enabled.
+
 ## 2026-12-23 — Local device pairing and revocation (CI pending)
 
 - Added owner/admin-only pairing-code issuance, authenticated employee credential exchange, one-time 10-minute pairing codes, device-bound local sessions, device listing, and device revocation.
