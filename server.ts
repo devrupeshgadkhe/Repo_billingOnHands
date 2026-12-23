@@ -131,6 +131,7 @@ function issueSessionToken(username: string, deviceId?: string): string {
 }
 function verifySessionToken(token: string): { username: string; deviceId?: string } | null {
   const record = localSessionStore.verify(token);
+  if (record?.deviceId && !localDeviceRegistry.isDeviceActive(record.deviceId)) return null;
   return record ? { username: record.username, ...(record.deviceId ? { deviceId: record.deviceId } : {}) } : null;
 }
 function revokeUserSessions(username: string): void {
