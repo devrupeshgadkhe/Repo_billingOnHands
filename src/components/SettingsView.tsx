@@ -440,7 +440,7 @@ export default function SettingsView({
     try {
       const res = await fetch("/api/auth/update", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}) },
         body: JSON.stringify({
           currentUsername: session.username,
           newUsername: trimmedUser,
