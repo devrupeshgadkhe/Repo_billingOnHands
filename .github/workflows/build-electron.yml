@@ -87,7 +87,7 @@ jobs:
           git push origin "$CLEAN_TAG"
 
       - name: Verify offline SQLite migration, persistence, and local network policy
-        run: npx tsx --test src/server/localSqliteStore.test.ts src/server/localNetworkPolicy.test.ts src/server/localMutationQueue.test.ts src/server/localSessionStore.test.ts
+        run: npx tsx --test src/server/localSqliteStore.test.ts src/server/localNetworkPolicy.test.ts src/server/localMutationQueue.test.ts src/server/localSessionStore.test.ts src/server/localDeviceRegistry.test.ts
 
       - name: TypeScript validation
         run: npm run lint
