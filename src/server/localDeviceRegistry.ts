@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
+import type { LocalMetadataAdapter } from "./localSessionStore.js";
 
 export interface LocalDeviceRecord {
   deviceId: string;
@@ -57,18 +58,24 @@ export class LocalDeviceRegistry {
   constructor(
     private readonly filePath: string,
     private readonly now: () => number = Date.now,
-    private readonly pairingTtlMs = DEFAULT_PAIRING_TTL_MS
+    private readonly pairingTtlMs = DEFAULT_PAIRING_TTL_MS,
+    private readonly metadata?: LocalMetadataAdapter
   ) {}
 
   private load(): RegistryState {
     if (this.state) return this.state;
-    if (!fs.existsSync(this.filePath)) {
-      this.state = { pairings: {}, devices: {} };
-      return this.state;
-    }
-
     try {
-      const parsed: unknown = JSON.parse(fs.readFileSync(this.filePath, "utf8"));
+      const stored = this.metadata?.readMetadata("local-devices");
+      const legacyExists = fs.existsSync(this.filePath);
+      if (stored === null || stored === undefined) {
+        if (!legacyExists) {
+          this.state = { pairings: {}, devices: {} };
+          return this.state;
+        }
+      }
+      const parsed: unknown = stored !== null && stored !== undefined
+        ? stored
+        : JSON.parse(fs.readFileSync(this.filePath, "utf8"));
       if (!isObject(parsed) || !isObject(parsed.pairings) || !isObject(parsed.devices)) {
         throw new Error("Invalid local device registry.");
       }
@@ -88,6 +95,7 @@ export class LocalDeviceRegistry {
         pairings[key] = value as unknown as PairingRecord;
       }
       this.state = { pairings, devices };
+      if (this.metadata && (stored === null || stored === undefined) && legacyExists) this.persist();
       return this.state;
     } catch {
       // Do not silently reset a corrupt registry: that could re-open revoked devices.
@@ -96,6 +104,10 @@ export class LocalDeviceRegistry {
   }
 
   private persist(): void {
+    if (this.metadata) {
+      this.metadata.writeMetadata("local-devices", this.state || EMPTY_STATE);
+      return;
+    }
     const directory = path.dirname(this.filePath);
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     const temporaryPath = `${this.filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
