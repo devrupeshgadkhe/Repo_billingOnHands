@@ -4,12 +4,27 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { openLocalSqliteStore } from "./localSqliteStore.ts";
-import { openLocalSqliteStore } from "./localSqliteStore.ts";
+import { LocalDeviceRegistry } from "./localDeviceRegistry.ts";
 import {
   canManageLocalUsers,
   extractLocalSessionToken,
   LocalSessionStore
 } from "./localSessionStore.ts";
+
+function removeTempDirectory(directory: string): void {
+  // Windows can briefly retain SQLite/WAL handles after DatabaseSync.close().
+  // Retry only transient handle-lock errors; preserve all other failures.
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.rmSync(directory, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if ((code !== "EBUSY" && code !== "EPERM") || attempt >= 20) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+}
 
 function withTempStore(run: (filePath: string) => void): void {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "boh-local-sessions-"));
