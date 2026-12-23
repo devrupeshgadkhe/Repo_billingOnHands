@@ -2149,7 +2149,10 @@ app.put("/api/users/:userName", requireLocalUserAdministration, (req, res) => {
   }
 
   const userIndex = db.users.findIndex(u => u.username.toLowerCase() === targetUserName);
-  const actor = res.locals.localSessionUser as { role: string };
+  const actor = res.locals.localSessionUser as { role: string; username?: string };
+  if (actor.username?.toLowerCase() === targetUserName && (password || role)) {
+    return res.status(403).json({ error: "Use your authenticated profile settings to change your own password or role." });
+  }
   if (userIndex !== -1 && actor.role === "manager" &&
       ["owner", "admin", "manager"].includes(String(db.users[userIndex].role).toLowerCase())) {
     return res.status(403).json({ error: "Managers cannot modify elevated user accounts." });
