@@ -36,6 +36,7 @@ import { openLocalSqliteStore, type LocalSqliteStore } from "./src/server/localS
 import { isAllowedLocalRequestOrigin, resolveLocalServerHost } from "./src/server/localNetworkPolicy.js";
 import { createLocalMutationQueueMiddleware } from "./src/server/localMutationQueue.js";
 import { canManageLocalUsers, extractLocalSessionToken, LocalSessionStore } from "./src/server/localSessionStore.js";
+import { LocalDeviceRegistry } from "./src/server/localDeviceRegistry.js";
 
 
 const app = express();
@@ -85,6 +86,7 @@ function getLocalSqliteStore(): LocalSqliteStore<DatabaseState> {
   return localSqliteStore;
 }
 const SESSIONS_PATH = path.join(DB_DIR, "sessions.json");
+const LOCAL_DEVICES_PATH = path.join(DB_DIR, "devices.json");
 const INSTALL_LOCK_PATH = path.join(DB_DIR, "install-lock.json");
 const BACKUP_DIR = path.join(DB_DIR, "backups");
 export const TARGET_BACKUP_ACCOUNT = "pradipayanbackup@gmail.com";
@@ -122,12 +124,13 @@ app.use((req, res, next) => {
 // Durable local session registry. Token digests are stored on disk; raw bearer tokens
 // are returned only to the authenticated client and expire after 30 days.
 const localSessionStore = new LocalSessionStore(SESSIONS_PATH);
+const localDeviceRegistry = new LocalDeviceRegistry(LOCAL_DEVICES_PATH);
 function issueSessionToken(username: string): string {
   return localSessionStore.issue(username);
 }
-function verifySessionToken(token: string): { username: string } | null {
+function verifySessionToken(token: string): { username: string; deviceId?: string } | null {
   const record = localSessionStore.verify(token);
-  return record ? { username: record.username } : null;
+  return record ? { username: record.username, ...(record.deviceId ? { deviceId: record.deviceId } : {}) } : null;
 }
 function revokeUserSessions(username: string): void {
   localSessionStore.revokeUser(username);
@@ -141,7 +144,7 @@ function requireLocalSession(req: express.Request, res: express.Response, next: 
   if (!sessionUser) return res.status(401).json({ error: "A valid local session is required." });
   const actor = readDb().users?.find((user) => user.username.toLowerCase() === sessionUser.username);
   if (!actor) return res.status(401).json({ error: "The local session no longer belongs to an active user." });
-  res.locals.localSessionUser = { ...actor, role: String(actor.role).toLowerCase() };
+  res.locals.localSessionUser = { ...actor, role: String(actor.role).toLowerCase(), ...(sessionUser.deviceId ? { deviceId: sessionUser.deviceId } : {}) };
   next();
 }
 
@@ -153,6 +156,16 @@ function requireLocalUserAdministration(req: express.Request, res: express.Respo
       permissions: actor.permissions as { access_control?: { view?: unknown; update?: unknown } } | undefined
     })) {
       return res.status(403).json({ error: "Your account is not authorized to manage store users." });
+    }
+    next();
+  });
+}
+
+function requireLocalDeviceAdministration(req: express.Request, res: express.Response, next: express.NextFunction) {
+  return requireLocalSession(req, res, () => {
+    const actor = res.locals.localSessionUser as { role: string };
+    if (actor.role !== "owner" && actor.role !== "admin") {
+      return res.status(403).json({ error: "Only the store owner or administrator may manage paired devices." });
     }
     next();
   });
@@ -2092,6 +2105,67 @@ app.post("/api/auth/update", requireLocalSession, (req, res) => {
     permissions: db.users[userIndex].permissions || getDefaultPermissionsFor(db.users[userIndex].role),
     token: issueSessionToken(db.users[userIndex].username)
   });
+});
+
+// Local device pairing is deliberately available only on the loopback API. LAN binding
+// remains disabled until the complete device-bound RBAC and multi-client E2E gate passes.
+app.post("/api/local-devices/pairing", requireLocalDeviceAdministration, (req, res) => {
+  const label = typeof req.body?.label === "string" ? req.body.label.trim() : "";
+  const actor = res.locals.localSessionUser as { username: string };
+  try {
+    const pairing = localDeviceRegistry.issuePairingCode(actor.username, label);
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(201).json(pairing);
+  } catch (error) {
+    return res.status(400).json({ error: error instanceof Error ? error.message : "Could not create a pairing code." });
+  }
+});
+
+app.post("/api/local-devices/pair", (req, res) => {
+  const { code, username, password } = req.body || {};
+  if (typeof code !== "string" || typeof username !== "string" || typeof password !== "string" ||
+      !username.trim() || !password) {
+    return res.status(400).json({ error: "A pairing code, username, and password are required." });
+  }
+  const db = readDb();
+  const user = db.users?.find((candidate) =>
+    candidate.username.toLowerCase() === username.trim().toLowerCase() &&
+    verifyLocalPassword(password, candidate.passwordHash)
+  );
+  if (!user) return res.status(401).json({ error: "Invalid pairing code or account credentials." });
+
+  let device;
+  try {
+    device = localDeviceRegistry.consumePairingCode(code, user.username);
+  } catch {
+    return res.status(503).json({ error: "Local device pairing is temporarily unavailable." });
+  }
+  if (!device) return res.status(401).json({ error: "Invalid pairing code or account credentials." });
+
+  res.setHeader("Cache-Control", "no-store");
+  return res.status(201).json({
+    deviceId: device.deviceId,
+    deviceLabel: device.label,
+    username: user.username,
+    name: user.name,
+    role: user.role,
+    permissions: user.permissions || getDefaultPermissionsFor(user.role),
+    token: issueSessionToken(user.username, device.deviceId)
+  });
+});
+
+app.get("/api/local-devices", requireLocalDeviceAdministration, (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  return res.json(localDeviceRegistry.listDevices());
+});
+
+app.delete("/api/local-devices/:deviceId", requireLocalDeviceAdministration, (req, res) => {
+  const deviceId = String(req.params.deviceId || "");
+  if (!localDeviceRegistry.revokeDevice(deviceId)) {
+    return res.status(404).json({ error: "Active paired device was not found." });
+  }
+  localSessionStore.revokeDevice(deviceId);
+  return res.json({ message: "Device access has been revoked." });
 });
 
 // Admin User Access Control - Get list of users
@@ -6829,6 +6903,7 @@ export function getDbDir(): string {
 
 export function invalidateServerCaches(): void {
   localSessionStore.invalidateCache();
+  localDeviceRegistry.invalidateCache();
 }
 
 export { app };
