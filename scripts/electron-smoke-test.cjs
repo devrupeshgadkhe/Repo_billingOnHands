@@ -147,7 +147,8 @@ async function writeDiagnostics(page, failed) {
     const sqlite = new DatabaseSync(sqlitePath, { readOnly: true });
     try {
       const integrity = sqlite.prepare("PRAGMA quick_check").all();
-      assert.deepEqual(integrity, [{ quick_check: "ok" }], "SQLite quick_check must pass.");
+      assert.equal(integrity.length, 1, "SQLite quick_check must return exactly one result row.");
+      assert.equal(integrity[0]?.quick_check, "ok", "SQLite quick_check must pass.");
       const row = sqlite.prepare("SELECT schema_version, payload_json, payload_sha256 FROM boh_local_state WHERE id = 1").get();
       assert.ok(row, "SQLite must contain its durable state row.");
       assert.equal(row.schema_version, 1);
