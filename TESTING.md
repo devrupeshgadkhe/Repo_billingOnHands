@@ -1,3 +1,12 @@
+<!-- Current verification ledger: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. Older entries below are historical. -->
+
+## 2026-12-23 — Pairing endpoint abuse-resistance tests (CI pending)
+
+- Added `src/server/localPairingRateLimit.test.ts` to the Windows CI local security test command.
+- Coverage: sliding-window threshold and expiry, source/account key isolation, clear-after-success behavior, empty-key rejection, bounded key cardinality and invalid configuration.
+- Implementation applies 8 attempts per 15 minutes per source IP and per source+username on `POST /api/local-devices/pair`; 429 responses include `Retry-After`.
+- Limitation: process-local only, not a LAN or multi-process control. LAN remains loopback-only. Await CI before marking passed.
+
 <!-- Current verification ledger and continuation state: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. Historical entries below must be rechecked against live GitHub Actions before being treated as current. -->
 
 ## 2026-12-23 — SQLite-backed local authentication metadata (CI pending)
