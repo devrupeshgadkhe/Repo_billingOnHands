@@ -1,3 +1,12 @@
+<!-- Current continuation source of truth: docs/AI_HANDOFF.md and newest docs/AI_WORK_LOG.md. Older entries are historical; do not restart completed work. -->
+
+## 2026-12-23 — Pairing endpoint rate-limit hardening (CI pending)
+
+- Rechecked Run #520 (`51330614092`): SUCCESS, all 17 steps passed including SQLite/network tests, TypeScript, web/API build, Windows installer, Electron SQLite smoke and release publishing.
+- Added process-local sliding-window rate limits to unauthenticated device pairing: 8 attempts per 15 minutes per source IP and source+username; HTTP 429 + Retry-After. Added bounded key cardinality and tests; registered tests in Windows CI.
+- Commits: `1f022b26`, `f6492a9e`, `aceb929a`, `a9dcdedb`.
+- This limiter is process-local and resets on restart; it is not LAN/multi-process protection. LAN remains loopback-only. CI for this batch is pending.
+
 <!-- Current continuation source of truth: read docs/AI_HANDOFF.md and newest docs/AI_WORK_LOG.md first. Older entries below are historical checkpoints and may be stale; do not restart completed work. Use docs/AI_CONTINUATION_PROMPT.md for the reusable prompt. -->
 
 ## 2026-12-23 — SQLite-backed local authentication metadata (CI pending)
