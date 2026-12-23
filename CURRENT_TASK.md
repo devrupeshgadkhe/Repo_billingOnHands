@@ -1,3 +1,13 @@
+## Latest Continuation Checkpoint — 2026-12-23
+
+- **Authoritative repository:** `devrupeshgadkhe/Repo_billingOnHands`, branch `main`.
+- **Latest verified Windows Electron workflow:** run `51193249919` completed successfully on retry. SQLite migration/persistence/network-policy checks, TypeScript validation, web/backend build, Windows installer, Electron SQLite migration/restore/restart smoke test, release metadata, and GitHub Release publishing all passed.
+- **New local security work on main:** session tokens are opaque and stored as SHA-256 digests, sessions expire after 30 days, writes use restrictive file permissions and atomic replacement, and legacy plaintext session keys are migrated while valid unexpired sessions remain usable. Local user directory/role/password administration now requires a live owner/admin or explicitly permitted manager session; managers cannot administer elevated accounts. Local profile updates require the session to match the account being updated, and password/role changes revoke prior sessions.
+- **Current verification:** new session lifecycle/security tests are included in the Windows workflow. Latest run `51321537152` is pending; do not treat this auth batch as verified until that run's session tests, typecheck, build, Electron smoke, and release steps pass.
+- **Safety:** local API remains loopback-only. LAN pairing, device-bound sessions, full endpoint-level RBAC, and multi-client LAN E2E remain unfinished. SQLite remains opt-in; JSON remains the default. No production database or customer data was modified.
+
+---
+
 # CURRENT_TASK.md
 
 ## Latest Continuation Checkpoint — 2026-12-22
