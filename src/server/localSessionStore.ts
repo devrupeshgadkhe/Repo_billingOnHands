@@ -106,6 +106,10 @@ export class LocalSessionStore {
     return { ...record };
   }
 
+  invalidateCache(): void {
+    this.records = null;
+  }
+
   revokeUser(username: string): void {
     const target = username.trim().toLowerCase();
     if (!target) return;
