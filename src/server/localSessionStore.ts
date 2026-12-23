@@ -93,7 +93,7 @@ export class LocalSessionStore {
   }
 
   verify(token: string): LocalSessionRecord | null {
-    if (typeof token !== "string" || !/^sess_[a-f0-9]{64}$/i.test(token)) return null;
+    if (typeof token !== "string" || token.length > 256 || !/^sess_[a-z0-9._-]+$/i.test(token)) return null;
     const records = this.load();
     const digest = tokenDigest(token);
     const record = records[digest];
