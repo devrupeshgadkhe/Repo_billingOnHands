@@ -90,3 +90,18 @@ test("only owners, admins, and explicitly authorized managers can administer use
   assert.equal(canManageLocalUsers({ role: "staff" }), false);
   assert.equal(canManageLocalUsers(null), false);
 });
+
+test("binds a session to one device and revokes only that device's sessions", () => {
+  withTempStore((filePath) => {
+    const store = new LocalSessionStore(filePath, () => 6_000_000);
+    const first = store.issue("cashier", "device_one");
+    const second = store.issue("cashier", "device_two");
+    const legacy = store.issue("cashier");
+    assert.equal(store.verify(first)?.deviceId, "device_one");
+    assert.equal(store.verify(second)?.deviceId, "device_two");
+    store.revokeDevice("device_one");
+    assert.equal(store.verify(first), null);
+    assert.equal(store.verify(second)?.deviceId, "device_two");
+    assert.equal(store.verify(legacy)?.deviceId, undefined);
+  });
+});
