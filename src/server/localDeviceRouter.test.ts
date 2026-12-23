@@ -141,6 +141,7 @@ describe("local device HTTP routes", () => {
   });
 
   it("rejects expired pairing codes and malformed requests without issuing sessions", async () => {
+    const initialDeviceCount = registry.listDevices().length;
     const { body } = await createCode("admin");
     assert.ok(body.expiresAt);
     now = body.expiresAt!;
@@ -152,6 +153,6 @@ describe("local device HTTP routes", () => {
     assert.equal((await request("/pair", {
       method: "POST", body: JSON.stringify({ code: body.code, username: "cashier" })
     })).status, 400);
-    assert.equal(registry.listDevices().length, 0);
+    assert.equal(registry.listDevices().length, initialDeviceCount);
   });
 });
