@@ -44,6 +44,13 @@ export function createLocalMutationQueueMiddleware(
     }
 
     void acquire().then((release) => {
+      // A request can disconnect while waiting behind another mutation. Do not
+      // execute a stale write after its client has gone away.
+      if (req.aborted || res.destroyed) {
+        release();
+        return;
+      }
+
       let released = false;
       const releaseOnce = () => {
         if (released) return;
