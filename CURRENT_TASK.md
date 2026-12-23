@@ -1,3 +1,5 @@
+<!-- Current continuation source of truth: read docs/AI_HANDOFF.md and newest docs/AI_WORK_LOG.md first. Older entries below are historical checkpoints and may be stale; do not restart completed work. Use docs/AI_CONTINUATION_PROMPT.md for the reusable prompt. -->
+
 ## 2026-12-23 — SQLite-backed local authentication metadata (CI pending)
 
 - Previous device-pairing workflow 51324543506 completed successfully across all 17 main steps.
