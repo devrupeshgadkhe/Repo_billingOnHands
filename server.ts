@@ -2174,6 +2174,9 @@ app.put("/api/users/:userName", requireLocalUserAdministration, (req, res) => {
   }
 
   writeDb(db);
+  if (password || role) {
+    revokeUserSessions(targetUserName);
+  }
   res.json({ message: "User account permissions updated successfully!", user: sanitizeUserForDirectory(db.users[userIndex]) });
 });
 
@@ -2191,7 +2194,10 @@ app.delete("/api/users/:userName", requireLocalUserAdministration, (req, res) =>
   }
 
   const targetUser = db.users.find(u => u.username.toLowerCase() === targetUserName);
-  const actor = res.locals.localSessionUser as { role: string };
+  const actor = res.locals.localSessionUser as { role: string; username?: string };
+  if (actor.username?.toLowerCase() === targetUserName) {
+    return res.status(403).json({ error: "You cannot revoke your own active account." });
+  }
   if (targetUser && actor.role === "manager" &&
       ["owner", "admin", "manager"].includes(String(targetUser.role).toLowerCase())) {
     return res.status(403).json({ error: "Managers cannot revoke elevated user accounts." });
