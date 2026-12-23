@@ -1,4 +1,11 @@
-<!-- Current verification ledger: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. Older entries below are historical. -->
+<!-- Current verification ledger: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. -->
+## 2026-12-23 — Local device route HTTP tests (CI pending)
+
+- New `src/server/localDeviceRouter.test.ts` exercises the real Express router over loopback HTTP with temporary JSON-backed registry/session stores.
+- Coverage includes Owner/Admin-only issue/list/revoke, unauthenticated/Manager denial, invalid credentials, single-use code/replay, expiry, no-store headers, device-bound session creation and session invalidation after device revocation.
+- CI Run #525 (`51335753872`) exposed one test-isolation assertion defect; fixed in commit `a0381bdeddd2c9b735ea81545f8d63b54b6240e9`. Run #526 (`51336007698`) queued.
+- Do not mark these tests passed until Run #526 completes. No test skipped or weakened.
+
 
 ## 2026-12-23 — Pairing endpoint abuse-resistance tests (CI pending)
 

@@ -1,4 +1,13 @@
-<!-- Current continuation source of truth: docs/AI_HANDOFF.md and newest docs/AI_WORK_LOG.md. Older entries are historical; do not restart completed work. -->
+<!-- Current continuation source of truth: docs/AI_HANDOFF.md and newest docs/AI_WORK_LOG.md. -->
+## 2026-12-23 — Local device route integration (CI pending)
+
+- Extracted paired-device HTTP endpoints into `src/server/localDeviceRouter.ts`; integrated the router into `server.ts`.
+- Added route-level tests for authorization, invalid credentials, one-time pairing, replay, expiry, device listing, session binding and revoke/session invalidation.
+- UI visibility now matches backend Owner/Admin-only policy.
+- Commits: `5b203b35a6cfdef730b9582031fd43a587bc19e5`, `a0381bdeddd2c9b735ea81545f8d63b54b6240e9`.
+- Run #525 failed on a shared-test-state assertion; fixed in the latter commit. Run #526 (`51336007698`) queued. Do not mark verified until CI passes.
+- No production data/schema/deployment changed; LAN remains loopback-only.
+
 
 ## 2026-12-23 — Pairing endpoint rate-limit hardening (CI pending)
 

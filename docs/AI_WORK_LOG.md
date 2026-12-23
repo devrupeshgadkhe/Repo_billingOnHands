@@ -2,6 +2,19 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-23 — Local device route integration and UI authorization alignment
+
+- Baseline main included the successful pairing-rate-limit batch (Run #524, `51333148262`) and prior Run #521 (`51333045092`); both SUCCESS.
+- Extracted paired-device issue/list/pair/revoke endpoints from `server.ts` into dependency-injected `src/server/localDeviceRouter.ts`; mounted it with the existing live-session/Owner-Admin middleware, persistent registry/session stores, credential verifier and rate limiters.
+- Added HTTP integration tests for unauthenticated and Manager denial, Owner/Admin access, invalid credentials, one-time code/replay, expiry, no-store responses, device list, device-bound session creation, revoke and session invalidation.
+- Fixed a frontend/backend mismatch: LocalDeviceManagement UI is now Owner/Admin-only, matching server policy.
+- Commits: `5b203b35a6cfdef730b9582031fd43a587bc19e5` (router, tests, server integration, UI, CI registration); `a0381bdeddd2c9b735ea81545f8d63b54b6240e9` (test isolation fix).
+- CI Run #525 (`51335753872`) FAILED only in the expiry test assertion: a revoked device from the preceding test remained in the shared registry. 50/51 tests passed; changed assertion to compare with the baseline device count rather than assuming an empty shared registry. No production code regression indicated by that failure.
+- CI Run #526 (`51336007698`) queued for the corrected test commit. Await full workflow before marking batch CI-verified.
+- Run #525 auto-versioned to v1.1.254 and pushed tag before tests; later release steps were skipped after failure.
+- No production DB/data/deployment changes. SQLite remains opt-in; JSON remains default; LAN remains loopback-only.
+- Next: verify Run #526. If green, proceed to next security gap: device-pairing endpoint contract and server authorization negative cases beyond the tested local router, then broader SQLite backup/restore acceptance.
+
 ## 2026-12-23 — Continuity audit and baseline
 
 - Re-read live repository metadata, `main` branch head, recent commit list, root tree, workflow runs, and existing project context/audit documents.
