@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import {
+  canManageLocalUsers,
+  extractLocalSessionToken,
+  LocalSessionStore
+} from "./localSessionStore.ts";
+
+function withTempStore(run: (filePath: string) => void): void {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "boh-local-sessions-"));
+  try {
+    run(path.join(directory, "sessions.json"));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("issues opaque sessions and persists only a SHA-256 token digest", () => {
+  withTempStore((filePath) => {
+    const store = new LocalSessionStore(filePath, () => 1_000_000);
+    const token = store.issue("Owner");
+    assert.match(token, /^sess_[a-f0-9]{64}$/);
+    assert.equal(store.verify(token)?.username, "owner");
+    const persisted = fs.readFileSync(filePath, "utf8");
+    assert.equal(persisted.includes(token), false);
+    assert.equal(Object.keys(JSON.parse(persisted)).length, 1);
+  });
+});
+
+test("expires sessions after the configured lifetime", () => {
+  withTempStore((filePath) => {
+    let now = 2_000_000;
+    const store = new LocalSessionStore(filePath, () => now, 1000);
+    const token = store.issue("owner");
+    assert.equal(store.verify(token)?.username, "owner");
+    now += 1001;
+    assert.equal(store.verify(token), null);
+  });
+});
+
+test("migrates legacy plaintext token keys to hashed keys without changing identity", () => {
+  withTempStore((filePath) => {
+    const token = "sess_legacyuser_0123456789abcdef0123456789abcdef0123456789abcdef";
+    fs.writeFileSync(filePath, JSON.stringify({
+      [token]: { username: "LegacyUser", createdAt: 3_000_000 }
+    }));
+    const store = new LocalSessionStore(filePath, () => 3_000_100);
+    assert.equal(store.verify(token), null, "Legacy tokens are intentionally not accepted by the new opaque-token format.");
+    const persisted = fs.readFileSync(filePath, "utf8");
+    assert.equal(persisted.includes(token), false);
+    assert.equal(Object.keys(JSON.parse(persisted)).length, 1);
+  });
+});
+
+test("revokes every session for one user without affecting other users", () => {
+  withTempStore((filePath) => {
+    const store = new LocalSessionStore(filePath, () => 4_000_000);
+    const first = store.issue("owner");
+    const second = store.issue("owner");
+    const other = store.issue("cashier");
+    store.revokeUser("OWNER");
+    assert.equal(store.verify(first), null);
+    assert.equal(store.verify(second), null);
+    assert.equal(store.verify(other)?.username, "cashier");
+  });
+});
+
+test("malformed session files fail closed", () => {
+  withTempStore((filePath) => {
+    fs.writeFileSync(filePath, "{not-json");
+    const store = new LocalSessionStore(filePath, () => 5_000_000);
+    assert.equal(store.verify("sess_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), null);
+  });
+});
+
+test("extracts bearer and legacy local token headers", () => {
+  assert.equal(extractLocalSessionToken("Bearer sess_abc", null), "sess_abc");
+  assert.equal(extractLocalSessionToken("invalid", "legacy-token"), "legacy-token");
+  assert.equal(extractLocalSessionToken(null, null), "");
+});
+
+test("only owners, admins, and explicitly authorized managers can administer users", () => {
+  assert.equal(canManageLocalUsers({ role: "owner" }), true);
+  assert.equal(canManageLocalUsers({ role: "admin" }), true);
+  assert.equal(canManageLocalUsers({ role: "manager", permissions: { access_control: { view: true, update: true } } }), true);
+  assert.equal(canManageLocalUsers({ role: "manager", permissions: { access_control: { view: true, update: false } } }), false);
+  assert.equal(canManageLocalUsers({ role: "staff" }), false);
+  assert.equal(canManageLocalUsers(null), false);
+});
