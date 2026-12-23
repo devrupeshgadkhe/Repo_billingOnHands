@@ -146,7 +146,7 @@ function requireLocalUserAdministration(req: express.Request, res: express.Respo
   })) {
     return res.status(403).json({ error: "Your account is not authorized to manage store users." });
   }
-  res.locals.localSessionUser = actor;
+  res.locals.localSessionUser = { ...actor, role: String(actor.role).toLowerCase() };
   next();
 }
 
@@ -6806,7 +6806,7 @@ export function getDbDir(): string {
 }
 
 export function invalidateServerCaches(): void {
-  // LocalSessionStore reads the durable registry on demand and has no stale cache to clear.
+  localSessionStore.invalidateCache();
 }
 
 export { app };
