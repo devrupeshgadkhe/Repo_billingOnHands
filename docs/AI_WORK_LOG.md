@@ -16,6 +16,16 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - No production Supabase schema/data, Vercel deployment or customer data was changed in this audit.
 - Next: poll #520; inspect pairing/device routes against UI; add only missing integration tests; keep LAN loopback-only.
 
+## 2026-12-23 — Pairing endpoint abuse-resistance batch
+
+- Baseline main HEAD: `7301e41769cab00ec91cf60f5f43b49bcad0cedc`; previous Run #520 (`51330614092`) was rechecked and is SUCCESS with all 17 steps, including TypeScript, Web/API build, Windows installer, Electron SQLite smoke and release publishing.
+- Audit found no pairing-specific rate limit in `server.ts`; the unauthenticated employee pairing endpoint verified username/password and then consumed a one-time code without attempt throttling.
+- Added bounded process-local sliding-window limiter: 8 attempts/15 minutes per socket source and per source+username; HTTP 429 + Retry-After; successful pairing clears account-key attempts. Does not trust forwarded IP headers. Process-local limitation explicitly retained; LAN stays disabled.
+- Files/commits: `src/server/localPairingRateLimit.ts` (`1f022b26`), tests (`f6492a9e`), `server.ts` (`aceb929a`), workflow test registration (`a9dcdedb`).
+- Tests authored: allowed-window threshold/expiry, independent keys and clear, bounded cardinality/empty key, invalid configuration. Not yet executed in this environment; require GitHub Actions.
+- Production database/data/deployment unchanged. No production or LAN configuration changed.
+- Next: poll CI triggered by latest code/workflow commit; inspect TypeScript, local security test step, Web/API build, Windows packaging and Electron smoke. If green, continue with extracted route-level API tests and multi-client architecture design, without enabling LAN.
+
 ## Append template
 
 ### YYYY-MM-DD — Short batch title
