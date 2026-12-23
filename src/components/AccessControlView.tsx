@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from "react";
+import LocalDeviceManagement from "./LocalDeviceManagement.js";
 import { UserAccount, UserPermissions } from "../types.js";
 import { useDialog } from "../context/DialogContext.js";
 import {
@@ -811,6 +812,8 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
           </p>
         </div>
       )}
+
+      <LocalDeviceManagement activeSession={activeSession} />
 
     </div>
   );
