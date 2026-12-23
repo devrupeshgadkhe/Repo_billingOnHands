@@ -2,7 +2,7 @@
 
 - Added `src/server/localSessionStore.test.ts` coverage for opaque token persistence (digest only), 30-day expiry, legacy token digest migration, per-user revocation, malformed-file fail-closed behavior, bearer extraction, and owner/admin/manager authorization policy.
 - The Electron Windows workflow now runs this suite alongside SQLite persistence, loopback network policy, and local mutation queue tests.
-- Workflow run `51321537152` is pending for the current main branch. No pass is claimed until the run completes.
+- Workflow run `51321832975` is pending for the latest main branch. An earlier TypeScript attempt found and prompted restoration of the password-hashing `randomBytes` import. No pass is claimed until the latest run completes.
 
 # TESTING.md — Verification & Testing Guide
 
