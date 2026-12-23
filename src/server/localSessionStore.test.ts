@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { openLocalSqliteStore } from "./localSqliteStore.ts";
 import {
   canManageLocalUsers,
   extractLocalSessionToken,
@@ -104,4 +105,31 @@ test("binds a session to one device and revokes only that device's sessions", ()
     assert.equal(store.verify(second)?.deviceId, "device_two");
     assert.equal(store.verify(legacy)?.deviceId, undefined);
   });
+});
+
+test("persists device-bound sessions in SQLite metadata across store restarts", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "boh-session-sqlite-"));
+  const filePath = path.join(directory, "sessions.json");
+  const databasePath = path.join(directory, "local.sqlite");
+  const open = () => openLocalSqliteStore({
+    databasePath,
+    legacyJsonPath: path.join(directory, "db.json"),
+    initialState: {}
+  });
+  try {
+    const firstDb = open();
+    const firstStore = new LocalSessionStore(filePath, () => 7_000_000, undefined, firstDb);
+    const token = firstStore.issue("cashier", "device_sqlite");
+    firstDb.close();
+
+    const secondDb = open();
+    const secondStore = new LocalSessionStore(filePath, () => 7_000_001, undefined, secondDb);
+    assert.equal(secondStore.verify(token)?.deviceId, "device_sqlite");
+    secondStore.revokeDevice("device_sqlite");
+    assert.equal(secondStore.verify(token), null);
+    secondDb.close();
+    assert.equal(fs.existsSync(filePath), false);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
