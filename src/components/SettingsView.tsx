@@ -392,7 +392,7 @@ export default function SettingsView({
 
       const res = await fetch("/api/business", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}) },
         body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => ({}));
