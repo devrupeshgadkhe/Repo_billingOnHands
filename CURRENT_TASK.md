@@ -1,3 +1,11 @@
+## 2026-12-23 — Local device pairing implementation (CI pending)
+
+- Both previous auth hardening Windows runs 51321575967 and 51321832975 completed successfully, including local security tests, TypeScript, web/backend build, Windows installer, Electron SQLite smoke, metadata, and release publishing.
+- Added LocalDeviceRegistry with SHA-256-only one-time pairing-code storage, 10-minute expiry, replay prevention, device identity records, revocation, atomic writes, and fail-closed corruption handling.
+- Added owner/admin-only local pairing-code issuance and device management routes; pairing requires a valid store username/password and consumes the one-time code before issuing a device-bound session. Session store supports device binding and per-device revocation.
+- Added registry/session tests to the Windows CI suite. This new batch is not verified until the latest CI completes.
+- Device/pairing/session state is still held in separate local JSON files; SQLite integration, device-management UI, complete route-level RBAC, and two-client LAN E2E remain unfinished. LAN remains loopback-only. No production database or customer data was modified.
+
 ## Latest Continuation Checkpoint — 2026-12-23
 
 - **Authoritative repository:** `devrupeshgadkhe/Repo_billingOnHands`, branch `main`.
