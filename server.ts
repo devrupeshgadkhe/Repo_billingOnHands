@@ -125,8 +125,8 @@ app.use((req, res, next) => {
 // are returned only to the authenticated client and expire after 30 days.
 const localSessionStore = new LocalSessionStore(SESSIONS_PATH);
 const localDeviceRegistry = new LocalDeviceRegistry(LOCAL_DEVICES_PATH);
-function issueSessionToken(username: string): string {
-  return localSessionStore.issue(username);
+function issueSessionToken(username: string, deviceId?: string): string {
+  return localSessionStore.issue(username, deviceId);
 }
 function verifySessionToken(token: string): { username: string; deviceId?: string } | null {
   const record = localSessionStore.verify(token);
@@ -2134,7 +2134,7 @@ app.post("/api/local-devices/pair", (req, res) => {
   );
   if (!user) return res.status(401).json({ error: "Invalid pairing code or account credentials." });
 
-  let device;
+  let device: ReturnType<LocalDeviceRegistry["consumePairingCode"]>;
   try {
     device = localDeviceRegistry.consumePairingCode(code, user.username);
   } catch {
