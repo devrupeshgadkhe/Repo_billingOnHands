@@ -66,6 +66,10 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
   const [selectedUser, setSelectedUser] = useState<UserAccount | null>(null);
   const [editingPermissions, setEditingPermissions] = useState<any>(null);
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
+  const sessionHeaders = (headers: Record<string, string> = {}) => ({
+    ...headers,
+    ...(activeSession?.token ? { Authorization: `Bearer ${activeSession.token}` } : {})
+  });
 
   const defaultPerms = (role: string) => {
     if (role === "waiter") {
@@ -115,7 +119,7 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const res = await fetch("/api/users");
+      const res = await fetch("/api/users", { headers: sessionHeaders() });
       if (!res.ok) {
         throw new Error("Unable to retrieve user directory from the server.");
       }
@@ -161,7 +165,7 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
       
       const res = await fetch("/api/users", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: sessionHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           username: trimmedUser,
           name: trimmedName,
@@ -274,7 +278,8 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
 
     try {
       const res = await fetch(`/api/users/${encodeURIComponent(targetUsername)}`, {
-        method: "DELETE"
+        method: "DELETE",
+        headers: sessionHeaders()
       });
 
       if (!res.ok) {
