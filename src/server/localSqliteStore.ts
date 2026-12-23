@@ -34,6 +34,8 @@ export interface LocalSqliteStore<T extends object> {
   readonly migration: LocalSqliteMigrationResult;
   read(): T;
   write(state: T): void;
+  readMetadata(key: string): unknown | null;
+  writeMetadata(key: string, value: unknown): void;
   close(): void;
 }
 
@@ -107,6 +109,12 @@ export function openLocalSqliteStore<T extends object>(
         version INTEGER PRIMARY KEY,
         migration_name TEXT NOT NULL,
         applied_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS boh_local_metadata (
+        metadata_key TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        payload_sha256 TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
     `);
 
@@ -206,6 +214,32 @@ export function openLocalSqliteStore<T extends object>(
           if (Number(row.changes) !== 1) {
             throw new Error("Local SQLite state row is missing; refusing to report a successful save.");
           }
+          db.exec("COMMIT;");
+        } catch (error) {
+          db.exec("ROLLBACK;");
+          throw error;
+        }
+      },
+      readMetadata(key: string): unknown | null {
+        if (!key || key.length > 128) throw new Error("Local metadata key is invalid.");
+        const row = db.prepare(
+          "SELECT payload_json, payload_sha256 FROM boh_local_metadata WHERE metadata_key = ?"
+        ).get(key) as { payload_json: string; payload_sha256: string } | undefined;
+        if (!row) return null;
+        if (checksum(row.payload_json) !== row.payload_sha256) {
+          throw new Error("Local SQLite metadata integrity check failed.");
+        }
+        return JSON.parse(row.payload_json) as unknown;
+      },
+      writeMetadata(key: string, value: unknown): void {
+        if (!key || key.length > 128) throw new Error("Local metadata key is invalid.");
+        const payload = JSON.stringify(value);
+        if (typeof payload !== "string") throw new Error("Local metadata could not be serialized.");
+        db.exec("BEGIN IMMEDIATE;");
+        try {
+          db.prepare(
+            "INSERT INTO boh_local_metadata (metadata_key, payload_json, payload_sha256, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(metadata_key) DO UPDATE SET payload_json = excluded.payload_json, payload_sha256 = excluded.payload_sha256, updated_at = excluded.updated_at"
+          ).run(key, payload, checksum(payload), new Date().toISOString());
           db.exec("COMMIT;");
         } catch (error) {
           db.exec("ROLLBACK;");
