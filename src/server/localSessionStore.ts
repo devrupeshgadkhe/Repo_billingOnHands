@@ -44,9 +44,9 @@ export class LocalSessionStore {
     const next: Record<string, LocalSessionRecord> = {};
     let migratedLegacyTokens = false;
     let migratedToMetadata = false;
+    const stored = this.metadata?.readMetadata("local-sessions");
 
     try {
-      const stored = this.metadata?.readMetadata("local-sessions");
       if (stored !== null && stored !== undefined) {
         if (!isRecord(stored)) throw new Error("Local session metadata is invalid.");
         for (const [digest, value] of Object.entries(stored)) {
@@ -85,7 +85,9 @@ export class LocalSessionStore {
         }
       }
     } catch {
-      // A malformed session file fails closed; it must never grant access.
+      // Metadata integrity failures must propagate; never overwrite a damaged SQLite record.
+      if (this.metadata) throw new Error("Local session metadata is corrupt; access is blocked until it is repaired.");
+      // A malformed legacy session file fails closed; it must never grant access.
     }
 
     this.records = next;
