@@ -37,6 +37,7 @@ import { isAllowedLocalRequestOrigin, resolveLocalServerHost } from "./src/serve
 import { createLocalMutationQueueMiddleware } from "./src/server/localMutationQueue.js";
 import { canManageLocalUsers, extractLocalSessionToken, LocalSessionStore } from "./src/server/localSessionStore.js";
 import { LocalDeviceRegistry } from "./src/server/localDeviceRegistry.js";
+import { LocalPairingRateLimiter } from "./src/server/localPairingRateLimit.js";
 
 
 const app = express();
@@ -126,6 +127,10 @@ app.use((req, res, next) => {
 const authMetadataStore = isSqliteLocalStorageEnabled() ? getLocalSqliteStore() : undefined;
 const localSessionStore = new LocalSessionStore(SESSIONS_PATH, Date.now, undefined, authMetadataStore);
 const localDeviceRegistry = new LocalDeviceRegistry(LOCAL_DEVICES_PATH, Date.now, undefined, authMetadataStore);
+// Pairing credentials are an unauthenticated entry point; throttle both the source and account key.
+// This in-memory guard is defence-in-depth only while the API remains loopback-only.
+const localPairingIpLimiter = new LocalPairingRateLimiter();
+const localPairingAccountLimiter = new LocalPairingRateLimiter();
 function issueSessionToken(username: string, deviceId?: string): string {
   return localSessionStore.issue(username, deviceId);
 }
@@ -2129,6 +2134,20 @@ app.post("/api/local-devices/pair", (req, res) => {
       !username.trim() || !password) {
     return res.status(400).json({ error: "A pairing code, username, and password are required." });
   }
+
+  // Do not trust X-Forwarded-For: this local server does not enable proxy trust.
+  // Bound the account portion so attacker-controlled usernames cannot grow keys unboundedly.
+  const sourceKey = String(req.socket.remoteAddress || "unknown").slice(0, 64);
+  const accountKey = `${sourceKey}:${username.trim().toLowerCase().slice(0, 128)}`;
+  const sourceLimit = localPairingIpLimiter.check(sourceKey);
+  const accountLimit = localPairingAccountLimiter.check(accountKey);
+  if (!sourceLimit.allowed || !accountLimit.allowed) {
+    const retryAfter = Math.max(sourceLimit.retryAfterSeconds, accountLimit.retryAfterSeconds);
+    res.setHeader("Retry-After", String(retryAfter));
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(429).json({ error: "Too many pairing attempts. Try again after the retry interval.", retryAfterSeconds: retryAfter });
+  }
+
   const db = readDb();
   const user = db.users?.find((candidate) =>
     candidate.username.toLowerCase() === username.trim().toLowerCase() &&
@@ -2144,6 +2163,7 @@ app.post("/api/local-devices/pair", (req, res) => {
   }
   if (!device) return res.status(401).json({ error: "Invalid pairing code or account credentials." });
 
+  localPairingAccountLimiter.clear(accountKey);
   res.setHeader("Cache-Control", "no-store");
   return res.status(201).json({
     deviceId: device.deviceId,
