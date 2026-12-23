@@ -13,6 +13,7 @@ export interface LocalDeviceRecord {
 
 interface PairingRecord {
   createdBy: string;
+  label: string;
   createdAt: number;
   expiresAt: number;
   usedAt: number | null;
@@ -79,6 +80,7 @@ export class LocalDeviceRegistry {
       for (const [key, value] of Object.entries(parsed.pairings)) {
         if (!/^[a-f0-9]{64}$/i.test(key) || !isObject(value)) continue;
         if (typeof value.createdBy !== "string" ||
+            typeof value.label !== "string" ||
             !Number.isSafeInteger(value.createdAt) ||
             !Number.isSafeInteger(value.expiresAt) ||
             !(value.usedAt === null || Number.isSafeInteger(value.usedAt)) ||
@@ -121,6 +123,7 @@ export class LocalDeviceRegistry {
     const state = this.load();
     state.pairings[digest(code)] = {
       createdBy: owner,
+      label: deviceLabel,
       createdAt,
       expiresAt,
       usedAt: null,
@@ -145,7 +148,7 @@ export class LocalDeviceRegistry {
     const device: LocalDeviceRecord = {
       deviceId,
       username: normalizedUser,
-      label: "Paired device",
+      label: pairing.label,
       createdAt: now,
       lastSeenAt: now,
       revokedAt: null
