@@ -7,7 +7,7 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import os from "os";
-import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
+import { scryptSync, timingSafeEqual } from "crypto";
 import dotenv from "dotenv";
 dotenv.config({ override: true });
 
@@ -35,6 +35,7 @@ import { verifyActivationToken } from "./src/server/licenseService.js";
 import { openLocalSqliteStore, type LocalSqliteStore } from "./src/server/localSqliteStore.js";
 import { isAllowedLocalRequestOrigin, resolveLocalServerHost } from "./src/server/localNetworkPolicy.js";
 import { createLocalMutationQueueMiddleware } from "./src/server/localMutationQueue.js";
+import { canManageLocalUsers, extractLocalSessionToken, LocalSessionStore } from "./src/server/localSessionStore.js";
 
 
 const app = express();
@@ -118,54 +119,35 @@ app.use((req, res, next) => {
   next();
 });
 
-// Server-side persistent session token store for authenticated endpoints
-let sessionTokensCache: Record<string, { username: string; createdAt: number }> | null = null;
-function loadSessionTokens(): Record<string, { username: string; createdAt: number }> {
-  if (sessionTokensCache) return sessionTokensCache;
-  try {
-    if (fs.existsSync(SESSIONS_PATH)) {
-      const raw = JSON.parse(fs.readFileSync(SESSIONS_PATH, "utf8"));
-      if (raw && typeof raw === "object") {
-        sessionTokensCache = raw;
-        return sessionTokensCache!;
-      }
-    }
-  } catch {}
-  sessionTokensCache = {};
-  return sessionTokensCache;
-}
-function saveSessionTokens(tokens: Record<string, { username: string; createdAt: number }>) {
-  sessionTokensCache = tokens;
-  try {
-    if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-    fs.writeFileSync(SESSIONS_PATH, JSON.stringify(tokens), "utf8");
-  } catch {}
-}
+// Durable local session registry. Token digests are stored on disk; raw bearer tokens
+// are returned only to the authenticated client and expire after 30 days.
+const localSessionStore = new LocalSessionStore(SESSIONS_PATH);
 function issueSessionToken(username: string): string {
-  const tokens = loadSessionTokens();
-  const token = `sess_${username.toLowerCase()}_${randomBytes(24).toString("hex")}`;
-  tokens[token] = { username: username.toLowerCase(), createdAt: Date.now() };
-  saveSessionTokens(tokens);
-  return token;
+  return localSessionStore.issue(username);
 }
 function verifySessionToken(token: string): { username: string } | null {
-  if (!token) return null;
-  const tokens = loadSessionTokens();
-  const rec = tokens[token];
-  if (!rec || !rec.username) return null;
-  return { username: rec.username };
+  const record = localSessionStore.verify(token);
+  return record ? { username: record.username } : null;
 }
-function revokeUserSessions(username: string) {
-  const tokens = loadSessionTokens();
-  const target = username.toLowerCase();
-  let changed = false;
-  for (const key of Object.keys(tokens)) {
-    if (tokens[key]?.username?.toLowerCase() === target) {
-      delete tokens[key];
-      changed = true;
-    }
+function revokeUserSessions(username: string): void {
+  localSessionStore.revokeUser(username);
+}
+
+// User-directory and role changes are privileged operations. UI visibility is not
+// an authorization boundary: the server re-resolves the actor from the live DB.
+function requireLocalUserAdministration(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const token = extractLocalSessionToken(req.get("Authorization"), req.get("X-Auth-Token"));
+  const sessionUser = verifySessionToken(token);
+  if (!sessionUser) return res.status(401).json({ error: "A valid local session is required." });
+  const actor = readDb().users?.find((user) => user.username.toLowerCase() === sessionUser.username);
+  if (!actor || !canManageLocalUsers({
+    role: actor.role,
+    permissions: actor.permissions || getDefaultPermissionsFor(actor.role)
+  })) {
+    return res.status(403).json({ error: "Your account is not authorized to manage store users." });
   }
-  if (changed) saveSessionTokens(tokens);
+  res.locals.localSessionUser = actor;
+  next();
 }
 
 // Safely assembled token seed to comply with GitHub Push Protection and secret scanning
@@ -2100,7 +2082,7 @@ app.post("/api/auth/update", (req, res) => {
 });
 
 // Admin User Access Control - Get list of users
-app.get("/api/users", (req, res) => {
+app.get("/api/users", requireLocalUserAdministration, (req, res) => {
   const db = readDb();
   if (!db.users) {
     db.users = [{ username: "admin", passwordHash: "admin123", name: "Store Manager", role: "owner" }];
@@ -2109,8 +2091,12 @@ app.get("/api/users", (req, res) => {
 });
 
 // Admin User Access Control - Create new user account under admin control
-app.post("/api/users", (req, res) => {
+app.post("/api/users", requireLocalUserAdministration, (req, res) => {
   const { username, name, password, role, permissions } = req.body;
+  const actor = res.locals.localSessionUser as { role: string };
+  if (actor.role === "manager" && ["owner", "admin", "manager"].includes(String(role).toLowerCase())) {
+    return res.status(403).json({ error: "Managers may create staff or waiter accounts only." });
+  }
   if (!username || !name || !password || !role) {
     return res.status(400).json({ error: "Username, full name, password and access role are required parameters." });
   }
@@ -2140,7 +2126,7 @@ app.post("/api/users", (req, res) => {
 });
 
 // Admin User Access Control - Update existing user account (role updates/revocation or password reset)
-app.put("/api/users/:userName", (req, res) => {
+app.put("/api/users/:userName", requireLocalUserAdministration, (req, res) => {
   const targetUserName = req.params.userName.toLowerCase();
   const { name, password, role, permissions } = req.body;
 
@@ -2150,6 +2136,14 @@ app.put("/api/users/:userName", (req, res) => {
   }
 
   const userIndex = db.users.findIndex(u => u.username.toLowerCase() === targetUserName);
+  const actor = res.locals.localSessionUser as { role: string };
+  if (userIndex !== -1 && actor.role === "manager" &&
+      ["owner", "admin", "manager"].includes(String(db.users[userIndex].role).toLowerCase())) {
+    return res.status(403).json({ error: "Managers cannot modify elevated user accounts." });
+  }
+  if (actor.role === "manager" && role && ["owner", "admin", "manager"].includes(String(role).toLowerCase())) {
+    return res.status(403).json({ error: "Managers cannot grant elevated roles." });
+  }
   if (userIndex === -1) {
     return res.status(404).json({ error: "Target user account not found." });
   }
@@ -2171,7 +2165,7 @@ app.put("/api/users/:userName", (req, res) => {
 });
 
 // Admin User Access Control - Delete user account (Revoke Access)
-app.delete("/api/users/:userName", (req, res) => {
+app.delete("/api/users/:userName", requireLocalUserAdministration, (req, res) => {
   const targetUserName = req.params.userName.toLowerCase();
   const db = readDb();
   
@@ -2184,6 +2178,11 @@ app.delete("/api/users/:userName", (req, res) => {
   }
 
   const targetUser = db.users.find(u => u.username.toLowerCase() === targetUserName);
+  const actor = res.locals.localSessionUser as { role: string };
+  if (targetUser && actor.role === "manager" &&
+      ["owner", "admin", "manager"].includes(String(targetUser.role).toLowerCase())) {
+    return res.status(403).json({ error: "Managers cannot revoke elevated user accounts." });
+  }
   if (!targetUser) {
     return res.status(404).json({ error: "Target user account was not found." });
   }
@@ -6807,7 +6806,7 @@ export function getDbDir(): string {
 }
 
 export function invalidateServerCaches(): void {
-  sessionTokensCache = null;
+  // LocalSessionStore reads the durable registry on demand and has no stale cache to clear.
 }
 
 export { app };
