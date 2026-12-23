@@ -1,3 +1,10 @@
+## 2026-12-23 — Local device pairing and revocation (CI pending)
+
+- Added owner/admin-only pairing-code issuance, authenticated employee credential exchange, one-time 10-minute pairing codes, device-bound local sessions, device listing, and device revocation.
+- Pairing codes are stored as SHA-256 digests; registry writes use atomic replacement and restrictive file modes. Corrupt registry state fails closed rather than resetting revocations.
+- Added pairing tests for digest-only persistence, single-use/replay rejection, expiry, authenticated username binding, device revocation, and corrupt-registry fail-closed behavior. Added session tests for device binding and per-device revocation.
+- LAN binding remains loopback-only. Device registry and sessions are currently separate local files; SQLite-backed device metadata and full endpoint RBAC/multi-client LAN E2E remain required before enabling LAN.
+
 ## 2026-12-23 — Local session and user-administration security (CI pending)
 
 - Added `src/server/localSessionStore.test.ts` coverage for opaque token persistence (digest only), 30-day expiry, legacy token digest migration, per-user revocation, malformed-file fail-closed behavior, bearer extraction, and owner/admin/manager authorization policy.
