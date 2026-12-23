@@ -219,7 +219,7 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
     try {
       const res = await fetch(`/api/users/${encodeURIComponent(targetUsername)}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: sessionHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ 
           role: nextRole,
           permissions: nextPerms
@@ -369,7 +369,7 @@ export default function AccessControlView({ activeSession, onUpdateSession }: Ac
     try {
       const res = await fetch(`/api/users/${encodeURIComponent(selectedUser.username)}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: sessionHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           permissions: editingPermissions
         })
