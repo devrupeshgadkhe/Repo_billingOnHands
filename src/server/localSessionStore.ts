@@ -53,7 +53,7 @@ export class LocalSessionStore {
 
             const digest = TOKEN_HASH_PATTERN.test(storedKey) ? storedKey.toLowerCase() : tokenDigest(storedKey);
             if (digest !== storedKey.toLowerCase()) migratedLegacyTokens = true;
-            next[digest] = { username: value.username.toLowerCase(), createdAt, expiresAt };
+            next[digest] = { username: value.username.toLowerCase(), createdAt, expiresAt, ...(typeof value.deviceId === "string" ? { deviceId: value.deviceId } : {}) };
           }
         }
       }
