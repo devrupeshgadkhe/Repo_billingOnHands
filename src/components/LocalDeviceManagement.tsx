@@ -36,10 +36,7 @@ export default function LocalDeviceManagement({ activeSession }: LocalDeviceMana
   const { showConfirm } = useDialog();
 
   const role = activeSession?.role?.toLowerCase();
-  const canManage = role === "owner" || role === "admin" ||
-    (role === "manager" &&
-      activeSession?.permissions?.access_control?.view === true &&
-      activeSession?.permissions?.access_control?.update === true);
+  const canManage = role === "owner" || role === "admin";
 
   const headers = useCallback(() => ({
     ...(activeSession?.token ? { Authorization: `Bearer ${activeSession.token}` } : {})
