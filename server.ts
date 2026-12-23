@@ -135,19 +135,27 @@ function revokeUserSessions(username: string): void {
 
 // User-directory and role changes are privileged operations. UI visibility is not
 // an authorization boundary: the server re-resolves the actor from the live DB.
-function requireLocalUserAdministration(req: express.Request, res: express.Response, next: express.NextFunction) {
+function requireLocalSession(req: express.Request, res: express.Response, next: express.NextFunction) {
   const token = extractLocalSessionToken(req.get("Authorization"), req.get("X-Auth-Token"));
   const sessionUser = verifySessionToken(token);
   if (!sessionUser) return res.status(401).json({ error: "A valid local session is required." });
   const actor = readDb().users?.find((user) => user.username.toLowerCase() === sessionUser.username);
-  if (!actor || !canManageLocalUsers({
-    role: actor.role,
-    permissions: actor.permissions || getDefaultPermissionsFor(actor.role)
-  })) {
-    return res.status(403).json({ error: "Your account is not authorized to manage store users." });
-  }
+  if (!actor) return res.status(401).json({ error: "The local session no longer belongs to an active user." });
   res.locals.localSessionUser = { ...actor, role: String(actor.role).toLowerCase() };
   next();
+}
+
+function requireLocalUserAdministration(req: express.Request, res: express.Response, next: express.NextFunction) {
+  return requireLocalSession(req, res, () => {
+    const actor = res.locals.localSessionUser as { role: string; permissions?: unknown };
+    if (!canManageLocalUsers({
+      role: actor.role,
+      permissions: actor.permissions as { access_control?: { view?: unknown; update?: unknown } } | undefined
+    })) {
+      return res.status(403).json({ error: "Your account is not authorized to manage store users." });
+    }
+    next();
+  });
 }
 
 // Safely assembled token seed to comply with GitHub Push Protection and secret scanning
@@ -2028,10 +2036,15 @@ app.post("/api/auth/register", (req, res) => {
   });
 });
 
-app.post("/api/auth/update", (req, res) => {
+app.post("/api/auth/update", requireLocalSession, (req, res) => {
   const { currentUsername, newUsername, name, password } = req.body;
   if (!currentUsername) {
     return res.status(400).json({ error: "Current username is required to identify user." });
+  }
+
+  const actor = res.locals.localSessionUser as { username: string };
+  if (actor.username.toLowerCase() !== String(currentUsername).toLowerCase()) {
+    return res.status(403).json({ error: "You may update only your own local account." });
   }
 
   const db = readDb();
@@ -2068,9 +2081,9 @@ app.post("/api/auth/update", (req, res) => {
 
   writeDb(db);
 
-  if (newUsername && newUsername.toLowerCase() !== currentUsername.toLowerCase()) {
-    revokeUserSessions(currentUsername);
-  }
+  // Profile/password changes invalidate every prior bearer token; return a
+  // freshly issued session to the account owner below.
+  revokeUserSessions(currentUsername);
 
   res.json({
     username: db.users[userIndex].username,
