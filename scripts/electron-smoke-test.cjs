@@ -41,12 +41,27 @@ async function writeDiagnostics(page, failed) {
   const sqlitePath = path.join(dataDir, "billing-on-hand.sqlite");
   const legacyFixture = {
     business: { name: "SQLite Migration E2E Shop", businessType: "general", state: "Maharashtra" },
-    items: [{ id: "migration-item-1", name: "Legacy JSON Item", stockQuantity: 23, salePrice: 125 }],
-    parties: [],
-    invoices: [],
+    items: [{ id: "migration-item-1", name: "Legacy JSON Item", stockQuantity: 23, salePrice: 125, purchasePrice: 60 }],
+    parties: [{ id: "projection-party-1", name: "Projection Customer", type: "customer" }],
+    invoices: [
+      { id: "projection-sale-1", invoiceNumber: "SALE-1", type: "sale", totalAmount: 100, items: [] },
+      { id: "projection-purchase-1", invoiceNumber: "PUR-1", type: "purchase", totalAmount: 50, items: [] }
+    ],
+    transactions: [{ id: "projection-expense-1", date: "2026-12-24", type: "expense", amount: 20 }],
     users: [
       { username: "admin", passwordHash: "admin123", name: "Owner", role: "owner" },
-      { username: "cashier", passwordHash: "cash123", name: "Cashier", role: "cashier" }
+      { username: "cashier", passwordHash: "cash123", name: "Cashier", role: "cashier" },
+      {
+        username: "limited", passwordHash: "limited123", name: "Limited Cashier", role: "cashier",
+        permissions: {
+          dashboard: { view: true }, items: { view: true }, sales: { view: true },
+          parties: { view: false }, purchases: { view: false }, transactions: { view: false },
+          godowns: { view: false }, offers: { view: false }, quotations: { view: false },
+          challans: { view: false }, tables: { view: false }, reports: { view: false },
+          access_control: { view: false }, settings: { view: false },
+          liquor_rate_cards: { view: false }, liquor_daily_closing: { view: false }
+        }
+      }
     ]
   };
   const legacyFixtureText = JSON.stringify(legacyFixture, null, 2);
@@ -182,7 +197,9 @@ async function writeDiagnostics(page, failed) {
     assert.equal(migratedState.business.name, "SQLite Migration E2E Shop");
     assert.equal(migratedState.items.find((item) => item.id === "migration-item-1")?.stockQuantity, 23);
     assert.equal(migratedState.users?.[0]?.passwordHash, "••••••••",
-      "The full state API must never disclose stored password hashes.");
+      "The owner full state API must never disclose stored password hashes.");
+    assert.equal(migratedState.invoices.some((invoice) => invoice.type === "purchase"), true,
+      "Owner bootstrap must retain purchase invoices.");
 
     // A valid employee session can use normal business APIs, but cannot perform
     // owner-only reset, export or restore operations.
@@ -228,6 +245,36 @@ async function writeDiagnostics(page, failed) {
     });
     assert.deepEqual(cashierAuthorization, { db: 200, reset: 403, backup: 403, restore: 403, loyaltyAdjustment: 403, aiWrite: 403, munimjiProcess: 403 },
       "Employee sessions may access the local app but must not reset, export or restore store data.");
+
+    const limitedBootstrap = await page.evaluate(async () => {
+      const login = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "limited", password: "limited123" })
+      });
+      if (!login.ok) throw new Error("Limited cashier login failed.");
+      const response = await fetch("/api/db", { cache: "no-store" });
+      if (!response.ok) throw new Error(`Limited bootstrap failed with HTTP ${response.status}`);
+      const state = await response.json();
+      return {
+        usersPresent: Object.prototype.hasOwnProperty.call(state, "users"),
+        items: state.items.map((item) => item.id),
+        parties: state.parties,
+        invoiceTypes: state.invoices.map((invoice) => invoice.type),
+        transactions: state.transactions,
+        quotations: state.quotations,
+        installStatusPresent: !!state.installStatus
+      };
+    });
+    assert.deepEqual(limitedBootstrap, {
+      usersPresent: false,
+      items: ["migration-item-1"],
+      parties: [],
+      invoiceTypes: ["sale"],
+      transactions: [],
+      quotations: [],
+      installStatusPresent: true
+    }, "Employee bootstrap must include only modules granted by its view capabilities.");
 
     const ownerRelogin = await page.evaluate(async () => {
       const response = await fetch("/api/auth/login", {
