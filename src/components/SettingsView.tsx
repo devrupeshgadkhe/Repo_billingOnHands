@@ -129,6 +129,7 @@ export default function SettingsView({
     maxDevices?: number;
     entitlementSource?: string;
     outboxPendingCount: number;
+    outboxPendingByEntity?: Record<string, number>;
     inboxPendingCount?: number;
     inboxTotalCount?: number;
     validation?: {
@@ -3471,6 +3472,14 @@ export default function SettingsView({
                           ? `Remote sync entitlement is active (${cloudSyncStatus.outboxPendingCount} queued local update(s), ${cloudSyncStatus.inboxPendingCount ?? 0} incoming update(s) staged for review, cloud cursor: ${cloudSyncStatus.lastSyncedSeq ?? 0}).`
                           : "Your business runs on the Local Database Only tier. Zero operational records are stored on cloud servers unless your provider activates a Remote Cloud License."}
                       </div>
+                      {cloudSyncStatus.outboxPendingByEntity && Object.keys(cloudSyncStatus.outboxPendingByEntity).length > 0 && (
+                        <div className="text-[10px] text-slate-600">
+                          Queued by entity: {Object.entries(cloudSyncStatus.outboxPendingByEntity)
+                            .sort(([a], [b]) => a.localeCompare(b))
+                            .map(([entity, count]) => `${entity} ${count}`)
+                            .join(" · ")}
+                        </div>
+                      )}
                       <div className="text-[10px] text-slate-500">
                         License Key:{" "}
                         <span className="font-mono font-bold text-slate-700">
