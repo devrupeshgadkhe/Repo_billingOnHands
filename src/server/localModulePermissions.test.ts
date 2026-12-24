@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  createLocalModulePermissionGate,
   hasLocalModulePermission,
   resolveLocalPermissionRequirement
 } from "./localModulePermissions.js";
@@ -51,4 +52,40 @@ test("capabilities are isolated by module and action", () => {
   assert.equal(hasLocalModulePermission(actor, { module: "items", action: "create" }), false);
   assert.equal(hasLocalModulePermission(actor, { module: "sales", action: "create" }), true);
   assert.equal(hasLocalModulePermission(actor, { module: "purchases", action: "create" }), false);
+});
+
+test("middleware returns 403 for a denied capability and does not call next", () => {
+  const gate = createLocalModulePermissionGate();
+  let nextCalled = false;
+  let statusCode = 200;
+  let payload: unknown;
+  const req = { method: "POST", path: "/items", body: {} };
+  const res = {
+    locals: { localSessionUser: { role: "cashier", permissions: { items: { create: false } } } },
+    setHeader: () => undefined,
+    status: (code: number) => { statusCode = code; return res; },
+    json: (value: unknown) => { payload = value; return res; }
+  };
+  gate(req as never, res as never, (() => { nextCalled = true; }) as never);
+  assert.equal(statusCode, 403);
+  assert.equal(nextCalled, false);
+  assert.deepEqual(payload, {
+    error: "Your account does not have permission to perform this action.",
+    module: "items",
+    action: "create"
+  });
+});
+
+test("middleware allows an explicitly granted action and owner access", () => {
+  const gate = createLocalModulePermissionGate();
+  for (const actor of [
+    { role: "cashier", permissions: { sales: { create: true } } },
+    { role: "owner", permissions: {} }
+  ]) {
+    let nextCalled = false;
+    const req = { method: "POST", path: "/invoices", body: { type: "sale" } };
+    const res = { locals: { localSessionUser: actor }, setHeader: () => undefined, status: () => res, json: () => res };
+    gate(req as never, res as never, (() => { nextCalled = true; }) as never);
+    assert.equal(nextCalled, true);
+  }
 });
