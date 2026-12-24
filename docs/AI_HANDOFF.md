@@ -1,3 +1,29 @@
+# Latest continuation — 2026-12-24: Safe single-shop bootstrap guard
+
+- Work only in `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. Quotations were not changed; no scratch repository.
+- Latest application source/test SHA: `059ca10b27d6fb544ca6f8159150601a7622693d`; automated app version: `1.1.296` (version commit `56bb76e9c041f32254b2d500dda7e470973a473a`). Later main commits, if any, are documentation-only.
+- Audited the existing snapshot download route and existing local inbound staging. They already exist; neither was reimplemented.
+- Fixed a critical bootstrap safety gap: a different device could otherwise attempt a second full-shop bootstrap upload. Bootstrap now takes a shop-scoped PostgreSQL transaction advisory lock, preserves successful idempotent replay, and rejects a new bootstrap when a snapshot already exists with `409 SHOP_ALREADY_BOOTSTRAPPED`. The rejected idempotency reservation is removed. This prevents a secondary device's empty/local-only database from replacing the established cloud snapshot.
+- Local sync now surfaces an actionable error: do not upload this device's local DB; download/restore the existing cloud snapshot first. No automatic snapshot application was added.
+- Regression coverage proves the original bootstrap succeeds, the same idempotency retry returns the cached success, a separately registered second device cannot replace the snapshot, and the rejected reservation is cleaned up.
+- Relevant commits:
+  - `5ca01f79bfbaabc5f944d168f88a212caf153906` — shop-scoped bootstrap advisory lock.
+  - `4cd570df227d8d1350b3a421572db9e6e879779b` — reject a second shop bootstrap.
+  - `1d52ec25ed3003cb263ed9ceb0c3c208b9d352d2` — secondary-device overwrite regression test.
+  - `060e9f9354a3eaa3c93a38bbae241c6a49d1626d` — local sync conflict explanation.
+  - `059ca10b27d6fb544ca6f8159150601a7622693d` — preserve idempotent retry semantics in the test mock.
+- CI:
+  - Cloud Frontend #432, run `51583435218`: SUCCESS. TypeScript, API suite (266 total; 264 passed, 0 failed, 2 skipped), local/cloud builds, Vercel/Cloud bundles, and 9/9 browser E2E passed.
+  - Cloud Authentication PostgreSQL #616, run `51583435252`: SUCCESS on PostgreSQL 15 and 16. Both matrices passed schema/migration runner, RLS/tenant isolation, cloud unit tests, sync concurrency, business workflow browser tests, local desktop-to-cloud orchestration E2E and auth integration.
+  - Earlier Cloud Frontend #431 (`51583300718`) failed because the new test mock treated expired-idempotency cleanup like rejected-reservation cleanup; fixed in `059ca10...`, and #432 passed. The initial Cloud Auth #615 (`51583300692`) was superseded by #616 after the test-mock correction.
+  - Windows Electron #638, run `51583435219`: PENDING / no job had started at the latest check. Do not declare the whole batch complete until it passes.
+  - GitHub commit status still reports Vercel checks failed for both `repo-billing-on-hands` and `billing-on-hands-cloud-migration` with `build-rate-limit`. These are not application test passes and no production deployment was attempted.
+- Safety: no migration DDL, production DB/customer data, production Vercel/Supabase deployment, secrets, or LAN exposure changed. LAN remains loopback-only. Quotations untouched.
+- Readiness stays evidence-based: Local 70%, Cloud 55%, LAN 0%, Production Operations 30%, Client Delivery 63%, Overall 50%. This guard closes a data-overwrite hazard but does not complete secondary-device snapshot download/restore or entity-specific inbound apply; do not award an arbitrary +5% for a push.
+- Next single priority: complete authenticated secondary-device snapshot download + safe local restore/staging, with backup-before-restore and replay/conflict tests. Do not add automatic live merge until entity-specific accounting/stock invariants are implemented and tested.
+
+---
+
 # Latest continuation — 2026-12-24: Desktop-to-Cloud inbound sync
 
 - Work only in `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. No scratch repository. Quotations were not changed.
