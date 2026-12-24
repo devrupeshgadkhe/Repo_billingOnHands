@@ -39,6 +39,7 @@ import { canManageLocalUsers, extractLocalSessionToken, LocalSessionStore } from
 import { LocalDeviceRegistry } from "./src/server/localDeviceRegistry.js";
 import { LocalPairingRateLimiter } from "./src/server/localPairingRateLimit.js";
 import { createLocalDeviceRouter } from "./src/server/localDeviceRouter.js";
+import { createLocalBackupSnapshot, LocalBackupError, readLocalBackupSnapshot } from "./src/server/localBackupStore.js";
 
 
 const app = express();
@@ -1118,49 +1119,16 @@ export function generateBackupFileName(storeName?: string): string {
   return `${cleanName || "BillingOnHand"}_${dateStr}_${timeStr}.json`;
 }
 
-// Perform instant automated JSON snapshot to backup repository
+// Perform instant automated JSON snapshot to backup repository.
 export function performAutoBackup(data: DatabaseState): { fileName: string; size: number; timestamp: string } | null {
   try {
-    if (!fs.existsSync(BACKUP_DIR)) {
-      fs.mkdirSync(BACKUP_DIR, { recursive: true });
-    }
     const storeName = data.business?.name || "BillingOnHand";
-    const fileName = generateBackupFileName(storeName);
-    const filePath = path.join(BACKUP_DIR, fileName);
+    const snapshot = createLocalBackupSnapshot(BACKUP_DIR, generateBackupFileName(storeName), data);
     const jsonStr = JSON.stringify(data, null, 2);
-
-    fs.writeFileSync(filePath, jsonStr, "utf8");
-    const stat = fs.statSync(filePath);
-
-    // Keep the latest 60 snapshots to avoid disk exhaustion
-    try {
-      const files = fs.readdirSync(BACKUP_DIR)
-        .filter(f => f.endsWith(".json"))
-        .map(f => ({
-          name: f,
-          time: fs.statSync(path.join(BACKUP_DIR, f)).mtime.getTime()
-        }))
-        .sort((a, b) => b.time - a.time);
-
-      if (files.length > 60) {
-        for (let i = 60; i < files.length; i++) {
-          fs.unlinkSync(path.join(BACKUP_DIR, files[i].name));
-        }
-      }
-    } catch (cleanErr) {
-      console.warn("Auto-backup clean warning:", cleanErr);
-    }
-
-    // Trigger background Google Drive upload without blocking local operations
-    uploadBackupToGoogleDrive(fileName, jsonStr).catch((uploadErr) => {
+    uploadBackupToGoogleDrive(snapshot.fileName, jsonStr).catch((uploadErr) => {
       console.warn("[Cloud Backup] Background upload note:", uploadErr);
     });
-
-    return {
-      fileName,
-      size: stat.size,
-      timestamp: new Date().toISOString()
-    };
+    return snapshot;
   } catch (err) {
     console.error("Auto backup execution failed:", err);
     return null;
@@ -2581,57 +2549,62 @@ app.post("/api/backups/trigger", (req, res) => {
   }
 });
 
-// Download a specific automated backup file
+// Download a specific validated automated backup file.
 app.get("/api/backups/download/:filename", (req, res) => {
   const { filename } = req.params;
-  // Security path traversal check
-  if (!filename || filename.includes("..") || filename.includes("/") || !filename.endsWith(".json")) {
-    return res.status(400).json({ error: "Invalid backup filename." });
+  try {
+    const backup = readLocalBackupSnapshot(BACKUP_DIR, filename);
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    return res.send(JSON.stringify(backup, null, 2));
+  } catch (error) {
+    if (error instanceof LocalBackupError) {
+      const status = error.code === "NOT_FOUND" ? 404 :
+        error.code === "TOO_LARGE" ? 413 :
+        error.code === "INVALID_FILENAME" ? 400 : 422;
+      return res.status(status).json({ error: error.message });
+    }
+    return res.status(500).json({ error: "Could not read backup file." });
   }
-
-  const filePath = path.join(BACKUP_DIR, filename);
-  if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ error: "Backup file not found." });
-  }
-
-  res.setHeader("Content-Type", "application/json");
-  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-  const content = fs.readFileSync(filePath, "utf8");
-  res.send(content);
 });
 
-// Restore database from a specific automated backup file
+// Restore a validated backup only after a recoverable snapshot of current data exists.
 app.post("/api/backups/restore/:filename", (req, res) => {
   const { filename } = req.params;
-  if (!filename || filename.includes("..") || filename.includes("/") || !filename.endsWith(".json")) {
-    return res.status(400).json({ error: "Invalid backup filename." });
-  }
-
-  const filePath = path.join(BACKUP_DIR, filename);
-  if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ error: "Backup file not found." });
-  }
-
   try {
-    const raw = fs.readFileSync(filePath, "utf8");
-    const parsed = JSON.parse(raw);
-    if (!parsed.business || !Array.isArray(parsed.items) || !Array.isArray(parsed.parties) || !Array.isArray(parsed.invoices)) {
-      return res.status(400).json({ error: "Backup file corrupted or missing required sections." });
-    }
-
+    const parsed = readLocalBackupSnapshot(BACKUP_DIR, filename);
     const lock = readInstallLock();
-    const preservedBusinessType = lock.businessModeLocked && lock.businessType ? lock.businessType : parsed.business?.businessType;
+    const parsedBusiness = parsed.business as Record<string, unknown>;
+    const preservedBusinessType = lock.businessModeLocked && lock.businessType
+      ? lock.businessType
+      : parsedBusiness.businessType;
     const normalized = normalizeDatabaseState({
       ...parsed,
-      business: {
-        ...parsed.business,
-        businessType: preservedBusinessType
-      }
+      business: { ...parsedBusiness, businessType: preservedBusinessType }
     });
+
+    // Do not replace the active database unless the current state is safely snapshotted.
+    const currentData = readDb();
+    const safetySnapshot = createLocalBackupSnapshot(
+      BACKUP_DIR,
+      generateBackupFileName(currentData.business?.name || "BillingOnHand"),
+      currentData
+    );
     writeDb(normalized);
-    res.json({ message: `Database restored successfully from '${filename}'!`, business: normalized.business });
-  } catch (err: any) {
-    res.status(500).json({ error: "Restore failed: " + err.message });
+    return res.json({
+      message: `Database restored successfully from '${filename}'. Previous data was saved as '${safetySnapshot.fileName}'.`,
+      business: normalized.business,
+      safetyBackup: safetySnapshot
+    });
+  } catch (error) {
+    if (error instanceof LocalBackupError) {
+      const status = error.code === "NOT_FOUND" ? 404 :
+        error.code === "TOO_LARGE" ? 413 :
+        error.code === "INVALID_FILENAME" ? 400 : 422;
+      return res.status(status).json({ error: error.message });
+    }
+    return res.status(500).json({ error: "Restore failed: " + (error instanceof Error ? error.message : "Unknown error.") });
   }
 });
 
@@ -2655,8 +2628,18 @@ app.post("/api/db/restore", (req, res) => {
         businessType: preservedBusinessType
       }
     });
+    // Keep a local recovery point before replacing active JSON or SQLite state.
+    const currentData = readDb();
+    const safetySnapshot = createLocalBackupSnapshot(
+      BACKUP_DIR,
+      generateBackupFileName(currentData.business?.name || "BillingOnHand"),
+      currentData
+    );
     writeDb(normalized);
-    res.json({ message: "Store database successfully restored and initialized!" });
+    res.json({
+      message: `Store database restored successfully. Previous data was saved as '${safetySnapshot.fileName}'.`,
+      safetyBackup: safetySnapshot
+    });
   } catch (err: any) {
     res.status(500).json({ error: "Unable to parse and load the backup file payload: " + err.message });
   }

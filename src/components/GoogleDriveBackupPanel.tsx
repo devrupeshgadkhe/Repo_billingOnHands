@@ -168,7 +168,7 @@ export const GoogleDriveBackupPanel: React.FC<GoogleDriveBackupPanelProps> = ({
   const handleRestoreFile = async (file: DriveBackupFile) => {
     const confirmed = await showConfirm({
       title: "Restore Database Backup?",
-      message: `All current invoices, stock, and ledgers will be restored from '${file.name}'. Are you sure you want to proceed?`,
+      message: `All current invoices, stock, and ledgers will be restored from '${file.name}'. A local safety snapshot of the current database is created first; if that snapshot cannot be saved, restore will not proceed. Continue?`,
       confirmText: "Yes, Restore",
       cancelText: "Cancel",
       variant: "danger"

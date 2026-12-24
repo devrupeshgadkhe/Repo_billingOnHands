@@ -15,16 +15,16 @@ Purpose: durable continuation state. Read this file and the latest entry in `doc
 - Do not mix ClinicFlow or Poultry LMS 360 into this repository.
 - User prefers substantial related end-to-end batches, direct safe commits to main, no unnecessary branches/PRs, and concise reports with exact evidence.
 
-## Latest verified checkpoint — 2026-12-23
-- Live `main` contains route extraction/test batch commit `5b203b35a6cfdef730b9582031fd43a587bc19e5` and follow-up test-isolation fix `a0381bdeddd2c9b735ea81545f8d63b54b6240e9`.
-- Pairing rate-limit Windows CI runs #521 (`51333045092`) and #524 (`51333148262`) both completed SUCCESS. Run #524 passed all 17 main steps including local security tests, TypeScript, Web/API build, Windows installer, Electron SQLite smoke and release publishing.
-- Extracted `/api/local-devices` lifecycle into `src/server/localDeviceRouter.ts`; server mounts the router with existing auth, registry, sessions, credentials and rate-limit dependencies. HTTP tests cover owner/admin authorization, unauthenticated and manager denial, invalid credentials, one-time pairing/replay, expiry, list, device-bound session and revoke/session invalidation.
-- Corrected UI visibility: Local Device Management is Owner/Admin-only, matching `requireLocalDeviceAdministration`; the prior UI displayed the section to some Managers even though the API rejected them.
-- Run #525 (`51335753872`) FAILED in the new expiry test because it incorrectly expected an empty registry after a prior test had created/revoked a device. The product behavior was correct; assertion was changed to compare against the pre-test device count. No tests were skipped or weakened.
-- Follow-up test fix commit: `a0381bdeddd2c9b735ea81545f8d63b54b6240e9`. Run #526 (`51336007698`) is queued; do not mark this route batch verified until it completes.
-- Run #525 auto-version step created tag `v1.1.254` before the test step failed; downstream installer/release publishing steps were skipped. Do not infer a successful release from that tag.
-- No production Supabase schema/data, customer data or Vercel deployment was changed. Local JSON default and opt-in SQLite remain unchanged. LAN remains loopback-only.
-- Branch protection is still disabled. Current main SHA must be re-read after Run #526 because the existing workflow automatically commits version bumps.
+## Latest verified checkpoint — 2026-12-24
+- Live `main` baseline before current backup-safety batch: `ff9e5395820d233b9f74e11ea4e1975af729f12b`.
+- Pairing/device route integration is CI-verified: Run #526 (`51336007698`) SUCCESS, all 20 workflow steps. Includes local security and route HTTP tests, TypeScript, Web/API build, Windows installer, Electron SQLite smoke, metadata and GitHub Release upload. Run #525 (`51335753872`) remains a documented failed attempt caused by a test-isolation assertion; corrected in `a0381bdeddd2c9b735ea81545f8d63b54b6240e9`, then #526 passed.
+- Latest auto-version head from Run #526: `ff9e5395820d233b9f74e11ea4e1975af729f12b` (v1.1.255).
+- Backup/restore audit found same-second backup overwrite risk, direct-to-final writes, scattered filename validation, unbounded backup reads, and no guaranteed pre-restore snapshot on either restore API.
+- Current implementation batch (CI pending): `src/server/localBackupStore.ts` adds atomic snapshot publication, collision-safe names, bounded/validated reads, safe regular-file checks and best-effort retention. Existing automated backup and both restore endpoints are integrated; restore now snapshots current JSON/SQLite state before writing. Download and restore share the validated reader. Restore UI explains the safety snapshot.
+- Added `src/server/localBackupStore.test.ts`: atomic/collision handling, path traversal and malformed-file rejection, retention, pre-restore recovery after simulated SQLite write failure, successful SQLite restore and restart persistence. Windows CI registers this test. No schema migration is needed: the existing SQLite state transaction persists restored DatabaseState; JSON remains default.
+- Current backup batch commit and CI run are pending. Do not mark verified until all Windows workflow steps pass.
+- No production Supabase schema/data, customer data or Vercel deployment changed. No production deployment. LAN remains loopback-only; SQLite remains opt-in.
+- Branch protection was previously observed disabled; do not claim protected main.
 
 ## Historical repository checkpoint (superseded by latest verified checkpoint above)
 - Default branch: `main`; latest code/release automation HEAD before this documentation batch: `8e548d51b1843198afd8de46b6ef97a6bfe4dc96`. Documentation batch then added `40a33bde` (handoff), `085524b7` (work log), and `10ea0d3e` (continuation prompt); re-read live main HEAD before the next code change.

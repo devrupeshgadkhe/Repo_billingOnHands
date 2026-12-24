@@ -2,6 +2,19 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-24 — Atomic local backup and pre-restore recovery batch (CI pending)
+
+- Re-read live handoff/work log, main HEAD, recent commits and Actions. Baseline `ff9e5395820d233b9f74e11ea4e1975af729f12b`; Run #526 (`51336007698`) SUCCESS, all 20 workflow steps. Pairing/device route batch is verified.
+- Audited local SQLite store, backup service/UI, server backup/download/restore APIs, workflow and tests. No backup-specific tests existed.
+- Found same-second backup filename overwrite risk, direct-to-final-file writes, scattered filename validation, unbounded reads, and no guaranteed pre-restore recovery snapshot for either restore API.
+- Added `src/server/localBackupStore.ts`: atomic temp-write + fsync + hard-link publication, collision-safe suffixes, strict filename validation, regular-file and 100 MB bounds, required-state validation and best-effort retention.
+- Integrated automated backups, backup download, file restore and uploaded-payload restore. Both restore endpoints now save a local recovery snapshot before `writeDb`; if snapshot creation fails, active JSON/SQLite data is not replaced.
+- Updated restore confirmation UI to explain the safety snapshot.
+- Added `src/server/localBackupStore.test.ts` for atomic/collision behavior, path traversal/malformed files, retention, recovery snapshot surviving simulated SQLite write failure, successful restore and SQLite restart persistence. Registered in Windows CI.
+- Code commit and workflow run pending; do not mark verified until CI completes. No tests weakened/skipped.
+- No Supabase production migrations, customer data, Vercel deployment or production DB changes. SQLite stays opt-in; LAN remains loopback-only.
+- Next: validate CI; then test full restore flows on JSON and SQLite in Electron before changing storage defaults.
+
 ## 2026-12-23 — Local device route integration and UI authorization alignment
 
 - Baseline main included the successful pairing-rate-limit batch (Run #524, `51333148262`) and prior Run #521 (`51333045092`); both SUCCESS.
