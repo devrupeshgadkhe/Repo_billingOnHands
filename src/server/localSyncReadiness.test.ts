@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveBootstrapSyncCursor } from "./localSyncReadiness.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  resolveBootstrapSyncCursor,
+  validateCloudSyncPullBatch,
+  readLocalSyncInbox,
+  stageCloudSyncPullBatch
+} from "./localSyncReadiness.ts";
 
 test("uses the nested bootstrap sequence as the initial pull cursor", () => {
   assert.equal(resolveBootstrapSyncCursor(0, { bootstrap: { syncSeq: 42 } }), 42);
@@ -27,7 +35,6 @@ test("normalizes an invalid local cursor to zero", () => {
   assert.equal(resolveBootstrapSyncCursor(Number.POSITIVE_INFINITY, undefined), 0);
 });
 
-import { validateCloudSyncPullBatch } from "./localSyncReadiness.ts";
 
 const validChange = (syncSeq: number, overrides: Record<string, unknown> = {}) => ({
   syncSeq,
@@ -142,4 +149,73 @@ test("rejects unsupported operations and oversized pull pages", () => {
   }, 1);
   assert.equal(oversized.valid, false);
   assert.equal(oversized.errorCode, "PULL_BATCH_TOO_LARGE");
+});
+
+
+function withInboxDir(run: (directory: string) => void): void {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "boh-sync-inbox-"));
+  try {
+    run(directory);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("stages remote pull changes durably and deduplicates repeated sequence pages", () => {
+  withInboxDir(directory => {
+    const first = validChange(11) as ReturnType<typeof validChange>;
+    assert.equal(stageCloudSyncPullBatch(directory, [first], "2026-12-24T10:00:00.000Z"), 1);
+    assert.equal(stageCloudSyncPullBatch(directory, [first], "2026-12-24T10:01:00.000Z"), 0);
+    const inbox = readLocalSyncInbox(directory);
+    assert.equal(inbox.length, 1);
+    assert.equal(inbox[0]?.syncSeq, 11);
+    assert.equal(inbox[0]?.status, "pending");
+    assert.equal(inbox[0]?.receivedAt, "2026-12-24T10:00:00.000Z");
+  });
+});
+
+test("refuses to overwrite an already staged sequence with different cloud content", () => {
+  withInboxDir(directory => {
+    stageCloudSyncPullBatch(directory, [validChange(12) as ReturnType<typeof validChange>]);
+    assert.throws(
+      () => stageCloudSyncPullBatch(directory, [validChange(12, { payload: { id: "tampered" } }) as ReturnType<typeof validChange>]),
+      /changed content/
+    );
+    assert.equal(readLocalSyncInbox(directory).length, 1);
+  });
+});
+
+test("fails closed when the local sync inbox is corrupt", () => {
+  withInboxDir(directory => {
+    fs.writeFileSync(path.join(directory, "sync-inbox.json"), "{broken", "utf8");
+    assert.throws(() => readLocalSyncInbox(directory), /corrupt/);
+  });
+});
+
+test("rejects remote pull changes with invalid identifiers or timestamps", () => {
+  for (const overrides of [
+    { entityId: "bad\\u0000id" },
+    { entityType: "UpperCase" },
+    { occurredAt: "not-a-date" }
+  ]) {
+    const result = validateCloudSyncPullBatch(0, {
+      afterSeq: 0,
+      latestSeq: 1,
+      hasMore: false,
+      changes: [validChange(1, overrides)]
+    });
+    assert.equal(result.valid, false);
+    assert.equal(result.nextSeq, 0);
+  }
+});
+
+test("rejects pull pages whose serialized payload exceeds the 2 MB safety bound", () => {
+  const result = validateCloudSyncPullBatch(0, {
+    afterSeq: 0,
+    latestSeq: 1,
+    hasMore: false,
+    changes: [validChange(1, { payload: { blob: "x".repeat(2 * 1024 * 1024) } })]
+  });
+  assert.equal(result.valid, false);
+  assert.equal(result.errorCode, "PULL_BATCH_TOO_LARGE");
 });
