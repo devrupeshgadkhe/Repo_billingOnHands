@@ -125,3 +125,43 @@ test("cloud startup rejects database owners and schema or database creators", as
     );
   }
 });
+
+
+test("cloud sync endpoints have isolated request size limits", async () => {
+  const application = createCloudApplication(config);
+  const server = createServer(application.app);
+  try {
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const baseUrl = "http://127.0.0.1:" + address.port;
+    const tenantId = "10000000-0000-0000-0000-000000000001";
+    const shopId = "20000000-0000-0000-0000-000000000001";
+
+    const bootstrap = await fetch(baseUrl + `/api/v2/tenants/${tenantId}/shops/${shopId}/sync/bootstrap`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ snapshot: { legacyNotes: "x".repeat(1_100_000) } })
+    });
+    assert.equal(bootstrap.status, 401, "a 1.1 MB bootstrap body must reach session authorization under the 50 MB endpoint limit");
+
+    const push = await fetch(baseUrl + `/api/v2/tenants/${tenantId}/shops/${shopId}/sync/push`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload: "x".repeat(2 * 1024 * 1024 + 1) })
+    });
+    assert.equal(push.status, 413, "incremental push bodies must be capped at 2 MB");
+
+    const ordinary = await fetch(baseUrl + "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier: "owner", password: "x".repeat(1_100_000) })
+    });
+    assert.equal(ordinary.status, 413, "ordinary Cloud API bodies must retain the 1 MB limit");
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close(error => error ? reject(error) : resolve())
+    );
+    await application.close();
+  }
+});
