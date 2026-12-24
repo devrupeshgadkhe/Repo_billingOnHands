@@ -67,8 +67,8 @@ VALUES
 
 INSERT INTO public.sync_change_log(tenant_id, shop_id, sync_seq, entity_type, entity_id, operation, payload)
 VALUES
-  ('91000000-0000-0000-0000-000000000001','93000000-0000-0000-0000-000000000003',1,'item','local-item','upsert','{}'::jsonb),
-  ('92000000-0000-0000-0000-000000000002','94000000-0000-0000-0000-000000000004',1,'item','remote-item','upsert','{}'::jsonb);
+  ('91000000-0000-0000-0000-000000000001','93000000-0000-0000-0000-000000000003',1,'item','local-item','upsert','{"sku":"LOCAL-ONLY"}'::jsonb),
+  ('92000000-0000-0000-0000-000000000002','94000000-0000-0000-0000-000000000004',1,'item','remote-item','upsert','{"sku":"REMOTE-ONLY"}'::jsonb);
 
 INSERT INTO public.shop_sync_snapshots(tenant_id, shop_id, client_id, device_id, source_checksum, payload, sync_seq_at_snapshot)
 VALUES
@@ -153,6 +153,35 @@ BEGIN
   IF visible_rows <> 1 THEN
     RAISE EXCEPTION 'Remote shop must read exactly its own verified snapshot metadata, got % rows', visible_rows;
   END IF;
+
+  -- Entity-specific inbound review metadata and payload remain tenant/shop isolated.
+  SELECT count(*) INTO visible_rows
+  FROM public.sync_change_log
+  WHERE entity_type = 'item'
+    AND entity_id = 'remote-item'
+    AND operation = 'upsert'
+    AND payload = '{"sku":"REMOTE-ONLY"}'::jsonb;
+  IF visible_rows <> 1 THEN
+    RAISE EXCEPTION 'Remote shop must read exactly its own item delta metadata and payload, got %', visible_rows;
+  END IF;
+
+  PERFORM set_config('app.shop_id','93000000-0000-0000-0000-000000000003',true);
+  SELECT count(*) INTO visible_rows
+  FROM public.sync_change_log
+  WHERE entity_type = 'item' AND entity_id = 'remote-item';
+  IF visible_rows <> 0 THEN
+    RAISE EXCEPTION 'Cross-shop item delta metadata or payload leaked, got % rows', visible_rows;
+  END IF;
+
+  PERFORM set_config('app.tenant_id','91000000-0000-0000-0000-000000000001',true);
+  SELECT count(*) INTO visible_rows
+  FROM public.sync_change_log
+  WHERE entity_type = 'item' AND entity_id = 'local-item';
+  IF visible_rows <> 0 THEN
+    RAISE EXCEPTION 'Local-only tenant unexpectedly read item delta metadata or payload, got % rows', visible_rows;
+  END IF;
+  PERFORM set_config('app.tenant_id','92000000-0000-0000-0000-000000000002',true);
+  PERFORM set_config('app.shop_id','94000000-0000-0000-0000-000000000004',true);
 
   -- Pull acknowledgements may advance only the active remote device cursor.
   UPDATE public.client_sync_devices
