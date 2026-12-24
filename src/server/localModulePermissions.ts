@@ -16,6 +16,7 @@ export interface LocalPermissionActor {
 export interface LocalPermissionRequirement {
   module: LocalPermissionModule;
   action: LocalPermissionAction;
+  ownerAdminOnly?: boolean;
 }
 
 function operationFor(method: string, path: string): LocalPermissionAction {
@@ -62,8 +63,27 @@ export function resolveLocalPermissionRequirement(
     module = invoiceType.startsWith("purchase") ? "purchases" : "sales";
   }
 
-  if (!module) return null;
-  return { module, action: operationFor(upperMethod, normalized) };
+  const ownerAdminOnly = [
+    /^\\/ai\\/engine-signature$/,
+    /^\\/ai\\/quota-status$/,
+    /^\\/scanner\\/status$/,
+    /^\\/munimji\\/status$/,
+    /^\\/munimji\\/test-keys$/,
+    /^\\/server-info$/
+  ].some((pattern) => pattern.test(normalized));
+
+  if (/^\\/ai\\/parse-invoice$/.test(normalized) || /^\\/scanner\\/parse-bill$/.test(normalized)) {
+    module = "purchases";
+  } else if (/^\\/ai\\/parse-items-list$/.test(normalized)) {
+    module = "items";
+  }
+
+  if (!module && !ownerAdminOnly) return null;
+  return {
+    module: module || "settings",
+    action: operationFor(upperMethod, normalized),
+    ...(ownerAdminOnly ? { ownerAdminOnly: true } : {})
+  };
 }
 
 export function hasLocalModulePermission(
@@ -73,6 +93,7 @@ export function hasLocalModulePermission(
   if (!actor || typeof actor.role !== "string") return false;
   const role = actor.role.trim().toLowerCase();
   if (role === "owner" || role === "admin") return true;
+  if (requirement.ownerAdminOnly) return false;
   const modules = actor.permissions;
   if (!modules || typeof modules !== "object") return false;
   const modulePermissions = modules[requirement.module];
