@@ -7,6 +7,9 @@ on:
       - main
     paths:
       - "src/server/cloud/**"
+      - "server.ts"
+      - "src/server/installSetupPolicy.ts"
+      - "src/server/installSetupPolicy.test.ts"
       - "src/server/localSyncReadiness.ts"
       - "src/server/localSyncReadiness.test.ts"
       - "scripts/verify-enrollment-and-sync-e2e.ts"
@@ -23,6 +26,9 @@ on:
       - "scripts/migrationHistory.test.ts"
       - "scripts/migrate-supabase.ts"
       - "src/server/cloud/**"
+      - "server.ts"
+      - "src/server/installSetupPolicy.ts"
+      - "src/server/installSetupPolicy.test.ts"
       - "src/server/localSyncReadiness.ts"
       - "src/server/localSyncReadiness.test.ts"
       - "scripts/verify-enrollment-and-sync-e2e.ts"
@@ -133,6 +139,9 @@ jobs:
 
       - name: Run migration history reconciliation safety tests
         run: npx tsx --test scripts/migrationHistory.test.ts
+
+      - name: Run first-run owner credential replacement policy tests
+        run: npx tsx --test src/server/installSetupPolicy.test.ts
 
       - name: Run local-to-cloud sync cursor regression tests
         run: npx tsx --test src/server/localSyncReadiness.test.ts
