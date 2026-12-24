@@ -354,9 +354,9 @@ test("round-trips every currently supported business mode through JSON-to-SQLite
       offers: [{ id: `${mode.id}-offer`, enabled: true }],
       tables: mode.id === "restaurant" ? [{ id: "table-1", tableNumber: "1", status: "available" }] : [],
       serviceJobs: mode.id === "service_center" ? [{ id: "job-1", status: "received", lines: [] }] : [],
-      liquorShop: ["liquor_shop", "wine_shop"].includes(mode.id)
-        ? { products: [{ id: "bottle-1", stockBottles: 12 }], stockMovements: [], dailyClosings: [] }
-        : undefined
+      ...(["liquor_shop", "wine_shop"].includes(mode.id)
+        ? { liquorShop: { products: [{ id: "bottle-1", stockBottles: 12 }], stockMovements: [], dailyClosings: [] } }
+        : {})
     };
     const original = JSON.stringify(state, null, 2);
     fs.writeFileSync(paths.legacyJsonPath, original, "utf8");
