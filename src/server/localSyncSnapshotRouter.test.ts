@@ -206,3 +206,32 @@ test("cannot advance the cloud cursor without a fresh authenticated snapshot pre
     assert.equal((await response.json()).code, "SNAPSHOT_PREVIEW_REQUIRED");
   });
 });
+
+
+test("blocks snapshot restore preview when the local outbox is corrupt", async () => {
+  let cloudCalled = false;
+  const fetchImpl: typeof fetch = async () => {
+    cloudCalled = true;
+    return new Response("{}", { status: 200 });
+  };
+  await withRouter(async (baseUrl, directory) => {
+    fs.writeFileSync(path.join(directory, "sync-outbox.json"), "{broken", "utf8");
+    const response = await fetch(`${baseUrl}/snapshot-preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "owner@example.test", password: "test-password" })
+    });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json() as Record<string, unknown>).code, "LOCAL_OUTBOX_CORRUPT");
+    assert.equal(cloudCalled, false);
+  }, { fetchImpl });
+});
+
+test("reports corrupt local outbox as unavailable sync status instead of an empty queue", async () => {
+  await withRouter(async (baseUrl, directory) => {
+    fs.writeFileSync(path.join(directory, "sync-outbox.json"), "{broken", "utf8");
+    const response = await fetch(`${baseUrl}/status`);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json() as Record<string, unknown>).code, "SYNC_OUTBOX_CORRUPT");
+  });
+});
