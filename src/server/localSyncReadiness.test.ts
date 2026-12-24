@@ -209,12 +209,12 @@ test("rejects remote pull changes with invalid identifiers or timestamps", () =>
   }
 });
 
-test("rejects pull pages whose serialized payload exceeds the 2 MB safety bound", () => {
+test("rejects pull pages whose serialized payload exceeds the 20 MB safety bound", () => {
   const result = validateCloudSyncPullBatch(0, {
     afterSeq: 0,
     latestSeq: 1,
     hasMore: false,
-    changes: [validChange(1, { payload: { blob: "x".repeat(2 * 1024 * 1024) } })]
+    changes: [validChange(1, { payload: { blob: "x".repeat(20 * 1024 * 1024) } })]
   });
   assert.equal(result.valid, false);
   assert.equal(result.errorCode, "PULL_BATCH_TOO_LARGE");
