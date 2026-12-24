@@ -1,3 +1,11 @@
+## 2026-12-24 — Cloud Sync and Developer Portal employee authorization (CI pending)
+
+- Unit tests in `src/server/localModulePermissions.test.ts` assert all 9 local Cloud Sync routes and Developer Portal status/claim/unlock routes are Owner/Admin-only; Manager/Cashier denied even with Settings view/create/update.
+- Electron smoke test in `scripts/electron-smoke-test.cjs` asserts employee 403 for Cloud Sync status, outbox, bootstrap package, sync-now, license activation, Developer status, claim-admin and unlock.
+- Source commits: `fc4c70060b46897a9946bdc9ea70c6a25f5a1046`, `a38aad3a268866601eb798719a54d22e73b5fd4e`, `bd5c80d73081f51e54fe79b6bb98e3d91dbfd90f`.
+- Windows #577 (`51563645678`) PENDING; Cloud workflow run not yet listed at first poll. Latest source `bd5c80d73081f51e54fe79b6bb98e3d91dbfd90f`. Do not call complete until both workflows pass.
+- No DB migrations or production data/deployment changes. LAN remains loopback-only. Quotations untouched.
+
 ## 2026-12-24 — Employee access controls for AI diagnostics and LAN discovery (CI pending)
 
 - `src/server/localModulePermissions.test.ts`: AI invoice scanner routes require `purchases.create`; catalog parser requires `items.create`; AI diagnostics, Munimji key-pool status/testing and LAN discovery are Owner/Admin-only. Manager/Cashier must be denied even with ordinary Settings permissions.
