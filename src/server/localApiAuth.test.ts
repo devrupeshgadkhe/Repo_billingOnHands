@@ -79,10 +79,18 @@ test("local API gate protects business routes while retaining only exact public 
 });
 
 
-test("developer control-plane routes use their own credentials, not a store-owner session", async () => {
+test("developer control-plane routes require a local owner session and their own developer token", async () => {
   const app = express();
-  const requireSession: RequestHandler = (_req, res) =>
-    res.status(401).json({ error: "A valid local session is required." });
+  const localOwnerToken = "sess_" + "d".repeat(64);
+  const requireSession: RequestHandler = (req, res, next) => {
+    const bearer = extractLocalSessionToken(req.get("Authorization"), null);
+    const cookie = readLocalSessionCookie(req.get("Cookie"));
+    if ((bearer || cookie) !== localOwnerToken) {
+      return res.status(401).json({ error: "A valid local session is required." });
+    }
+    res.locals.localSessionUser = { username: "owner", role: "owner" };
+    return next();
+  };
   app.use("/api", createLocalApiAuthenticationGate(requireSession));
   app.get("/api/enrollment/status", (_req, res) => res.json({ requiresFirstRunClaim: true }));
   app.post("/api/enrollment/claim-admin", (_req, res) => res.status(201).json({ claimed: true }));
@@ -102,14 +110,17 @@ test("developer control-plane routes use their own credentials, not a store-owne
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Test server did not bind.");
     const base = `http://127.0.0.1:${address.port}`;
+    const ownerCookie = { Cookie: `boh_local_session=${localOwnerToken}` };
 
-    assert.equal((await fetch(base + "/api/enrollment/status")).status, 200);
-    assert.equal((await fetch(base + "/api/enrollment/claim-admin", { method: "POST" })).status, 201);
-    assert.equal((await fetch(base + "/api/enrollment/customers")).status, 401);
+    assert.equal((await fetch(base + "/api/enrollment/status")).status, 401);
+    assert.equal((await fetch(base + "/api/enrollment/status", { headers: ownerCookie })).status, 200);
+    assert.equal((await fetch(base + "/api/enrollment/claim-admin", { method: "POST" })).status, 401);
+    assert.equal((await fetch(base + "/api/enrollment/claim-admin", { method: "POST", headers: ownerCookie })).status, 201);
+    assert.equal((await fetch(base + "/api/enrollment/customers", { headers: ownerCookie })).status, 401);
     assert.equal((await fetch(base + "/api/enrollment/customers", {
-      headers: { Authorization: "Bearer developer-session" }
+      headers: { ...ownerCookie, Authorization: "Bearer developer-session" }
     })).status, 200);
-    assert.equal((await fetch(base + "/api/developer/unlock", { method: "POST" })).status, 200);
+    assert.equal((await fetch(base + "/api/developer/unlock", { method: "POST", headers: ownerCookie })).status, 200);
     assert.equal((await fetch(base + "/api/items")).status, 401);
     assert.equal((await fetch(base + "/api/enrollmentish")).status, 401);
   } finally {
