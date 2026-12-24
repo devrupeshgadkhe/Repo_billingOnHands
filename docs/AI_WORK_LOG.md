@@ -493,3 +493,46 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Cloud Authentication PostgreSQL Integration #627 / run `51588598726`: SUCCESS on PostgreSQL 15 and 16; schema/RLS/tenant isolation, sync concurrency, snapshot tests, cloud browser workflows, local desktop-to-cloud E2E, stock/catalog and auth integration passed.
 - New Vercel preview deployment `dpl_5UmGW5yhW1Uy5AMDHxXVwq3RqYLC` is READY at `https://billing-on-hands-cloud-lqb5dskkj-rpgadkhe123-2119.vercel.app`, target preview only. No production deployment.
 - Draft PR #34 remains open and unmerged. Main remains `3587791ae10f3af6df7d27075114386b54548f62`. Readiness percentages remain unchanged until safe merge.
+
+
+## 2026-12-24 — Local backup/restore preserves Cloud Sync inbox and outbox
+
+**Baseline / scope**
+- Re-read handoff and work log; audited the existing backup store/router, manual backup endpoint, automated backup + Drive export, JSON/SQLite persistence, sync sidecar files, and tests.
+- Work is on draft PR #34 branch `safety/outbox-corruption-guard-20261224` in the original repository. Main remains `3587791ae10f3af6df7d27075114386b54548f62`. No Quotations changes.
+- Found backups contained business state but omitted `sync-inbox.json` and `sync-outbox.json`; restore could replace the business DB without preserving queued sync changes.
+
+**Implementation**
+- Added a versioned SHA-256 protected sidecar bundle with exact client/device/tenant/shop identity.
+- Bundle includes validated outbox and inbox records only. It excludes credentials, entitlement signatures, cloud endpoint/device config and current sync cursor.
+- Restore requires exact identity match, merges by mutation ID and cloud sequence, rejects changed content, preserves current conflict/rejected outbox states, and never downgrades acknowledged mutations to pending.
+- Manual JSON export, automated snapshots and Google Drive payload now include the sync queue bundle.
+- Backup file restore and uploaded JSON restore both pre-validate queue compatibility before business DB writes. Pre-restore safety backup contains current queues. If queue application fails, sidecar writes roll back and the router attempts to restore previous business state.
+- Settings UI explains identity constraints and reports reconciled queue counts.
+- Inbox reads reject symlink/non-regular/oversized files; size error now correctly says 50 MB.
+
+**Tests**
+- Added bundle validation, checksum tampering, idempotent merge, foreign identity, duplicate sequence conflict and legacy compatibility tests.
+- Added JSON and SQLite restore integration tests, uploaded JSON restore test, foreign-device no-write test, and business DB rollback test when queue application fails.
+- Added backup file reader rejection for invalid embedded sidecar metadata, plus inbox symlink and oversized file tests.
+- Registered new tests in Cloud Frontend Validation and Windows Electron workflow. Windows workflow is push-only and intentionally not run from this draft PR branch due automated version/tag/release side effects.
+
+**Major commits**
+- `737556bf70090b8c2b8d10adc49a112f74372014` — identity-bound sidecar backup module.
+- `61e4f4e22591136088feb0db04fc18659ee8f67b` — backup router integration.
+- `9ce66439abec5078cf150cdcff3579c17b815c4a` — automated backups and Drive payload.
+- `a971d944a9450046b28b23b5a96584cb844f9ce3` — immutable queue conflict handling.
+- `00b6dbc0f5a3b1c816f4f2dc066eeba83ba705bc` — embedded sidecar validation.
+- `1ee4447db0c8535be67affccfd4d66f8f754c87f` — inbox lstat/size guard.
+- `a130d75c350708e266b35f08d6c349a8edc00a26` — manual JSON export.
+- `486006dc30b4fccc54db2580e4e686072cade188` — Settings UX.
+- `72ada0cfe00574a00e48c11b042af5eb0499da64` / `7a6b8be5542ed878db9e91b8fee04db6926c25db` / `204593186b8705213786d86d75e26a154baec3ca` — JSON/SQLite, upload restore, rollback and corruption tests.
+- Cloud CI registration: `e03e44428680c34d1138d464486b3ffbecd6d518`; Windows test registration: `bb9f6f8b7ba3bfdbf6de50a688293f9671d27aef`.
+
+**CI / safety**
+- CI is pending for final branch head; no success claim until the full Cloud Frontend workflow passes.
+- No production database/customer data, SQL schema/migration, Supabase, Vercel Production, DNS, secrets or LAN changes. LAN remains loopback-only.
+- No readiness increase pending CI and merge.
+
+**Next**
+- After verification, continue read-only entity-specific inbound delta review/validation; keep live apply disabled until invoice/payment/stock accounting invariants and replay/rollback tests are proven.
