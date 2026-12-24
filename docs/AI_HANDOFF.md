@@ -1,4 +1,4 @@
-# Latest continuation — 2026-12-24: Fail-closed local sync outbox protection (validation pending)
+# Latest continuation — 2026-12-24: Fail-closed local sync outbox protection (CI verified; draft PR open)
 
 - Repository remains `devrupeshgadkhe/Repo_billingOnHands`; no scratch repository. This safety batch is on `safety/outbox-corruption-guard-20261224`, based on live main `3587791ae10f3af6df7d27075114386b54548f62`. It is not merged to main yet.
 - New Vercel project `billing-on-hands-cloud` was created and linked to the original repository's `main`; project ID `prj_rOTD5XrKrcTrB3g7tRiVHy04ZOYk`. Creation used link-only mode; no deployment, domains, environment variables, secrets, Supabase or production settings were changed. It is in the same Hobby team, so it does not bypass the existing team/account build-rate limit. Git pushes to main would be eligible for production deployment; do not merge this batch until the no-production-deploy constraint is addressed/approved.
@@ -15,9 +15,15 @@
   - `c1c2aff123459911824fa9af9750f4441639fa98` — CI registration for local queue tests.
   - `6927a3c028ea63b835969b21a31b3e2f967ab0d7` — use lstat and reject symlink/non-regular outbox files; only ENOENT is treated as an absent queue.
   - `85e84e55c93b6754e0644acca399a2bff69be207` — symlinked-outbox regression test.
-- Tests are authored but not yet CI-verified. Do not claim success until PR workflow completes. No DB schema/migration, production data, Supabase, LAN, or production deployment changed. LAN remains loopback-only. Quotations untouched.
+- CI verified for source SHA `0292527163a4535e1467060e343bf2216efdf68d`:
+  - Cloud Frontend Validation #444 / run `51588598691`: SUCCESS. TypeScript, developer-session tests, snapshot restore route tests, new local outbox/inbox tests, Cloud API unit suite, local/cloud builds, Vercel and Cloud API bundles, browser E2E all passed.
+  - Cloud Authentication PostgreSQL Integration #627 / run `51588598726`: SUCCESS on PostgreSQL 15 and 16. Complete schema runner, tenant/RLS isolation, sync entitlement and concurrency, snapshot tests, cloud business browser E2E, local desktop-to-cloud orchestration E2E, tenant/shop discovery, catalog/stock, restaurant lifecycle and real PostgreSQL auth integration passed.
+  - Draft PR #34 remains open and unmerged: `https://github.com/devrupeshgadkhe/Repo_billingOnHands/pull/34`. The current main remains `3587791ae10f3af6df7d27075114386b54548f62`.
+  - New Vercel preview deployment `dpl_5UmGW5yhW1Uy5AMDHxXVwq3RqYLC` is READY at `https://billing-on-hands-cloud-lqb5dskkj-rpgadkhe123-2119.vercel.app`; target is preview (`null`), not production. No production deployment occurred. Existing old Vercel project checks still show `build-rate-limit`.
+  - Windows Electron #646 / run `51586681910`: SUCCESS on application source SHA `d950a59a94e73826315347136bac0597228b22e0`; auto-version commit advanced main to v1.1.299.
+- No DB schema/migration, production data, Supabase, LAN, or production deployment changed. LAN remains loopback-only. Quotations untouched.
 - Readiness remains unchanged until CI passes: Local 70%, Cloud 60%, LAN 0%, Production Operations 30%, Client Delivery 68%, Overall 53%. This is a safety hardening candidate, not a verified delivery capability increase.
-- Next: create a draft PR solely to trigger full Cloud Frontend Validation without merging; inspect CI results and correct any failures. After verification, decide whether a merge is safe only after ensuring the new Git-linked Vercel project cannot deploy to production without explicit approval. Then continue entity-specific inbound delta review/apply with invoice/payment/stock invariants and conflict/replay/backup tests. Keep auto-apply disabled.
+- Next: configure and verify a production-deployment gate on the new Vercel project so routine main pushes cannot release production without explicit approval. Only then merge PR #34. After that, continue entity-specific inbound delta review/apply with invoice/payment/stock invariants and conflict/replay/backup tests. Keep auto-apply disabled.
 
 ---
 
