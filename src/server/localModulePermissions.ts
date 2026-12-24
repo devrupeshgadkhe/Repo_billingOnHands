@@ -3,7 +3,8 @@ import type { RequestHandler } from "express";
 export type LocalPermissionModule =
   | "items" | "parties" | "tables" | "godowns" | "offers"
   | "quotations" | "sales" | "purchases" | "challans"
-  | "transactions" | "reports" | "liquor_rate_cards" | "liquor_daily_closing";
+  | "transactions" | "reports" | "dashboard" | "access_control" | "settings"
+  | "liquor_rate_cards" | "liquor_daily_closing";
 
 export type LocalPermissionAction = "view" | "create" | "update" | "delete";
 
