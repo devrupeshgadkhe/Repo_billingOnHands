@@ -17,6 +17,34 @@ test("maps local business routes to their module and HTTP capability", () => {
   assert.deepEqual(resolveLocalPermissionRequirement("POST", "/transactions"), { module: "transactions", action: "create" });
 });
 
+test("classifies AI parsers by the business capability they serve", () => {
+  assert.deepEqual(resolveLocalPermissionRequirement("POST", "/ai/parse-invoice"), { module: "purchases", action: "create" });
+  assert.deepEqual(resolveLocalPermissionRequirement("POST", "/scanner/parse-bill"), { module: "purchases", action: "create" });
+  assert.deepEqual(resolveLocalPermissionRequirement("POST", "/ai/parse-items-list"), { module: "items", action: "create" });
+});
+
+test("marks AI diagnostics, Munimji key diagnostics and LAN discovery as owner/admin-only", () => {
+  for (const [method, path] of [
+    ["GET", "/ai/engine-signature"],
+    ["GET", "/ai/quota-status"],
+    ["GET", "/scanner/status"],
+    ["GET", "/munimji/status"],
+    ["POST", "/munimji/test-keys"],
+    ["GET", "/server-info"]
+  ]) {
+    assert.deepEqual(resolveLocalPermissionRequirement(method, path), {
+      module: "settings",
+      action: method === "GET" ? "view" : "create",
+      ownerAdminOnly: true
+    });
+  }
+  const requirement = resolveLocalPermissionRequirement("GET", "/munimji/status")!;
+  assert.equal(hasLocalModulePermission({ role: "owner", permissions: {} }, requirement), true);
+  assert.equal(hasLocalModulePermission({ role: "admin", permissions: {} }, requirement), true);
+  assert.equal(hasLocalModulePermission({ role: "manager", permissions: { settings: { view: true } } }, requirement), false);
+  assert.equal(hasLocalModulePermission({ role: "cashier", permissions: { settings: { view: true } } }, requirement), false);
+});
+
 test("invoice capabilities follow sale or purchase type, including delete lookup", () => {
   assert.deepEqual(resolveLocalPermissionRequirement("POST", "/invoices", { type: "purchase_return" }), { module: "purchases", action: "create" });
   assert.deepEqual(resolveLocalPermissionRequirement("POST", "/invoices", { type: "sale" }), { module: "sales", action: "create" });
