@@ -163,7 +163,7 @@ function withInboxDir(run: (directory: string) => void): void {
 
 test("stages remote pull changes durably and deduplicates repeated sequence pages", () => {
   withInboxDir(directory => {
-    const first = validChange(11) as ReturnType<typeof validChange>;
+    const first = validChange(11) as Parameters<typeof stageCloudSyncPullBatch>[1][number];
     assert.equal(stageCloudSyncPullBatch(directory, [first], "2026-12-24T10:00:00.000Z"), 1);
     assert.equal(stageCloudSyncPullBatch(directory, [first], "2026-12-24T10:01:00.000Z"), 0);
     const inbox = readLocalSyncInbox(directory);
@@ -176,9 +176,9 @@ test("stages remote pull changes durably and deduplicates repeated sequence page
 
 test("refuses to overwrite an already staged sequence with different cloud content", () => {
   withInboxDir(directory => {
-    stageCloudSyncPullBatch(directory, [validChange(12) as ReturnType<typeof validChange>]);
+    stageCloudSyncPullBatch(directory, [validChange(12) as Parameters<typeof stageCloudSyncPullBatch>[1][number]]);
     assert.throws(
-      () => stageCloudSyncPullBatch(directory, [validChange(12, { payload: { id: "tampered" } }) as ReturnType<typeof validChange>]),
+      () => stageCloudSyncPullBatch(directory, [validChange(12, { payload: { id: "tampered" } }) as Parameters<typeof stageCloudSyncPullBatch>[1][number]]),
       /changed content/
     );
     assert.equal(readLocalSyncInbox(directory).length, 1);
@@ -194,7 +194,7 @@ test("fails closed when the local sync inbox is corrupt", () => {
 
 test("rejects remote pull changes with invalid identifiers or timestamps", () => {
   for (const overrides of [
-    { entityId: "bad\\u0000id" },
+    { entityId: "bad\u0000id" },
     { entityType: "UpperCase" },
     { occurredAt: "not-a-date" }
   ]) {
