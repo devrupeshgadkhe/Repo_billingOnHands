@@ -1468,9 +1468,8 @@ function writeDb(data: DatabaseState) {
     if (isSqliteLocalStorageEnabled()) getLocalSqliteStore().write(state);
     else fs.writeFileSync(DB_PATH, JSON.stringify(state, null, 2), "utf8");
   };
-  let previousData: DatabaseState | null = null;
   try {
-    previousData = readDb();
+    const previousData = readDb();
     persist(data);
     try {
       // Cloud-plan writes are durably queued as entity-level mutations. If queue
