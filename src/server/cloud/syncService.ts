@@ -757,7 +757,8 @@ export async function pushSyncBatchInTransaction(
           mutationId: m.mutationId,
           status: "conflict",
           syncSeq: null,
-          errorCode: "VERSION_CONFLICT"
+          errorCode: "VERSION_CONFLICT",
+          version: serverVersion
         });
         continue;
       }
