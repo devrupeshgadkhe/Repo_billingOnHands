@@ -162,7 +162,9 @@ class MockSyncPool implements CloudPgPool {
           };
         }
         if (q.startsWith("DELETE FROM public.idempotency_keys")) {
-          state.idempotency.delete(String(values[2]));
+          if (!q.includes("expires_at <= clock_timestamp()")) {
+            state.idempotency.delete(String(values[2]));
+          }
           return { rows: [], rowCount: 0 };
         }
         if (q.startsWith("INSERT INTO public.idempotency_keys")) {
