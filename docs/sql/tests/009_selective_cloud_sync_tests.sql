@@ -54,6 +54,27 @@ VALUES
   ('91000000-0000-0000-0000-000000000001','93000000-0000-0000-0000-000000000003',4),
   ('92000000-0000-0000-0000-000000000002','94000000-0000-0000-0000-000000000004',9);
 
+-- Seed one row in every sync table governed by the shared forced-RLS policy.
+INSERT INTO public.client_sync_devices(tenant_id, shop_id, client_id, device_id, device_name, platform)
+VALUES
+  ('91000000-0000-0000-0000-000000000001','93000000-0000-0000-0000-000000000003','CLIENT-LOCAL-001','DEV-LOCAL-RLS','Local Device','desktop'),
+  ('92000000-0000-0000-0000-000000000002','94000000-0000-0000-0000-000000000004','CLIENT-REMOTE-001','DEV-REMOTE-RLS','Remote Device','desktop');
+
+INSERT INTO public.sync_inbox(tenant_id, shop_id, client_id, device_id, mutation_id, entity_type, entity_id, operation, payload_hash, status)
+VALUES
+  ('91000000-0000-0000-0000-000000000001','93000000-0000-0000-0000-000000000003','CLIENT-LOCAL-001','DEV-LOCAL-RLS','mutation-local-rls-0001','item','local-item','upsert',repeat('a',64),'applied'),
+  ('92000000-0000-0000-0000-000000000002','94000000-0000-0000-0000-000000000004','CLIENT-REMOTE-001','DEV-REMOTE-RLS','mutation-remote-rls-0001','item','remote-item','upsert',repeat('b',64),'applied');
+
+INSERT INTO public.sync_change_log(tenant_id, shop_id, sync_seq, entity_type, entity_id, operation, payload)
+VALUES
+  ('91000000-0000-0000-0000-000000000001','93000000-0000-0000-0000-000000000003',1,'item','local-item','upsert','{}'::jsonb),
+  ('92000000-0000-0000-0000-000000000002','94000000-0000-0000-0000-000000000004',1,'item','remote-item','upsert','{}'::jsonb);
+
+INSERT INTO public.shop_sync_snapshots(tenant_id, shop_id, client_id, device_id, source_checksum, payload, sync_seq_at_snapshot)
+VALUES
+  ('91000000-0000-0000-0000-000000000001','93000000-0000-0000-0000-000000000003','CLIENT-LOCAL-001','DEV-LOCAL-RLS',repeat('c',64),'{}'::jsonb,1),
+  ('92000000-0000-0000-0000-000000000002','94000000-0000-0000-0000-000000000004','CLIENT-REMOTE-001','DEV-REMOTE-RLS',repeat('d',64),'{}'::jsonb,1);
+
 SET LOCAL ROLE billing_app_runtime;
 SELECT set_config('app.user_id','95000000-0000-0000-0000-000000000005',true);
 SELECT set_config('app.tenant_id','92000000-0000-0000-0000-000000000002',true);
@@ -62,6 +83,7 @@ SELECT set_config('app.shop_id','94000000-0000-0000-0000-000000000004',true);
 DO $sync_rls$
 DECLARE
   visible_rows integer;
+  table_name text;
 BEGIN
   SELECT count(*) INTO visible_rows FROM public.sync_shop_watermarks;
   IF visible_rows <> 1 THEN
@@ -88,6 +110,39 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
+
+  -- All sync tables must expose exactly the active remote shop's row only.
+  PERFORM set_config('app.tenant_id','92000000-0000-0000-0000-000000000002',true);
+  PERFORM set_config('app.shop_id','94000000-0000-0000-0000-000000000004',true);
+  FOREACH table_name IN ARRAY ARRAY[
+    'client_sync_devices',
+    'sync_shop_watermarks',
+    'sync_inbox',
+    'sync_change_log',
+    'shop_sync_snapshots'
+  ]
+  LOOP
+    EXECUTE format('SELECT count(*) FROM public.%I', table_name) INTO visible_rows;
+    IF visible_rows <> 1 THEN
+      RAISE EXCEPTION 'Remote shop must see exactly one own row in %, got %', table_name, visible_rows;
+    END IF;
+
+    PERFORM set_config('app.shop_id','93000000-0000-0000-0000-000000000003',true);
+    EXECUTE format('SELECT count(*) FROM public.%I', table_name) INTO visible_rows;
+    IF visible_rows <> 0 THEN
+      RAISE EXCEPTION 'Cross-shop rows leaked from %, got %', table_name, visible_rows;
+    END IF;
+
+    PERFORM set_config('app.tenant_id','91000000-0000-0000-0000-000000000001',true);
+    PERFORM set_config('app.shop_id','93000000-0000-0000-0000-000000000003',true);
+    EXECUTE format('SELECT count(*) FROM public.%I', table_name) INTO visible_rows;
+    IF visible_rows <> 0 THEN
+      RAISE EXCEPTION 'Local-only tenant unexpectedly saw rows in %, got %', table_name, visible_rows;
+    END IF;
+
+    PERFORM set_config('app.tenant_id','92000000-0000-0000-0000-000000000002',true);
+    PERFORM set_config('app.shop_id','94000000-0000-0000-0000-000000000004',true);
+  END LOOP;
 END $sync_rls$;
 
 RESET ROLE;
