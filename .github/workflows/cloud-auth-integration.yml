@@ -9,6 +9,7 @@ on:
       - "src/server/cloud/**"
       - "src/server/localSyncReadiness.ts"
       - "src/server/localSyncReadiness.test.ts"
+      - "scripts/verify-enrollment-and-sync-e2e.ts"
       - "scripts/migrationHistory.ts"
       - "scripts/migrationHistory.test.ts"
       - "scripts/migrate-supabase.ts"
@@ -24,6 +25,7 @@ on:
       - "src/server/cloud/**"
       - "src/server/localSyncReadiness.ts"
       - "src/server/localSyncReadiness.test.ts"
+      - "scripts/verify-enrollment-and-sync-e2e.ts"
       - "docs/sql/**"
       - "package.json"
       - "package-lock.json"
@@ -151,6 +153,9 @@ jobs:
 
       - name: Run cloud business workflow browser tests
         run: npm run test:e2e:cloud
+
+      - name: Run local desktop-to-cloud sync orchestration E2E
+        run: npx tsx scripts/verify-enrollment-and-sync-e2e.ts
 
       - name: Run tenant and shop discovery isolation tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/006_tenant_discovery_functions.sql
