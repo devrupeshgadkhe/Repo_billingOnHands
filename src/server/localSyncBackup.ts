@@ -100,16 +100,23 @@ function validateQueues(outbox: unknown, inbox: unknown): {
 /** Include validated, identity-bound sync queues in local backup files; credentials/config are deliberately excluded. */
 export function createLocalSyncBackupBundle(dbDir: string): LocalSyncBackupBundle {
   const config = readLocalCloudSyncConfig(dbDir);
+  const identity = {
+    clientId: config.clientId,
+    deviceId: config.deviceId,
+    tenantId: config.tenantId,
+    shopId: config.shopId
+  };
+  const queues = validateQueues(readLocalOutbox(dbDir), readLocalSyncInbox(dbDir));
+  if (queues.outbox.some(entry =>
+    entry.clientId !== identity.clientId || entry.deviceId !== identity.deviceId
+  )) {
+    throw new Error("Local outbox contains mutations from a different device identity; backup was blocked.");
+  }
   const unsigned: Omit<LocalSyncBackupBundle, "checksum"> = {
     version: 1,
-    identity: {
-      clientId: config.clientId,
-      deviceId: config.deviceId,
-      tenantId: config.tenantId,
-      shopId: config.shopId
-    },
-    outbox: readLocalOutbox(dbDir),
-    inbox: readLocalSyncInbox(dbDir)
+    identity,
+    outbox: queues.outbox,
+    inbox: queues.inbox
   };
   return { ...unsigned, checksum: sha256Hex(stableBundlePayload(unsigned)) };
 }
@@ -159,10 +166,19 @@ function mergeOutbox(current: LocalOutboxEntry[], incoming: LocalOutboxEntry[]):
       merged.set(candidate.mutationId, candidate);
       continue;
     }
-    if (existing.payloadHash !== candidate.payloadHash ||
-        existing.entityType !== candidate.entityType ||
-        existing.entityId !== candidate.entityId ||
-        existing.operation !== candidate.operation ||
+    const immutableMutationHash = (entry: LocalOutboxEntry) => sha256Hex({
+      mutationId: entry.mutationId,
+      clientId: entry.clientId,
+      deviceId: entry.deviceId,
+      entityType: entry.entityType,
+      entityId: entry.entityId,
+      operation: entry.operation,
+      baseVersion: entry.baseVersion,
+      payload: entry.payload,
+      payloadHash: entry.payloadHash,
+      clientTimestamp: entry.clientTimestamp
+    });
+    if (immutableMutationHash(existing) !== immutableMutationHash(candidate) ||
         (existing.syncSeq !== null && candidate.syncSeq !== null && existing.syncSeq !== candidate.syncSeq)) {
       throw new Error("Backup outbox conflicts with an existing mutation; restore was not applied.");
     }
@@ -182,9 +198,12 @@ function mergeInbox(current: LocalSyncInboxEntry[], incoming: LocalSyncInboxEntr
   const merged = new Map(current.map(entry => [entry.syncSeq, entry]));
   for (const candidate of incoming) {
     const existing = merged.get(candidate.syncSeq);
+    const changeHash = (entry: LocalSyncInboxEntry) => {
+      const { payloadHash: _payloadHash, receivedAt: _receivedAt, status: _status, ...change } = entry;
+      return sha256Hex(change);
+    };
     if (existing && (existing.payloadHash !== candidate.payloadHash ||
-        sha256Hex({ ...existing, payloadHash: undefined, receivedAt: undefined, status: undefined }) !==
-        sha256Hex({ ...candidate, payloadHash: undefined, receivedAt: undefined, status: undefined }))) {
+        changeHash(existing) !== changeHash(candidate))) {
       throw new Error("Backup inbox conflicts with an existing cloud sequence; restore was not applied.");
     }
     if (!existing) merged.set(candidate.syncSeq, candidate);
