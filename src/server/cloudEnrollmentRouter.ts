@@ -16,10 +16,10 @@ import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./cloud/tenan
 import {
   signActivationToken,
   signDeveloperSessionToken,
-  verifyDeveloperSessionToken,
   type LicensePlanTier,
   type LicenseStatus
 } from "./licenseService.ts";
+import { DeveloperSessionStore } from "./developerSessionStore.ts";
 import {
   applyEntitlementToLocalConfig,
   readLocalCloudSyncConfig,
@@ -325,14 +325,11 @@ export interface DeveloperSessionRegistry {
 
 export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
   const router = Router();
-  const developerSessions = new Map<string, { actor: string; expiresAt: number }>();
+  const developerSessions = new DeveloperSessionStore();
 
   const issueDeveloperToken = (actor: string): string => {
     const token = signDeveloperSessionToken(actor, 12 * 60 * 60 * 1000);
-    developerSessions.set(token, {
-      actor,
-      expiresAt: Date.now() + 12 * 60 * 60 * 1000
-    });
+    developerSessions.issue(token, actor, 12 * 60 * 60 * 1000);
     return token;
   };
 
@@ -351,14 +348,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
   const resolveAuthorizedDeveloper = (req: Request): string | null => {
     const token = extractBearerToken(req);
     if (token) {
-      const session = developerSessions.get(token);
-      if (session && session.expiresAt > Date.now()) {
-        return session.actor;
-      }
-      const stateless = verifyDeveloperSessionToken(token);
-      if (stateless) {
-        return stateless.actor;
-      }
+      return developerSessions.resolve(token);
     }
 
     const envKey = process.env.BOH_ENROLLMENT_ADMIN_KEY?.trim();
@@ -378,6 +368,15 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     });
     return null;
   };
+
+  // Revoke the current in-memory developer session. Tokens are not accepted
+  // statelessly, so revocation and process restarts both invalidate access.
+  router.post("/logout", (req, res) => {
+    const token = extractBearerToken(req);
+    const revoked = developerSessions.revoke(token);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ success: true, revoked });
+  });
 
   // Expose request verifier for localSyncReadiness / server.ts gates
   (router as Router & { isDeveloperAuthorized?: (req: Request) => string | null }).isDeveloperAuthorized =
