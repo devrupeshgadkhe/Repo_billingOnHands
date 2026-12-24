@@ -1,3 +1,13 @@
+## 2026-12-24 — Employee access controls for AI diagnostics and LAN discovery (CI pending)
+
+- Audited 83 direct `/api` route registrations in `server.ts` and inspected mounted Liquor, Local Device, Cloud Enrollment and Local Sync routers. Found session-only unclassified AI diagnostics/key-pool status, key testing, AI parsing and LAN server-discovery endpoints.
+- Local permission mapping now assigns invoice scanning to `purchases.create`, catalog parsing to `items.create`, and makes AI engine/quota diagnostics, Munimji status/key testing and LAN server discovery Owner/Admin-only. Owner/Admin-only is a dedicated policy flag, not a normal Settings capability.
+- Added `localModulePermissions.test.ts` cases for parser mappings and Manager/Cashier denial; Electron smoke now checks 403 for employee access to the sensitive diagnostics and server-info endpoints.
+- Commits: `526d3dd357de90006d8d2619515ed13b38e55a24`, `49ef6ef393f61bd2dbfae12bbcdeefef23dc1674`, `e0be9a35b7f3ec3df8772d83a3a0e6e0e42cfa04`, `d5142ba5cf8fe26708ed1883d3a1efd940b69318`.
+- Prior bootstrap minimization verified: Cloud #368 (`51557575993`) SUCCESS; Windows #569 (`51557467199`) and #570 (`51557575879`) SUCCESS with installer, Electron SQLite smoke and release steps.
+- Current-source CI: Windows #574 (`51559959045`) PENDING; Cloud #372 (`51559959094`) QUEUED. Batch remains CI-pending; no failures observed yet. No tests weakened/skipped.
+- No database migrations or persisted customer data changes; no production deployment or secrets changes. LAN remains loopback-only. Quotations untouched.
+
 # AI Development Work Log
 
 ## Latest batch — role-based local bootstrap data minimization (2026-12-24)
