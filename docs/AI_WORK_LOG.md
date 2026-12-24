@@ -1,5 +1,17 @@
 # AI Development Work Log
 
+## Current in-progress batch — local employee module capabilities (2026-12-24)
+
+- New helper `src/server/localModulePermissions.ts` maps local business API routes to explicit module/action permissions; owner/admin bypass, all other roles require the exact capability to be `true`. Legacy accounts without a stored permission matrix receive the existing role defaults at session resolution.
+- Middleware is mounted after the live-session gate and before business route handlers. Mapped route families: items, parties, tables/kitchen consumptions, godowns/stock transfers, offers, quotations, sales/purchases (invoice type aware), challans, transactions, reports and service jobs (sales capability). Liquor routes retain their existing router-level `requirePerm` checks.
+- The AI Munimji `/process` endpoint was found to execute universal CRUD writes as well as AI processing; it now requires Owner/Admin, matching the protected `/execute-action` endpoint.
+- Tests: `src/server/localModulePermissions.test.ts` covers route mapping, HTTP action mapping, sale/purchase invoice capability selection, strict boolean checks, module isolation and middleware 403/allow decisions. Electron smoke now asserts an employee receives 403 from `/api/munimji/process`.
+- Commits: helper `47a664fa20bc234da1a16a6460536cb4143e9254`; unit tests `5c83295bf53fb584d5a5e6500c72e1f978a678e3`; server integration `d2882713c0116c44fe6776eacf7d6a02955ffcd4`; CI test registration `d99974d97f574d561322bf9d35da40604497f978`; middleware tests `c8e45c9e12fd6d68fc16e637c592ac407077c57b`; Munimji owner gate `d10c09e2ad5e4d584597d88daa507352b6881d2b`; Electron smoke assertion `6696ed81b13fe24b5fce7b968bb99241c3801b50` (source HEAD before docs update).
+- CI: Windows Run #564 (`51555130940`) and Cloud Frontend Run #364 (`51555130999`) are pending on latest SHA `6696ed81b13fe24b5fce7b968bb99241c3801b50`. Earlier overlapping runs on intermediate SHAs are superseded/cancelled or in progress on older SHAs; only latest-head CI can verify the batch. Do not mark complete until #564 and #364 finish.
+- Important remaining gap: `GET /api/db` still returns the full business-state payload (password hashes redacted) to authenticated employees. Fine-grained filtering/data minimization of that bootstrap payload is not part of this batch and remains a priority. Also review unclassified local API endpoints before claiming full route coverage.
+- No migrations, production DB/customer data, Vercel/Supabase deployment, secrets or LAN exposure changed. JSON remains default, SQLite opt-in, LAN loopback-only. Quotations untouched.
+
+
 ## 2026-12-24 — Local API session authentication and privileged-operation authorization (Windows CI pending)
 
 - Added `src/server/localApiAuth.ts` and `.test.ts`: HttpOnly/SameSite=Strict local session cookie, cookie parser/clear, exact public-route allowlist and live-session gate. Added single-token revocation and cookie token extraction to `LocalSessionStore`.
