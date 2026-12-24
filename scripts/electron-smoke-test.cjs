@@ -205,9 +205,22 @@ async function writeDiagnostics(page, failed) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ business: {}, items: [], parties: [], invoices: [] })
       });
-      return { db: db.status, reset: reset.status, backup: backup.status, restore: restore.status };
+      const loyaltyAdjustment = await fetch("/api/parties/test-party/loyalty-adjust", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ points: 1, reason: "test" })
+      });
+      const aiWrite = await fetch("/api/munimji/execute-action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ actionType: "create_item", payload: {} })
+      });
+      return {
+        db: db.status, reset: reset.status, backup: backup.status, restore: restore.status,
+        loyaltyAdjustment: loyaltyAdjustment.status, aiWrite: aiWrite.status
+      };
     });
-    assert.deepEqual(cashierAuthorization, { db: 200, reset: 403, backup: 403, restore: 403 },
+    assert.deepEqual(cashierAuthorization, { db: 200, reset: 403, backup: 403, restore: 403, loyaltyAdjustment: 403, aiWrite: 403 },
       "Employee sessions may access the local app but must not reset, export or restore store data.");
 
     const ownerRelogin = await page.evaluate(async () => {
