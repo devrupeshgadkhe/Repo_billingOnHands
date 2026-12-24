@@ -515,6 +515,10 @@ export function applyEntitlementToLocalConfig(
   });
 }
 
+/**
+ * Local outbox corruption must never be interpreted as an empty queue:
+ * restore and sync callers rely on this reader as a data-loss safety gate.
+ */
 function validateLocalOutboxEntries(value: unknown): LocalOutboxEntry[] {
   if (!Array.isArray(value) || value.length > MAX_LOCAL_SYNC_OUTBOX_ENTRIES) {
     throw new Error("Local cloud sync outbox has an invalid structure or exceeds its safety limit.");
