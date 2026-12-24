@@ -24,6 +24,7 @@ export interface SyncPushItemResult {
   status: "applied" | "conflict" | "rejected" | "deduplicated";
   syncSeq: number | null;
   errorCode: string | null;
+  version: number | null;
 }
 
 export interface BootstrapSnapshotInput {
@@ -646,9 +647,12 @@ export async function pushSyncBatchInTransaction(
       status: string;
       sync_seq: string | number | null;
       error_code: string | null;
+      server_version: number | null;
     }>(
-      "SELECT payload_hash, status, sync_seq, error_code FROM public.sync_inbox " +
-        "WHERE tenant_id = $1 AND shop_id = $2 AND mutation_id = $3 LIMIT 1",
+      "SELECT i.payload_hash, i.status, i.sync_seq, i.error_code, c.version AS server_version " +
+        "FROM public.sync_inbox i LEFT JOIN public.sync_change_log c " +
+        "ON c.tenant_id = i.tenant_id AND c.shop_id = i.shop_id AND c.sync_seq = i.sync_seq " +
+        "WHERE i.tenant_id = $1 AND i.shop_id = $2 AND i.mutation_id = $3 LIMIT 1",
       [context.tenantId, context.shopId, m.mutationId]
     );
 
@@ -661,14 +665,16 @@ export async function pushSyncBatchInTransaction(
           mutationId: m.mutationId,
           status: "deduplicated",
           syncSeq: seqVal,
-          errorCode: prev.error_code
+          errorCode: prev.error_code,
+          version: prev.server_version === null ? null : Number(prev.server_version)
         });
       } else {
         results.push({
           mutationId: m.mutationId,
           status: "conflict",
           syncSeq: null,
-          errorCode: "IDEMPOTENCY_HASH_MISMATCH"
+          errorCode: "IDEMPOTENCY_HASH_MISMATCH",
+          version: null
         });
       }
       continue;
@@ -712,7 +718,8 @@ export async function pushSyncBatchInTransaction(
             mutationId: m.mutationId,
             status: "rejected",
             syncSeq: null,
-            errorCode: "DAY_CLOSED"
+            errorCode: "DAY_CLOSED",
+            version: null
           });
           continue;
         }
@@ -800,7 +807,8 @@ export async function pushSyncBatchInTransaction(
       mutationId: m.mutationId,
       status: "applied",
       syncSeq: seq,
-      errorCode: null
+      errorCode: null,
+      version: nextVersion
     });
   }
 
