@@ -481,3 +481,8 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 
 **Next**
 - Draft PR for CI verification only; do not merge or deploy production. If CI passes, address Vercel production-deploy gating, then continue entity-specific inbound delta review/apply with accounting/stock invariants and conflict/replay/backup tests.
+
+
+**Follow-up hardening (same batch)**
+- Outbox reader now uses `lstat`, treats only `ENOENT` as an empty/nonexistent queue, and rejects symlink/non-regular files to avoid a linked file being treated as trusted local state.
+- Added symlink regression test. Commit: `6927a3c028ea63b835969b21a31b3e2f967ab0d7`; test: `85e84e55c93b6754e0644acca399a2bff69be207`.
