@@ -143,6 +143,20 @@ test("does not enqueue before initial cloud bootstrap and emits tombstones for d
   });
 });
 
+test("liquor purchase tombstones retain their business date for the Cloud closed-day guard", () => {
+  withDirectory(directory => {
+    const before = state({
+      liquorShop: { purchases: [{ id: "purchase-1", purchaseDate: "2026-12-20", totalAmount: 500 }] } as never
+    });
+    const after = state({ liquorShop: { purchases: [] } as never });
+    const deleted = recordLocalWriteOutboxIfRemote(directory, before, after);
+    assert.equal(deleted[0]?.entityType, "liquor_purchase");
+    assert.equal(deleted[0]?.operation, "void");
+    assert.equal(deleted[0]?.payload.businessDate, "2026-12-20");
+    assert.equal(deleted[0]?.payload.deleted, true);
+  });
+});
+
 test("rejects malformed duplicate IDs instead of creating ambiguous entity mutations", () => {
   withDirectory(directory => {
     const before = state();
