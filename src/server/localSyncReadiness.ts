@@ -117,6 +117,17 @@ export interface CloudSyncPullBatchResult {
   errorCode: string | null;
 }
 
+export interface LocalSyncInboxEntry extends CloudSyncPullChange {
+  payloadHash: string;
+  receivedAt: string;
+  status: "pending";
+}
+
+const MAX_PULL_PAGE_BYTES = 2 * 1024 * 1024;
+const MAX_LOCAL_SYNC_INBOX_ENTRIES = 5000;
+const MAX_LOCAL_SYNC_INBOX_BYTES = 25 * 1024 * 1024;
+
+
 /**
  * Validate an entire cloud pull page before the caller mutates local JSON.
  * The cursor advances only to the last validated row, never to an untrusted
@@ -154,6 +165,13 @@ export function validateCloudSyncPullBatch(
   if (body.changes.length > maxChanges) {
     return invalid("PULL_BATCH_TOO_LARGE");
   }
+  try {
+    if (Buffer.byteLength(JSON.stringify(body.changes), "utf8") > MAX_PULL_PAGE_BYTES) {
+      return invalid("PULL_BATCH_TOO_LARGE");
+    }
+  } catch {
+    return invalid("INVALID_PULL_RESPONSE");
+  }
 
   const allowedOperations = new Set(["upsert", "post", "void", "adjust", "bootstrap"]);
   const changes: CloudSyncPullChange[] = [];
@@ -171,9 +189,13 @@ export function validateCloudSyncPullBatch(
       (row.mutationId !== null && typeof row.mutationId !== "string") ||
       (row.deviceId !== null && typeof row.deviceId !== "string") ||
       typeof row.entityType !== "string" ||
-      !row.entityType.trim() ||
+      !/^[a-z][a-z0-9_.-]{0,79}$/.test(row.entityType) ||
       typeof row.entityId !== "string" ||
       !row.entityId.trim() ||
+      row.entityId.length > 120 ||
+      /[\\u0000-\\u001f\\u007f]/.test(row.entityId) ||
+      (row.mutationId !== null && (typeof row.mutationId !== "string" || !row.mutationId.trim() || row.mutationId.length > 128)) ||
+      (row.deviceId !== null && (typeof row.deviceId !== "string" || !DEVICE_ID_PATTERN.test(row.deviceId))) ||
       typeof row.operation !== "string" ||
       !allowedOperations.has(row.operation) ||
       typeof row.version !== "number" ||
@@ -182,7 +204,8 @@ export function validateCloudSyncPullBatch(
       !row.payload ||
       typeof row.payload !== "object" ||
       Array.isArray(row.payload) ||
-      typeof row.occurredAt !== "string"
+      typeof row.occurredAt !== "string" ||
+      !Number.isFinite(Date.parse(row.occurredAt))
     ) {
       return invalid("INVALID_PULL_CHANGE");
     }
@@ -510,6 +533,90 @@ export function writeLocalOutbox(dbDir: string, entries: LocalOutboxEntry[]): vo
 }
 
 /**
+ * Remote changes are durably staged for review; they are deliberately NOT
+ * merged into the live business database until entity-specific conflict and
+ * accounting rules are implemented and verified.
+ */
+export function readLocalSyncInbox(dbDir: string): LocalSyncInboxEntry[] {
+  const inboxPath = resolveWithinDir(dbDir, "sync-inbox.json");
+  if (!fs.existsSync(inboxPath)) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(inboxPath, "utf8"));
+  } catch {
+    throw new Error("Local cloud sync inbox is corrupt; pull is blocked until it is repaired.");
+  }
+  if (!Array.isArray(parsed) || parsed.length > MAX_LOCAL_SYNC_INBOX_ENTRIES) {
+    throw new Error("Local cloud sync inbox has an invalid structure or exceeds its safety limit.");
+  }
+  for (const entry of parsed) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error("Local cloud sync inbox contains an invalid entry.");
+    }
+    const row = entry as Record<string, unknown>;
+    if (!Number.isSafeInteger(row.syncSeq) || Number(row.syncSeq) < 1 ||
+        typeof row.payloadHash !== "string" || !/^[a-f0-9]{64}$/i.test(row.payloadHash) ||
+        typeof row.receivedAt !== "string" || !Number.isFinite(Date.parse(row.receivedAt)) ||
+        row.status !== "pending" || !row.payload || typeof row.payload !== "object" || Array.isArray(row.payload)) {
+      throw new Error("Local cloud sync inbox contains an invalid entry.");
+    }
+  }
+  return parsed as LocalSyncInboxEntry[];
+}
+
+export function writeLocalSyncInbox(dbDir: string, entries: LocalSyncInboxEntry[]): void {
+  if (entries.length > MAX_LOCAL_SYNC_INBOX_ENTRIES) {
+    throw new Error("Local cloud sync inbox reached its 5,000-entry safety limit.");
+  }
+  const serialized = JSON.stringify(entries, null, 2);
+  if (Buffer.byteLength(serialized, "utf8") > MAX_LOCAL_SYNC_INBOX_BYTES) {
+    throw new Error("Local cloud sync inbox reached its 25 MB safety limit.");
+  }
+  fs.mkdirSync(dbDir, { recursive: true, mode: 0o700 });
+  const inboxPath = resolveWithinDir(dbDir, "sync-inbox.json");
+  const temporaryPath = `${inboxPath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(temporaryPath, serialized, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(temporaryPath, inboxPath);
+  } finally {
+    if (fs.existsSync(temporaryPath)) fs.rmSync(temporaryPath, { force: true });
+  }
+}
+
+export function stageCloudSyncPullBatch(
+  dbDir: string,
+  changes: CloudSyncPullChange[],
+  receivedAt = new Date().toISOString()
+): number {
+  if (!Number.isFinite(Date.parse(receivedAt))) {
+    throw new Error("A valid inbox receive timestamp is required.");
+  }
+  const existing = readLocalSyncInbox(dbDir);
+  const bySeq = new Map(existing.map(entry => [entry.syncSeq, entry]));
+  let added = 0;
+  for (const change of changes) {
+    const payloadHash = sha256Hex(change);
+    const previous = bySeq.get(change.syncSeq);
+    if (previous) {
+      if (previous.payloadHash !== payloadHash) {
+        throw new Error(`Cloud sync sequence ${change.syncSeq} changed content; inbox cursor cannot advance.`);
+      }
+      continue;
+    }
+    bySeq.set(change.syncSeq, {
+      ...change,
+      payloadHash,
+      receivedAt,
+      status: "pending"
+    });
+    added++;
+  }
+  const merged = [...bySeq.values()].sort((a, b) => a.syncSeq - b.syncSeq);
+  writeLocalSyncInbox(dbDir, merged);
+  return added;
+}
+
+/**
  * Only records outbox mutations when this client has an active Remote Cloud Plan.
  * Local-only tenants keep zero sync outbox backlog and zero cloud state.
  */
@@ -705,6 +812,7 @@ export function createLocalSyncReadinessRouter(
     const dbDir = getDbDir();
     const config = readLocalCloudSyncConfig(dbDir);
     const outbox = readLocalOutbox(dbDir);
+    const inbox = readLocalSyncInbox(dbDir);
     const validation = validateDatabaseForCloudMigration(getDb());
     res.json({
       ...sanitizeConfigForClient(config),
@@ -714,6 +822,8 @@ export function createLocalSyncReadinessRouter(
       outboxPendingCount: outbox.filter(e => e.status === "pending").length,
       outboxConflictCount: outbox.filter(e => e.status === "conflict" || e.status === "rejected").length,
       outboxTotalCount: outbox.length,
+      inboxPendingCount: inbox.filter(entry => entry.status === "pending").length,
+      inboxTotalCount: inbox.length,
       validation
     });
   });
@@ -1286,6 +1396,46 @@ export function createLocalSyncReadinessRouter(
         writeLocalOutbox(dbDir, updatedOutbox);
       }
 
+      // 6. Pull remote changes from other devices into a durable review inbox.
+      // Never auto-apply remote payloads to live billing state without entity-specific merge rules.
+      let pulledCount = 0;
+      let pullHasMore = false;
+      const pullPageSize = 100;
+      const maxPullPagesPerRun = 10;
+      for (let page = 0; page < maxPullPagesPerRun; page++) {
+        const pullUrl = new URL(
+          `${baseUrl}/api/v2/tenants/${config.tenantId}/shops/${config.shopId}/sync/pull`
+        );
+        pullUrl.searchParams.set("afterSeq", String(nextSeq));
+        pullUrl.searchParams.set("limit", String(pullPageSize));
+        pullUrl.searchParams.set("deviceId", config.deviceId);
+        pullUrl.searchParams.set("excludeSelf", "1");
+        const pullRes = await fetch(pullUrl, {
+          method: "GET",
+          headers: { Origin: syncOrigin, Cookie: formatCookieHeader(cookieJar) },
+          signal: AbortSignal.timeout(12000)
+        });
+        const pullJson = await pullRes.json().catch(() => ({}));
+        if (!pullRes.ok) {
+          const pullError = pullJson && typeof pullJson === "object" && "error" in pullJson
+            ? String((pullJson as { error?: unknown }).error || "")
+            : "";
+          throw new Error(pullError || `Cloud delta pull failed (HTTP ${pullRes.status}).`);
+        }
+        const validated = validateCloudSyncPullBatch(nextSeq, pullJson, pullPageSize);
+        if (!validated.valid) {
+          throw new Error(`Cloud delta pull failed validation (${validated.errorCode || "INVALID_PULL_RESPONSE"}).`);
+        }
+        if (validated.changes.length > 0) {
+          stageCloudSyncPullBatch(dbDir, validated.changes);
+          pulledCount += validated.changes.length;
+          nextSeq = validated.nextSeq;
+        }
+        pullHasMore = validated.hasMore;
+        if (!validated.hasMore) break;
+        if (page === maxPullPagesPerRun - 1) pullHasMore = true;
+      }
+
       const savedConfig = writeLocalCloudSyncConfig(dbDir, {
         ...config,
         migrationStatus: "completed",
@@ -1302,6 +1452,9 @@ export function createLocalSyncReadinessRouter(
         syncedCount,
         conflictCount,
         rejectedCount,
+        pulledCount,
+        pullHasMore,
+        inboxPendingCount: readLocalSyncInbox(dbDir).filter(entry => entry.status === "pending").length,
         pendingRemaining: readLocalOutbox(dbDir).filter(e => e.status === "pending").length,
         config: savedConfig
       });
