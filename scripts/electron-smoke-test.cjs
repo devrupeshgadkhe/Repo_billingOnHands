@@ -242,15 +242,39 @@ async function writeDiagnostics(page, failed) {
       const aiSignature = await fetch("/api/ai/engine-signature");
       const aiQuota = await fetch("/api/ai/quota-status");
       const serverInfo = await fetch("/api/server-info");
+      const cloudSyncStatus = await fetch("/api/cloud-sync/status");
+      const cloudSyncOutbox = await fetch("/api/cloud-sync/outbox");
+      const cloudBootstrapPackage = await fetch("/api/cloud-sync/bootstrap-package", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({})
+      });
+      const cloudSyncNow = await fetch("/api/cloud-sync/sync-now", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({})
+      });
+      const cloudActivateLicense = await fetch("/api/cloud-sync/activate-license", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({})
+      });
+      const developerStatus = await fetch("/api/enrollment/status");
+      const developerClaim = await fetch("/api/enrollment/claim-admin", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "employee-claim", passcode: "employee-attempt" })
+      });
+      const developerUnlock = await fetch("/api/enrollment/unlock", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "developer", password: "wrong-password" })
+      });
       return {
         db: db.status, reset: reset.status, backup: backup.status, restore: restore.status,
         loyaltyAdjustment: loyaltyAdjustment.status, aiWrite: aiWrite.status,
         munimjiProcess: munimjiProcess.status, munimjiStatus: munimjiStatus.status,
         munimjiKeyTest: munimjiKeyTest.status, aiSignature: aiSignature.status,
-        aiQuota: aiQuota.status, serverInfo: serverInfo.status
+        aiQuota: aiQuota.status, serverInfo: serverInfo.status,
+        cloudSyncStatus: cloudSyncStatus.status, cloudSyncOutbox: cloudSyncOutbox.status,
+        cloudBootstrapPackage: cloudBootstrapPackage.status, cloudSyncNow: cloudSyncNow.status,
+        cloudActivateLicense: cloudActivateLicense.status, developerStatus: developerStatus.status,
+        developerClaim: developerClaim.status, developerUnlock: developerUnlock.status
       };
     });
-    assert.deepEqual(cashierAuthorization, { db: 200, reset: 403, backup: 403, restore: 403, loyaltyAdjustment: 403, aiWrite: 403, munimjiProcess: 403, munimjiStatus: 403, munimjiKeyTest: 403, aiSignature: 403, aiQuota: 403, serverInfo: 403 },
+    assert.deepEqual(cashierAuthorization, { db: 200, reset: 403, backup: 403, restore: 403, loyaltyAdjustment: 403, aiWrite: 403, munimjiProcess: 403, munimjiStatus: 403, munimjiKeyTest: 403, aiSignature: 403, aiQuota: 403, serverInfo: 403, cloudSyncStatus: 403, cloudSyncOutbox: 403, cloudBootstrapPackage: 403, cloudSyncNow: 403, cloudActivateLicense: 403, developerStatus: 403, developerClaim: 403, developerUnlock: 403 },
       "Employee sessions may access the local app but must not reset, export or restore store data.");
 
     const limitedBootstrap = await page.evaluate(async () => {
