@@ -2,6 +2,16 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-24 — Packaged Electron backup-file restore acceptance (CI pending)
+
+- Re-read live handoff/work log, main HEAD, backup router/store, backup UI restore confirmation, Electron main/preload, data-path wiring, existing smoke test, SQLite adapter, release workflow and current CI.
+- Run #533 (`51530217313`) has passed local security/SQLite/network tests, TypeScript, Web/API build and icon validation; Windows installer build is still running at the time this batch was prepared.
+- Existing Electron smoke already covered JSON-to-SQLite import, uploaded JSON restore, integrity and restart durability. It did not exercise the actual `data/backups` directory through the backup-file download and restore endpoints.
+- Extended `scripts/electron-smoke-test.cjs` to exercise download no-store/attachment headers, validated backup-file restore, pre-restore snapshot contents and snapshot survival across Electron restart using isolated temporary app data. It also checks restored items and party balance in SQLite.
+- No schema migration is needed: the tested restore uses the existing DatabaseState envelope and existing SQLite transactional writer. No production DB/data, Supabase, Vercel deployment or LAN exposure changed. JSON remains default, SQLite opt-in, LAN loopback-only.
+- CI pending. Do not declare this Electron acceptance complete until the Windows installer and Electron smoke step pass on the new commit.
+- Next: after CI, expand single-PC SQLite acceptance to all seven business modes and installer upgrade/rollback paths; keep SQLite opt-in until that gate passes.
+
 ## 2026-12-24 — Restore HTTP integration: second CI type finding
 
 - Correction commit `931eba42f86445b2da9cbdcf314afbce80898830` fixed the malformed server.ts mount boundary.

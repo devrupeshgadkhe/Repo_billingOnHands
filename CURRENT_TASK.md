@@ -1,7 +1,8 @@
 <!-- Current continuation source of truth: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. -->
-## 2026-12-24 — Backup/restore HTTP integration (CI pending)
+## 2026-12-24 — Packaged Electron backup-file restore acceptance (CI pending)
 
-- Backup/recovery hardening: Runs #529 (`51527013148`) and #530 (`51527121798`) SUCCESS, all 20 steps.
-- HTTP integration commit `c9bc8464a41c94daaf1b753d92382bb8ddf303c9`; Run #531 passed 62 tests but failed on malformed server.ts replacement. Fixed in `931eba42f86445b2da9cbdcf314afbce80898830`.
-- Run #532 passed local tests but failed TypeScript on two unsafe casts in the test harness. Fixed through unknown intermediary; rerun pending.
-- No tests weakened/skipped. Keep LAN loopback-only, JSON default, SQLite opt-in. No production DB/data/deploy changes.
+- Latest main HEAD before this batch: `53a49874e08f4fec774cf3eb3dd9ed07871b1ff8`; current run #533 (`51530217313`) has local security, TypeScript, Web/API build and icon validation passed; Windows installer still running.
+- Earlier backup HTTP batch: #531 and #532 failed on implementation/test typing defects; corrected. #533 is the first clean TS/Web/API validation.
+- Extended Electron smoke to cover local app-data backup-file download and restore, safety snapshot content, SQLite item/party persistence and restart durability.
+- No schema migration, production data, Supabase, Vercel deploy or LAN exposure. JSON default, SQLite opt-in, loopback-only.
+- CI pending; no completion claim until the new workflow passes.

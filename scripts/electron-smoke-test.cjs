@@ -144,6 +144,54 @@ async function writeDiagnostics(page, failed) {
     assert.equal(restoredState.business.name, "SQLite Restored E2E Shop");
     assert.equal(restoredState.items.find((item) => item.id === "restored-item-1")?.stockQuantity, 41);
 
+    // Exercise the actual Electron app-data backup directory and the backup-file
+    // download/restore routes, not only the uploaded JSON restore endpoint.
+    const backupDirectory = path.join(dataDir, "backups");
+    const uploadedRestoreSafetyFiles = fs.readdirSync(backupDirectory).filter(name => name.endsWith(".json"));
+    assert.equal(uploadedRestoreSafetyFiles.length, 1, "Uploaded restore must create one local pre-restore safety snapshot.");
+    const uploadedRestoreSafety = JSON.parse(fs.readFileSync(path.join(backupDirectory, uploadedRestoreSafetyFiles[0]), "utf8"));
+    assert.equal(uploadedRestoreSafety.business.name, "SQLite Migration E2E Shop");
+    assert.equal(uploadedRestoreSafety.items[0].stockQuantity, 23);
+
+    const fileBackupName = "SQLite_File_Restore_E2E.json";
+    const fileBackupPayload = {
+      business: { name: "SQLite File Restore E2E Shop", businessType: "general", state: "Maharashtra" },
+      items: [{ id: "file-restored-item-1", name: "File Restored Item", stockQuantity: 77, salePrice: 350 }],
+      parties: [{ id: "file-restored-party-1", name: "File Restore Party", currentBalance: 15 }],
+      invoices: [{ id: "file-restored-invoice-1", totalAmount: 350 }],
+      users: [{ username: "admin", passwordHash: "admin123", name: "Owner", role: "owner" }]
+    };
+    fs.writeFileSync(path.join(backupDirectory, fileBackupName), JSON.stringify(fileBackupPayload, null, 2), { encoding: "utf8", mode: 0o600 });
+
+    const downloadResult = await page.evaluate(async (name) => {
+      const response = await fetch(`/api/backups/download/${encodeURIComponent(name)}`);
+      return {
+        status: response.status,
+        cacheControl: response.headers.get("cache-control"),
+        disposition: response.headers.get("content-disposition"),
+        payload: response.ok ? await response.json() : null
+      };
+    }, fileBackupName);
+    assert.equal(downloadResult.status, 200, "Electron backup download route must return the validated local snapshot.");
+    assert.equal(downloadResult.cacheControl, "no-store", "Backup downloads must not be cached.");
+    assert.match(downloadResult.disposition || "", /attachment/);
+    assert.equal(downloadResult.payload.business.name, "SQLite File Restore E2E Shop");
+
+    const fileRestoreResult = await page.evaluate(async (name) => {
+      const response = await fetch(`/api/backups/restore/${encodeURIComponent(name)}`, { method: "POST" });
+      return { status: response.status, body: await response.json() };
+    }, fileBackupName);
+    assert.equal(fileRestoreResult.status, 200, "Electron backup-file restore route must restore into SQLite.");
+    assert.ok(fileRestoreResult.body.safetyBackup?.fileName, "Backup-file restore must return the pre-restore safety snapshot name.");
+    const fileRestoreSafety = JSON.parse(fs.readFileSync(path.join(backupDirectory, fileRestoreResult.body.safetyBackup.fileName), "utf8"));
+    assert.equal(fileRestoreSafety.business.name, "SQLite Restored E2E Shop");
+    assert.equal(fileRestoreSafety.items[0].stockQuantity, 41);
+
+    const fileRestoredState = await page.evaluate(async () => (await fetch("/api/db", { cache: "no-store" })).json());
+    assert.equal(fileRestoredState.business.name, "SQLite File Restore E2E Shop");
+    assert.equal(fileRestoredState.items.find((item) => item.id === "file-restored-item-1")?.stockQuantity, 77);
+    assert.equal(fileRestoredState.parties[0]?.currentBalance, 15);
+
     const sqlite = new DatabaseSync(sqlitePath, { readOnly: true });
     try {
       const integrity = sqlite.prepare("PRAGMA quick_check").all();
@@ -156,14 +204,14 @@ async function writeDiagnostics(page, failed) {
       const migration = sqlite.prepare("SELECT migration_name FROM boh_local_migrations WHERE version = 1").get();
       assert.equal(migration?.migration_name, "json-state-envelope-to-sqlite");
       const storedPayload = JSON.parse(row.payload_json);
-      assert.equal(storedPayload.business.name, "SQLite Restored E2E Shop");
-      assert.equal(storedPayload.items[0].stockQuantity, 41);
+      assert.equal(storedPayload.business.name, "SQLite File Restore E2E Shop");
+      assert.equal(storedPayload.items[0].stockQuantity, 77);
     } finally {
       sqlite.close();
     }
 
     assert.deepEqual(pageErrors, [], "Renderer must not emit uncaught page errors.");
-    log("PASS: legacy JSON imported, immutable backup retained, restore API persisted into SQLite, and integrity metadata verified.");
+    log("PASS: JSON upload restore, app-data backup download/file restore, pre-restore safety snapshots, SQLite integrity and persistence verified.");
 
     await electronApp.close();
     electronApp = null;
@@ -190,11 +238,13 @@ async function writeDiagnostics(page, failed) {
     const restartHealth = await page.evaluate(async () => (await fetch("/api/health")).status);
     assert.equal(restartHealth, 200);
     const afterRestart = await page.evaluate(async () => (await fetch("/api/db", { cache: "no-store" })).json());
-    assert.equal(afterRestart.business.name, "SQLite Restored E2E Shop");
-    assert.equal(afterRestart.items.find((item) => item.id === "restored-item-1")?.stockQuantity, 41);
+    assert.equal(afterRestart.business.name, "SQLite File Restore E2E Shop");
+    assert.equal(afterRestart.items.find((item) => item.id === "file-restored-item-1")?.stockQuantity, 77);
+    assert.equal(afterRestart.parties[0]?.currentBalance, 15);
     assert.equal(fs.readFileSync(legacyJsonPath, "utf8"), legacyFixtureText, "SQLite writes must not rewrite the legacy JSON source.");
     assert.equal(fs.readFileSync(backupPath, "utf8"), legacyFixtureText, "The migration backup must remain unchanged after restore and restart.");
-    log("PASS: restored SQLite state survived a full Electron shutdown/restart without re-importing or mutating legacy JSON.");
+    assert.ok(fs.existsSync(path.join(dataDir, "backups", fileRestoreResult.body.safetyBackup.fileName)), "The restore safety snapshot must remain available after restart.");
+    log("PASS: backup-file restore and its recovery snapshot survived a full Electron shutdown/restart without mutating legacy JSON.");
   } catch (error) {
     failed = true;
     log(`FAIL: ${error && error.stack ? error.stack : String(error)}`);
