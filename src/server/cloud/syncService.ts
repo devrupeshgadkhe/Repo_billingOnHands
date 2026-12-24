@@ -335,6 +335,14 @@ export async function executeBootstrapInTransaction(
     snapshot: input.snapshot
   });
 
+  // Serialize bootstrap attempts per shop. This prevents two newly enrolled
+  // devices from both observing an empty snapshot table and racing to become
+  // the primary source of truth.
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+    [`boh-sync-bootstrap:${context.tenantId}:${context.shopId}`]
+  );
+
   const tenantRow = await client.query<{ client_id: string }>(
     "SELECT client_id FROM public.tenants WHERE id = $1 LIMIT 1",
     [context.tenantId]
