@@ -93,5 +93,5 @@
 - `src/server/localApiAuth.test.ts` covers owner-session and developer-bearer coexistence; developer control-plane routes still require a local owner session plus their own developer token.
 - `docs/sql/tests/009_selective_cloud_sync_tests.sql` checks pull-cursor RLS: active remote device can advance its cursor; local-only device cannot.
 - Cloud Frontend #611 (`51579327843`) SUCCESS. Cloud Authentication PostgreSQL #611 (`51579328064`) SUCCESS on PostgreSQL 15 and 16; new desktop-to-cloud E2E passed on both.
-- Windows Electron #633 (`51579328049`) still running at installer packaging when this section was written. TypeScript, web/backend build and offline SQLite/local network policy tests passed; Electron SQLite smoke, latest.yml and release upload pending.
+- Windows Electron #633 (`51579328049`) SUCCESS. Installer packaging, Electron SQLite smoke and latest.yml validation passed; GitHub Release `v1.1.295` published with `BillingOnHand-Setup-1.1.295.exe` and `latest.yml`.
 - Remote changes are staged for review, not automatically merged into live billing records. New-device snapshot bootstrap, entity-specific merge/conflict resolution and sync sidecar backup/restore remain open.
