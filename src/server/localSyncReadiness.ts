@@ -598,10 +598,20 @@ export function writeLocalOutbox(dbDir: string, entries: LocalOutboxEntry[]): vo
  */
 export function readLocalSyncInbox(dbDir: string): LocalSyncInboxEntry[] {
   const inboxPath = resolveWithinDir(dbDir, "sync-inbox.json");
-  if (!fs.existsSync(inboxPath)) return [];
+  let raw: string;
+  try {
+    const stats = fs.lstatSync(inboxPath);
+    if (!stats.isFile() || stats.size > MAX_LOCAL_SYNC_INBOX_BYTES) {
+      throw new Error("Local cloud sync inbox is not a regular file or exceeds its safety limit.");
+    }
+    raw = fs.readFileSync(inboxPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return [];
+    throw new Error("Local cloud sync inbox cannot be read; pull is blocked until it is repaired.");
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(inboxPath, "utf8"));
+    parsed = JSON.parse(raw);
   } catch {
     throw new Error("Local cloud sync inbox is corrupt; pull is blocked until it is repaired.");
   }
@@ -638,7 +648,7 @@ export function writeLocalSyncInbox(dbDir: string, entries: LocalSyncInboxEntry[
   }
   const serialized = JSON.stringify(entries, null, 2);
   if (Buffer.byteLength(serialized, "utf8") > MAX_LOCAL_SYNC_INBOX_BYTES) {
-    throw new Error("Local cloud sync inbox reached its 25 MB safety limit.");
+    throw new Error("Local cloud sync inbox reached its 50 MB safety limit.");
   }
   fs.mkdirSync(dbDir, { recursive: true, mode: 0o700 });
   const inboxPath = resolveWithinDir(dbDir, "sync-inbox.json");
