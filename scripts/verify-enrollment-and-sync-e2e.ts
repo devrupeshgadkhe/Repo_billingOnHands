@@ -220,7 +220,7 @@ async function main() {
       assert.equal(await page.getByRole("button", { name: /Open Customer Enrollment/i }).count(), 0);
 
       // 3. Developer Portal at /dev (strictly Developer login, no Store Owner Login tab)
-      await page.goto(`${srv.url}/dev`, { waitUntil: "networkidle" });
+      await page.goto(`${srv.url}/dev`, { waitUntil: "domcontentloaded" });
       assert.ok(page.url().includes("/cloud.html?view=dev"), "/dev should redirect to /cloud.html?view=dev");
       await page.getByText("Developer Portal & Mode Control").waitFor({ state: "visible", timeout: 10000 });
       assert.equal(await page.getByRole("button", { name: /Store Owner Login/i }).count(), 0);
