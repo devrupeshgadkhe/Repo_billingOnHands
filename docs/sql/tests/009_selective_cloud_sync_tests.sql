@@ -144,6 +144,16 @@ BEGIN
     PERFORM set_config('app.shop_id','94000000-0000-0000-0000-000000000004',true);
   END LOOP;
 
+  -- Snapshot retrieval must expose the exact shop-scoped immutable snapshot metadata.
+  SELECT count(*) INTO visible_rows
+  FROM public.shop_sync_snapshots
+  WHERE source_checksum = repeat('d', 64)
+    AND sync_seq_at_snapshot = 1
+    AND payload = '{}'::jsonb;
+  IF visible_rows <> 1 THEN
+    RAISE EXCEPTION 'Remote shop must read exactly its own verified snapshot metadata, got % rows', visible_rows;
+  END IF;
+
   -- Pull acknowledgements may advance only the active remote device cursor.
   UPDATE public.client_sync_devices
   SET last_pulled_seq = 7
