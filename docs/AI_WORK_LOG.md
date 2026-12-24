@@ -2,6 +2,17 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-24 — Backup/recovery CI findings and tree recovery
+
+- Backup batch commits: `2e7fb315` initial code batch; `6147ff70` restored full parent tree with all nine changed files; `74ff7b95` fixed the TypeScript test fixture type; `597ba6a9` corrected SQLite RAISE message quoting.
+- Important process incident: initial Git tree creation omitted base_tree_sha and produced a 15-entry tree. Run #527 (`51526706897`) failed at setup-node because package-lock.json was absent. Immediately restored the full parent tree plus intended edits in `6147ff70`; verified tree contains 411 entries, package.json, package-lock.json and src/App.tsx. No production/customer data was modified. Do not repeat; always fetch parent commit tree SHA before create_tree.
+- Run #528 (`51526890086`) failed in backup test due double-quoted SQLite RAISE message. Cloud Frontend Run #343 (`51526890025`) also caught the test fixture type mismatch. Fixed in `74ff7b95` and `597ba6a9`.
+- Run #529 (`51527013148`) now passes the local security + new backup test step, TypeScript validation and Web/API build. Windows installer still running at log time; Electron SQLite smoke and release publishing pending.
+- Run #530 (`51527121798`) queued on the same corrected backup test commit.
+- PostgreSQL Schema Draft Validation #123 (`51526890010`) SUCCESS: PG15 and PG16, 51 steps each. Cloud Auth Integration #562 (`51526890126`) SUCCESS: PG15 and PG16, 28 steps each. CI containers only; no production Supabase migration.
+- No tests skipped or weakened. No production schema/data/deployment changed. SQLite remains opt-in; JSON default; LAN loopback-only.
+- Next: complete #529/#530 Windows installer + Electron SQLite smoke + release verification; then inspect the resulting release HEAD and update final evidence.
+
 ## 2026-12-24 — Atomic local backup and pre-restore recovery batch (CI pending)
 
 - Re-read live handoff/work log, main HEAD, recent commits and Actions. Baseline `ff9e5395820d233b9f74e11ea4e1975af729f12b`; Run #526 (`51336007698`) SUCCESS, all 20 workflow steps. Pairing/device route batch is verified.
