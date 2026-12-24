@@ -68,7 +68,7 @@ test("sync push acquires mutation and entity advisory locks before idempotency a
   const lockIndexes = statements
     .map((entry, index) => entry.sql.startsWith("SELECT pg_advisory_xact_lock") ? index : -1)
     .filter(index => index >= 0);
-  const inboxIndex = statements.findIndex(entry => entry.sql.includes("SELECT payload_hash, status, sync_seq, error_code FROM public.sync_inbox"));
+  const inboxIndex = statements.findIndex(entry => entry.sql.includes("SELECT i.payload_hash, i.status, i.sync_seq, i.error_code, c.version AS server_version"));
   const versionIndex = statements.findIndex(entry => entry.sql.includes("SELECT COALESCE(MAX(version), 0) AS version FROM public.sync_change_log"));
   assert.equal(lockIndexes.length, 2);
   assert.ok(lockIndexes.every(index => index < inboxIndex));
