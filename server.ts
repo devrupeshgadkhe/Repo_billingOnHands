@@ -44,6 +44,7 @@ import { createLocalBackupRouter } from "./src/server/localBackupRouter.js";
 import { createLocalApiAuthenticationGate, clearLocalSessionCookie, readLocalSessionCookie, setLocalSessionCookie } from "./src/server/localApiAuth.js";
 import { createLocalModulePermissionGate } from "./src/server/localModulePermissions.js";
 import { projectLocalDatabaseStateForActor } from "./src/server/localDatabaseProjection.js";
+import { canReplaceTemporaryFirstRunOwner } from "./src/server/installSetupPolicy.js";
 import type { LocalPermissionActor } from "./src/server/localModulePermissions.js";
 
 
@@ -2328,7 +2329,12 @@ app.post("/api/install/setup", (req, res) => {
         error: "Existing business data must be preserved during first-run setup. Use an authenticated owner maintenance workflow for sample-data replacement or reset."
       });
     }
-    if ((existingDb.users || []).length > 0 && customUsername) {
+    const existingUsers = existingDb.users || [];
+    if (
+      existingUsers.length > 0 &&
+      customUsername &&
+      !canReplaceTemporaryFirstRunOwner(existingUsers, computeHasExistingData(existingDb))
+    ) {
       return res.status(403).json({
         error: "Existing owner credentials cannot be replaced during public first-run setup. Sign in and update the owner account from Access Control."
       });
