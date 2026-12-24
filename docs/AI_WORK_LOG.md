@@ -2,6 +2,14 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-24 — Cloud bundle CI order correction
+
+- Cloud Frontend Run #344 (`51531792150`) passed TypeScript, Cloud API tests, local build, dedicated Cloud API build and Vercel serverless bundle build, then failed the final syntax-check step because `npm run vercel-build` (Vite build) cleared `dist/cloud-server.cjs` created by the preceding Cloud API build.
+- This is a CI step-order issue, not an application TypeScript/build failure. Reordered the steps so Vercel build runs first, Cloud API bundle is generated afterwards, then both artifacts are syntax-checked.
+- No tests were skipped; browser E2E was skipped by the workflow after the failed syntax check. New Cloud run pending.
+- Main before correction: `e570574c4b455ac541e159a512fe5c8428311205`. Windows Run #534 (`51531205245`) still running installer packaging; new backup-file Electron smoke has not yet executed.
+- No production deployment, Supabase migration, customer-data or LAN change.
+
 ## 2026-12-24 — Cloud build gate and readiness audit
 
 - Re-read live handoff/work log, current main, cloud app/router modules, migrations/tests, Cloud/Electron workflows and recent commit history.

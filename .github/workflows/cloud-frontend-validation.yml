@@ -62,10 +62,10 @@ jobs:
         run: npm run test:cloud
       - name: Production build (local and cloud entries)
         run: npm run build
-      - name: Build dedicated Cloud API bundle
-        run: npm run build:cloud
       - name: Build Vercel serverless entry bundle
         run: npm run vercel-build
+      - name: Build dedicated Cloud API bundle
+        run: npm run build:cloud
       - name: Verify generated server bundles
         run: node --check dist/cloud-server.cjs && node --check api/bundle.mjs
       - name: Install Chromium for browser tests
