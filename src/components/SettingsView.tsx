@@ -508,7 +508,7 @@ export default function SettingsView({
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      setBackupSuccess("Database backup file downloaded successfully!");
+      setBackupSuccess("Database backup downloaded, including the local Cloud Sync inbox and outbox queues.");
       setTimeout(() => setBackupSuccess(null), 3000);
     } catch (err: any) {
       setBackupError("Error downloading backup: " + err.message);
@@ -522,7 +522,7 @@ export default function SettingsView({
 
     const confirmed = await showConfirm({
       title: "Restore Database",
-      message: "Warning: Restoring backup will overwrite all existing invoices, party accounts, items catalog, and transactions. Are you sure you want to proceed?",
+      message: "Restoring replaces the business database. If this backup belongs to the same registered Cloud device and shop, its inbox/outbox entries will be safely merged; cloud credentials, device identity and sync cursor are never restored from a backup. Different-device sync bundles are rejected. Continue?",
       confirmText: "Overwrite & Restore",
       variant: "danger"
     });
@@ -553,7 +553,10 @@ export default function SettingsView({
           throw new Error(result.error || "Failed to restore database from backup.");
         }
 
-        setBackupSuccess("Success! Store database has been restored. Reloading workspace...");
+        const queueInfo = result.syncQueues
+          ? ` Cloud Sync queues reconciled: ${result.syncQueues.outboxEntries} outbox and ${result.syncQueues.inboxEntries} inbox entries.`
+          : " Existing Cloud Sync queues were kept unchanged.";
+        setBackupSuccess(`Success! Store database has been restored.${queueInfo} Reloading workspace...`);
         setTimeout(() => {
           window.location.reload();
         }, 1500);
@@ -3219,7 +3222,7 @@ export default function SettingsView({
               </div>
 
               <p className="text-[11px] text-slate-500 leading-normal">
-                Back up your entire store ledger database (including inventory, invoices, parties, and transaction records) as a downloadable JSON file, or restore from an earlier backup.
+                Back up your store ledger and local Cloud Sync inbox/outbox queues as a downloadable JSON file. Restore merges queues only for the same registered device and shop; cloud credentials, device identity, and sync cursor are never copied from a backup.
               </p>
 
               {backupError && (
