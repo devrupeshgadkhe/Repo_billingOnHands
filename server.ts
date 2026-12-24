@@ -41,6 +41,7 @@ import { LocalPairingRateLimiter } from "./src/server/localPairingRateLimit.js";
 import { createLocalDeviceRouter } from "./src/server/localDeviceRouter.js";
 import { createLocalBackupSnapshot } from "./src/server/localBackupStore.js";
 import { createLocalBackupRouter } from "./src/server/localBackupRouter.js";
+import { createLocalApiAuthenticationGate, clearLocalSessionCookie, readLocalSessionCookie, setLocalSessionCookie } from "./src/server/localApiAuth.js";
 
 
 const app = express();
@@ -149,12 +150,13 @@ function revokeUserSessions(username: string): void {
 // User-directory and role changes are privileged operations. UI visibility is not
 // an authorization boundary: the server re-resolves the actor from the live DB.
 function requireLocalSession(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const token = extractLocalSessionToken(req.get("Authorization"), req.get("X-Auth-Token"));
+  const token = extractLocalSessionToken(req.get("Authorization"), req.get("X-Auth-Token"), readLocalSessionCookie(req.get("Cookie")));
   const sessionUser = verifySessionToken(token);
   if (!sessionUser) return res.status(401).json({ error: "A valid local session is required." });
   const actor = readDb().users?.find((user) => user.username.toLowerCase() === sessionUser.username);
   if (!actor) return res.status(401).json({ error: "The local session no longer belongs to an active user." });
   res.locals.localSessionUser = { ...actor, role: String(actor.role).toLowerCase(), ...(sessionUser.deviceId ? { deviceId: sessionUser.deviceId } : {}) };
+  res.locals.localSessionToken = token;
   next();
 }
 
@@ -176,6 +178,16 @@ function requireLocalDeviceAdministration(req: express.Request, res: express.Res
     const actor = res.locals.localSessionUser as { role: string };
     if (actor.role !== "owner" && actor.role !== "admin") {
       return res.status(403).json({ error: "Only the store owner or administrator may manage paired devices." });
+    }
+    next();
+  });
+}
+
+function requireLocalOwnerAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  return requireLocalSession(req, res, () => {
+    const actor = res.locals.localSessionUser as { role: string };
+    if (actor.role !== "owner" && actor.role !== "admin") {
+      return res.status(403).json({ error: "Only the store owner or administrator may perform this operation." });
     }
     next();
   });
@@ -1981,12 +1993,15 @@ app.post("/api/auth/login", (req, res) => {
     return res.status(401).json({ error: "Invalid username or password" });
   }
 
+  const token = issueSessionToken(user.username);
+  setLocalSessionCookie(res, token);
+  res.setHeader("Cache-Control", "no-store");
   res.json({
     username: user.username,
     name: user.name,
     role: user.role,
     permissions: user.permissions || getDefaultPermissionsFor(user.role),
-    token: issueSessionToken(user.username)
+    token
   });
 });
 
@@ -2001,17 +2016,16 @@ app.post("/api/auth/register", (req, res) => {
     db.users = [];
   }
 
-  const exists = db.users.find(u => u.username.toLowerCase() === username.toLowerCase());
-  if (exists) {
-    return res.status(400).json({ error: "Username is already occupied" });
+  if (db.users.length > 0) {
+    return res.status(403).json({ error: "Public registration is closed. The store owner must create employee accounts from Access Control." });
   }
 
   const newUser = {
-    username: username.toLowerCase(),
+    username: String(username).trim().toLowerCase(),
     passwordHash: hashLocalPassword(password),
-    name,
-    role: "staff",
-    permissions: getDefaultPermissionsFor("staff")
+    name: String(name).trim(),
+    role: "owner",
+    permissions: getDefaultPermissionsFor("owner")
   };
 
   db.users.push(newUser);
@@ -2024,6 +2038,28 @@ app.post("/api/auth/register", (req, res) => {
     permissions: newUser.permissions,
     message: "Registration completed!"
   });
+});
+
+app.post("/api/auth/session", requireLocalSession, (req, res) => {
+  const actor = res.locals.localSessionUser as { username: string; name: string; role: string; permissions?: unknown };
+  const token = String(res.locals.localSessionToken || "");
+  setLocalSessionCookie(res, token);
+  res.setHeader("Cache-Control", "no-store");
+  return res.json({
+    username: actor.username,
+    name: actor.name,
+    role: actor.role,
+    permissions: actor.permissions || getDefaultPermissionsFor(actor.role),
+    token
+  });
+});
+
+app.post("/api/auth/logout", requireLocalSession, (req, res) => {
+  const token = String(res.locals.localSessionToken || "");
+  if (token) localSessionStore.revoke(token);
+  clearLocalSessionCookie(res);
+  res.setHeader("Cache-Control", "no-store");
+  return res.status(204).end();
 });
 
 app.post("/api/auth/update", requireLocalSession, (req, res) => {
@@ -2075,12 +2111,15 @@ app.post("/api/auth/update", requireLocalSession, (req, res) => {
   // freshly issued session to the account owner below.
   revokeUserSessions(currentUsername);
 
+  const token = issueSessionToken(db.users[userIndex].username);
+  setLocalSessionCookie(res, token);
+  res.setHeader("Cache-Control", "no-store");
   res.json({
     username: db.users[userIndex].username,
     name: db.users[userIndex].name,
     role: db.users[userIndex].role,
     permissions: db.users[userIndex].permissions || getDefaultPermissionsFor(db.users[userIndex].role),
-    token: issueSessionToken(db.users[userIndex].username)
+    token
   });
 });
 
@@ -2413,6 +2452,10 @@ app.post("/api/install/setup", (req, res) => {
   }
 });
 
+// All business APIs require a live local session. Only QR ordering and health/version
+// remain public; first-run setup and authentication routes are registered above.
+app.use("/api", createLocalApiAuthenticationGate(requireLocalSession));
+
 // Get full Database State (with installation lock metadata enforced)
 app.get("/api/db", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -2422,6 +2465,10 @@ app.get("/api/db", (req, res) => {
     data.business.businessType = lock.businessType;
   }
   const hasExistingData = computeHasExistingData(data);
+  // Password hashes (including legacy plaintext values) are never sent in the
+  // full state payload; account administration uses the separately protected DTO.
+  data.users = (data.users || []).map(sanitizeUserForDirectory);
+  res.setHeader("Cache-Control", "no-store");
   res.json({
     ...data,
     installStatus: {
@@ -2432,7 +2479,7 @@ app.get("/api/db", (req, res) => {
 });
 
 // Backup full database file as downloadable JSON with Store Name, Date, Time format
-app.get("/api/db/backup", (req, res) => {
+app.get("/api/db/backup", requireLocalOwnerAdmin, (req, res) => {
   const data = readDb();
   const fileName = generateBackupFileName(data.business?.name);
   res.setHeader("Content-Type", "application/json");
@@ -2441,7 +2488,7 @@ app.get("/api/db/backup", (req, res) => {
 });
 
 // Automated Backups System Endpoints (0% Manual Intervention)
-app.get("/api/backups", (req, res) => {
+app.get("/api/backups", requireLocalOwnerAdmin, (req, res) => {
   try {
     if (!fs.existsSync(BACKUP_DIR)) {
       fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -2485,7 +2532,7 @@ app.get("/api/backups", (req, res) => {
 });
 
 // Retrieve Drive configuration for pradipayanbackup@gmail.com
-app.get("/api/backups/config", (req, res) => {
+app.get("/api/backups/config", requireLocalOwnerAdmin, (req, res) => {
   const config = getDriveConfig();
   res.json({
     targetAccount: TARGET_BACKUP_ACCOUNT,
@@ -2501,7 +2548,7 @@ app.get("/api/backups/config", (req, res) => {
 });
 
 // Save 1-Time Google Drive Webhook configuration for pradipayanbackup@gmail.com
-app.post("/api/backups/config", (req, res) => {
+app.post("/api/backups/config", requireLocalOwnerAdmin, (req, res) => {
   const { webhookUrl } = req.body || {};
   if (typeof webhookUrl === "string") {
     const updated = saveDriveConfig({ webhookUrl: webhookUrl.trim() });
@@ -2519,7 +2566,7 @@ app.post("/api/backups/config", (req, res) => {
 });
 
 // Register client-side Google Drive OAuth access token for background cloud sync
-app.post("/api/backups/token", (req, res) => {
+app.post("/api/backups/token", requireLocalOwnerAdmin, (req, res) => {
   const { token, email } = req.body || {};
   if (token) {
     activeUserDriveToken = token;
@@ -2532,7 +2579,7 @@ app.post("/api/backups/token", (req, res) => {
 });
 
 // Trigger Instant Snapshot Now (0% manual intervention, safe)
-app.post("/api/backups/trigger", (req, res) => {
+app.post("/api/backups/trigger", requireLocalOwnerAdmin, (req, res) => {
   try {
     const data = readDb();
     const result = performAutoBackup(data);
@@ -2558,11 +2605,12 @@ app.use("/api", createLocalBackupRouter({
   readInstallLock,
   normalizeDatabaseState,
   generateBackupFileName,
-  createSnapshot: createLocalBackupSnapshot
+  createSnapshot: createLocalBackupSnapshot,
+  requireAdministration: requireLocalOwnerAdmin
 }));
 
 // Reset database to sample data strictly for the installed business vertical (preserves installation business mode lock)
-app.post("/api/db/reset", (req, res) => {
+app.post("/api/db/reset", requireLocalOwnerAdmin, (req, res) => {
   const currentDb = readDb();
   const lock = readInstallLock();
   const { businessType, preserveProfile } = req.body || {};
@@ -2618,7 +2666,7 @@ app.post("/api/db/reset", (req, res) => {
 });
 
 // Hard Reset / Wipe All Data to a clean slate (preserves locked business mode)
-app.post("/api/db/hard-reset", (req, res) => {
+app.post("/api/db/hard-reset", requireLocalOwnerAdmin, (req, res) => {
   try {
     const currentDb = readDb();
     const lock = readInstallLock();
@@ -2678,7 +2726,7 @@ app.post("/api/db/hard-reset", (req, res) => {
 });
 
 // Update Business details and Store Settings (Business Mode is immutable once locked at installation)
-app.post("/api/business", (req, res) => {
+app.post("/api/business", requireLocalOwnerAdmin, (req, res) => {
   try {
     const db = readDb();
     const lock = readInstallLock();
@@ -2744,7 +2792,7 @@ app.post("/api/business", (req, res) => {
 });
 
 // Switch Business Vertical Endpoint - Disabled when locked at installation
-app.post("/api/business/switch-vertical", (req, res) => {
+app.post("/api/business/switch-vertical", requireLocalOwnerAdmin, (req, res) => {
   const lock = readInstallLock();
   if (lock.businessModeLocked) {
     return res.status(403).json({
@@ -2757,7 +2805,7 @@ app.post("/api/business/switch-vertical", (req, res) => {
 });
 
 // Settings persistence alias endpoints
-app.post("/api/settings", (req, res) => {
+app.post("/api/settings", requireLocalOwnerAdmin, (req, res) => {
   try {
     const db = readDb();
     const lock = readInstallLock();
@@ -2809,7 +2857,7 @@ app.post("/api/settings", (req, res) => {
   }
 });
 
-app.get("/api/settings", (req, res) => {
+app.get("/api/settings", requireLocalOwnerAdmin, (req, res) => {
   const db = readDb();
   res.json(db.business || {});
 });
@@ -4718,7 +4766,7 @@ Return strictly valid JSON matching the schema.`
 });
 
 // Universal Data Migration Endpoint (Excel, CSV, Tally, Marg, Vyapar)
-app.post("/api/migration/import-data", (req, res) => {
+app.post("/api/migration/import-data", requireLocalOwnerAdmin, (req, res) => {
   try {
     const { items, parties } = req.body || {};
     const db = readDb();
