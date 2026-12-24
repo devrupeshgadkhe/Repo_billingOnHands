@@ -710,7 +710,7 @@ export function stageCloudSyncPullBatch(
 const TRANSACTIONAL_SYNC_ENTITY_TYPES = new Set([
   "invoice", "misc_transaction", "stock_transfer", "delivery_challan", "kitchen_stock_issue",
   "liquor_purchase", "liquor_counter_sale", "liquor_wholesale_sale", "liquor_return",
-  "liquor_payment", "liquor_stock_movement", "liquor_daily_closing"
+  "liquor_payment", "liquor_stock_movement", "liquor_daily_closing", "liquor_audit_log"
 ]);
 const VERSIONED_OUTBOX_ENTITY_TYPES = new Set([
   "business_profile", "settings", "item", "party", "restaurant_table",
@@ -753,7 +753,13 @@ function buildEntityCollectionChanges(
     const current = after.get(id);
     if (previous && current && sha256Hex(previous) === sha256Hex(current)) continue;
     if (!current) {
-      output.push({ entityType, entityId: id, operation: "void", payload: { id, deleted: true } });
+      const payload = { ...previous!, id, deleted: true };
+      if (["liquor_purchase", "liquor_counter_sale", "liquor_wholesale_sale", "liquor_return"].includes(entityType)) {
+        const date = [payload.businessDate, payload.saleDate, payload.receiptDate, payload.purchaseDate, payload.date]
+          .find(value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value));
+        if (typeof date === "string" && payload.businessDate === undefined) payload.businessDate = date;
+      }
+      output.push({ entityType, entityId: id, operation: "void", payload });
       continue;
     }
     const operation: LocalOutboxEntry["operation"] = TRANSACTIONAL_SYNC_ENTITY_TYPES.has(entityType)
