@@ -86,7 +86,7 @@ test("developer control-plane routes require a local owner session and their own
   const requireSession: RequestHandler = (req, res, next) => {
     const bearer = extractLocalSessionToken(req.get("Authorization"), null);
     const cookie = readLocalSessionCookie(req.get("Cookie"));
-    if ((bearer || cookie) !== localOwnerToken) {
+    if ((cookie || bearer) !== localOwnerToken) {
       return res.status(401).json({ error: "A valid local session is required." });
     }
     res.locals.localSessionUser = { username: "owner", role: "owner" };
