@@ -115,6 +115,16 @@ async function writeDiagnostics(page, failed) {
 
     // Complete the isolated first-run setup, then prove that private business
     // endpoints reject anonymous access before signing in through the UI.
+    const blockedSetup = await page.evaluate(async () => {
+      const response = await fetch("/api/install/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ businessType: "general", setupMode: "clean" })
+      });
+      return response.status;
+    });
+    assert.equal(blockedSetup, 409, "First-run setup must not replace an existing unconfigured store without owner authorization.");
+
     const setupResult = await page.evaluate(async () => {
       const response = await fetch("/api/install/setup", {
         method: "POST",
