@@ -272,3 +272,40 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Production/cloud side effects (must explicitly state none, or list approved action):
 - Remaining blockers:
 - Next single action:
+
+
+## 2026-12-24 — Cloud Sync payload hardening and RLS coverage
+
+**Repository:** `devrupeshgadkhe/Repo_billingOnHands`, branch `main`.
+
+**Commits**
+- `f62730a7d8c9024317bfbb99409bd82ec339b344` — bounded JSON validator.
+- `03618e68afda4ada03eef9c6960b12b58f86d6ff` — validator unit tests.
+- `5535bccfd6a59ac48b9423ec52ff2dd5f273b756` — sync route validation.
+- `e8a6c42252f69668e4289f76a9b179d923828aa1` — endpoint-specific Cloud JSON parsers.
+- `092bbfa4b08dbeb29205f7b445b2d076ad6e8881` — body-size parser tests.
+- `5123407b89213cf58b6b67d851a09ab9a010ba22` — sync route negative-path tests.
+- `a210c536f814219f67ad7ee685c3398fa5bb05f9` — timestamp regex correction.
+- `01e15224421fe15fe4d18ef97ceb7f8597c76a3c` — parser route regex correction.
+- `b9391cb8a7059e87e274f30daaccb2af5b329f73` — strict device metadata validation.
+- `22b12ec63e72c78f40557fa40bbee883a2d4a982` — expanded SQL RLS tests for five sync tables.
+- `277c0f8e15946c06093e0627ad5b9f4ffb6c6356` — TypeScript-safe strict baseVersion validation.
+- `e1de53d49145296a35225d4f72aa16afd3cbe421` — preserved INVALID_CHECKSUM error contract.
+- `fec56bc3c190db4581214674a982dcee914b0e34` — corrected large-bootstrap parser test CSRF context.
+- `019d741bea5dbc540d50ebff34865f6583539cf1` — corrected entity-ID control-character regex; final Cloud/PG CI passes.
+- `090c253fcea914a6218fb26942b52c23678cb910` — automated application version bump to v1.1.285.
+
+**Validation**
+- Cloud Frontend #396 / `51572535678`: SUCCESS; 266 Cloud API tests (264 pass, 2 skipped, 0 fail), 9/9 Cloud browser E2E, TypeScript, local/cloud builds, Vercel and Cloud bundles.
+- Cloud Authentication PostgreSQL #580 / `51572535934`: SUCCESS on PostgreSQL 15 and 16; RLS, sync concurrency, browser business workflows and real PostgreSQL auth integration passed.
+- PostgreSQL Schema #128 / `51572044413`: SUCCESS on PostgreSQL 15 and 16; 51/51 steps each, including the expanded sync RLS SQL test.
+- Windows Electron #600 / `51572535724`: pending at installer packaging as of this log. Do not claim full batch completion until installer, Electron SQLite smoke and release upload finish.
+
+**Failures and corrections**
+- Cloud #392 and Windows #595 initially found `baseVersion: unknown` TypeScript error; narrowed explicitly to `number | null`.
+- Cloud #393 found a parser test missing CSRF context and a changed checksum error-code contract; both corrected.
+- Cloud #395 and PostgreSQL #579 found entity IDs containing digits were rejected due to incorrectly escaped control-character regex; corrected in `019d741...`. Final Cloud #396 and PG #580 succeeded. No tests were weakened or skipped to obtain green CI.
+
+**Safety**
+- No schema migration/DDL changes or production DB operations. SQL fixtures run only in CI test databases.
+- No production Vercel/Supabase deployment or secret changes. LAN remains loopback-only. Quotations were not touched.
