@@ -444,3 +444,40 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 **Readiness / next**
 - Evidence-based estimate: Local 70%, Cloud 60%, LAN 0%, Production Operations 30%, Client Delivery 68%, Overall 53%. This is a bounded verified improvement, not an automatic +5% per push; automatic entity apply, conflict resolution, LAN and deployment remain unverified.
 - Next: entity-specific inbound delta review/apply with immutable invoice/payment/stock invariants, conflict UX, replay protection and backup/rollback tests. Keep live auto-merge disabled until the invariants pass.
+
+
+## 2026-12-24 — Fail-closed local sync outbox and snapshot-restore guard
+
+**Repository / branch:** `devrupeshgadkhe/Repo_billingOnHands` / `safety/outbox-corruption-guard-20261224`, based on live main `3587791ae10f3af6df7d27075114386b54548f62`.
+
+**Finding**
+- `readLocalOutbox()` treated malformed JSON and non-array content as an empty queue. Snapshot preview used this reader to decide whether local changes could be safely overwritten. Corruption could therefore hide pending local changes.
+
+**Implementation**
+- Strictly validate outbox container, entry identity, operation, payload, hash, timestamp, status, version and sync cursor; reject unknown states instead of dropping them.
+- Bound the local outbox at 5,000 entries / 25 MB.
+- Make writes atomic with same-directory temporary file + rename and restrictive permissions.
+- Snapshot preview fails closed with `LOCAL_OUTBOX_CORRUPT` before contacting Cloud.
+- Status API returns `503 SYNC_OUTBOX_CORRUPT` or `503 SYNC_INBOX_CORRUPT` rather than returning a false empty/healthy queue.
+- Settings UI surfaces the status failure to Owner/Admin.
+- Register local queue validation tests explicitly in Cloud Frontend CI because `npm run test:cloud` does not include `localSyncReadiness.test.ts`.
+
+**Commits**
+- `a642f152abfc72c6b403f5a5a9b8520c691c7a02` — backend fail-closed outbox validation and atomic writes.
+- `930133745be11483ff40a3fe927e006c819e8cfe` — local outbox read/write tests.
+- `ce6ef87c2c2d9949b28a1dc267e5eb390ffa65ef` — snapshot preview and status route regression tests.
+- `39426a862589c77420da0abb9e3a07dbd9906577` — Settings UI safety error.
+- `791c306e4551fb7730c54f5a5bfd9b360fa4d5db` — control-character validation correction.
+- `c1c2aff123459911824fa9af9750f4441639fa98` — Cloud Frontend workflow test registration.
+
+**Tests / CI**
+- Added valid atomic write/read test, corrupt JSON test, non-array structure test, invalid status/identity test, snapshot preview fail-closed test and status 503 test.
+- CI is pending; no success claim until a workflow run verifies lint, local queue tests, snapshot route tests, Cloud API suite, builds and browser E2E.
+
+**Safety / deployment**
+- No database migration/DDL, customer data, production database, Supabase data/schema, secrets, DNS/domain, or production deployment changed.
+- New Vercel project `billing-on-hands-cloud` is linked to the original repository; link-only creation produced no deployment. It is in the same Hobby team and does not remove the rate limit. Do not merge to main until production auto-deploy behavior is safely controlled/approved.
+- LAN remains loopback-only. Quotations untouched. No readiness percentage increase pending CI.
+
+**Next**
+- Draft PR for CI verification only; do not merge or deploy production. If CI passes, address Vercel production-deploy gating, then continue entity-specific inbound delta review/apply with accounting/stock invariants and conflict/replay/backup tests.
