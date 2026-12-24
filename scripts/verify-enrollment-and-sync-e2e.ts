@@ -112,7 +112,8 @@ function startMockCloudApiServer(port: number): Promise<{
         mutationId: m.mutationId,
         status: "applied",
         syncSeq: 2 + idx,
-        errorCode: null
+        errorCode: null,
+        version: 1
       }))
     });
   });
