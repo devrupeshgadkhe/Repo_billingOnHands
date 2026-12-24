@@ -1,5 +1,5 @@
 name: Cloud Frontend Validation
-# Re-verify cloud frontend unit, production build and browser workflows after quotation API validation fixes.
+# Validate Cloud UI/API tests and both dedicated Cloud and Vercel deployment bundles on every shared server/build change.
 
 on:
   push:
@@ -10,6 +10,11 @@ on:
     paths:
       - "src/cloud/**"
       - "src/server/cloud/**"
+      - "src/server/**"
+      - "src/types.ts"
+      - "scripts/**"
+      - "api/**"
+      - "vercel.json"
       - "tests/e2e/cloud/**"
       - "playwright.cloud.config.ts"
       - "cloud.html"
@@ -21,6 +26,11 @@ on:
     paths:
       - "src/cloud/**"
       - "src/server/cloud/**"
+      - "src/server/**"
+      - "src/types.ts"
+      - "scripts/**"
+      - "api/**"
+      - "vercel.json"
       - "cloud.html"
       - "vite.config.ts"
       - "package.json"
@@ -52,6 +62,12 @@ jobs:
         run: npm run test:cloud
       - name: Production build (local and cloud entries)
         run: npm run build
+      - name: Build dedicated Cloud API bundle
+        run: npm run build:cloud
+      - name: Build Vercel serverless entry bundle
+        run: npm run vercel-build
+      - name: Verify generated server bundles
+        run: node --check dist/cloud-server.cjs && node --check api/bundle.mjs
       - name: Install Chromium for browser tests
         run: npx playwright install --with-deps chromium
       - name: Cloud browser end-to-end tests

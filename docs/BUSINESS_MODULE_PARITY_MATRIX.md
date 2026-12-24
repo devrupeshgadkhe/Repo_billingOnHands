@@ -1,76 +1,55 @@
 # Business Module Parity Matrix
 
-Audit date: 2026-12-21  
+Audit date: 2026-12-24  
 Repository: `devrupeshgadkhe/Repo_billingOnHands`  
 Branch: `main`
 
-This matrix is based on the current source tree. "Present" means a source component or route exists; it does not certify complete business behavior. A module is end-to-end verified only when the applicable frontend, API, persistence, automated regression and runtime checks have all been exercised.
+This replaces the stale 2026-12-21 matrix. A source component or route is not, by itself, proof of full workflow completion. Status below distinguishes implemented surfaces from tested and operationally verified behavior.
 
-## Shared business modules
+## Shared and cloud-connected modules
 
-| Workflow | Local UI | Cloud UI | Cloud API | Persistence / verification status |
+| Workflow | Local UI/API | Cloud UI/API | Tests and current evidence | Remaining acceptance |
 |---|---|---|---|---|
-| Dashboard / overview | Present: `src/components/DashboardView.tsx` | Present: overview workspace | Tenant/shop context and dashboard-related route data; full dashboard parity not established | Local state API exists; cloud E2E currently passes general business suite, but parity is partial |
-| Party master | Present: `PartiesView.tsx` | Present: `CloudParties.tsx` | Present: `partyRoutes.ts` | Cloud route tests exist; full cross-field and ledger parity not yet certified |
-| Product / item master | Present: `ItemsView.tsx` | Present: `CloudCatalog.tsx` | Present: `catalogStockRoutes.ts` | Cloud tests exist; legacy batch/barcode/vertical-specific parity not fully verified |
-| Stock management | Present in Items and stock workflows | Present: `CloudStock.tsx` | Present: `catalogStockRoutes.ts` and liquor routes | Batch/expiry, godown and stock-adjustment edge cases remain incomplete in Cloud |
-| Sales / POS | Present: `InvoicingView.tsx` and POS flows | Present: `CloudInvoices.tsx` | Present: `invoiceRoutes.ts` | Cloud browser E2E passes; full legacy invoice field, print, tax and return parity not certified |
-| Purchase bills | Present in invoicing workflows | Present through Cloud invoice workspace; Wine Shop has dedicated inward | Present: `invoiceRoutes.ts`, `liquorRoutes.ts` | Purchase-to-stock and reconciliation negative paths need broader verification |
-| Income / expenses | Present: `TransactionsView.tsx` | Present: `CloudTransactions.tsx` | Present: `financeRoutes.ts` | Cloud route tests exist; report reconciliation and complete ledger parity remain to verify |
-| Reports / GST | Present: `ReportsView.tsx` | Present: `CloudReports.tsx` | Data sourced from existing cloud domain routes | Cloud reporting coverage is partial; all legacy report variants not migrated |
-| Staff / access | Present: `AccessControlView.tsx` | Present: `CloudStaff.tsx` | Present: `staffRoutes.ts` plus auth/tenant context | Cloud role-scoped UI/API exists; full permission matrix parity and negative-path audit pending |
-| Settings / print / backup | Present: `SettingsView.tsx`, Google Drive backup service and print configuration | No complete equivalent workspace | No complete cloud settings/backup API surface established | Cloud parity gap; local backup restore and print acceptance still required |
+| Dashboard / overview | Local dashboard and local state API | Cloud overview and tenant/shop context | Cloud E2E general workspace; Postgres auth/RLS CI | Full report/ledger reconciliation and live deployment checks |
+| Parties | Local party master and ledger | `CloudParties.tsx`, `partyRoutes.ts` | Cloud route tests; tenant-scoped transactions | Full cross-field parity and broader financial reconciliation |
+| Product / catalog | Local item master, barcode/batch fields | `CloudCatalog.tsx`, `catalogStockRoutes.ts` | Cloud API tests and Postgres RLS suite | Full batch/expiry/barcode/vertical-specific acceptance |
+| Stock / godowns | Local stock and godown workflows | `CloudStock.tsx`, catalog/stock routes including transfer capability | Cloud route tests; RLS/tenant integration | Full warehouse transfer lifecycle, concurrent write and reconciliation E2E |
+| Sales / purchases / returns | Local POS and invoice workflows | `CloudInvoices.tsx`, invoice/liquor routes | Cloud invoice tests and cloud returns E2E | Full legacy field/print/tax parity and full purchase-stock reconciliation |
+| Income / expenses | Local transactions | `CloudTransactions.tsx`, `financeRoutes.ts` | Cloud finance route tests | Complete legacy report parity and financial reconciliation |
+| Reports / GST | Local reports | `CloudReports.tsx`, reporting endpoints | Report route tests and API coverage | All legacy reports, GST export and production reconciliation |
+| Staff / access | Local owner/employee roles and device controls | `CloudStaff.tsx`, `staffRoutes.ts`, tenant/capability authorization | Staff SQL tests, route tests, PostgreSQL 15/16 RLS integration | Full permission-matrix negative tests and live role-grant audit |
+| Quotations | Local quotation lifecycle | `CloudQuotations.tsx`, `quotationRoutes.ts` | Route tests and `tests/e2e/cloud/quotations.spec.ts`; route includes edit/status/conversion paths | Only fix a demonstrated defect; **do not restart or rebuild Quotations** |
+| Delivery challans | Local challan lifecycle | `CloudDeliveryChallans.tsx`, `deliveryChallanRoutes.ts` | Route tests, `tests/e2e/cloud/delivery-challans.spec.ts`, SQL parity test file | Full operational dispatch/stock reconciliation across all business modes |
+| Promotional offers | Local offer/discount schemes | `CloudOffers.tsx`, `offersRoutes.ts` | Route tests and `tests/e2e/cloud/offers.spec.ts` | Broader invoice edge cases and full multi-role E2E |
+| Loyalty | Local points earning, ledger and redemption | Cloud loyalty settings API and invoice/offer engine; no separate full cloud ledger workspace certified | Loyalty settings, offer engine and invoice tests | Full cloud ledger, redemption UI and expiry/reconciliation E2E |
+| Restaurant | Local tables/KOT/checkout | Cloud restaurant workspace/routes | Cloud restaurant E2E and route tests | Full concurrency, kitchen/checkout and printer acceptance |
+| Wine Shop | Local liquor workflows | Cloud purchase inward, rate cards, wholesale, counter sales, returns and closing | Liquor routes and cloud operations tests | End-of-day stock/cash reconciliation on real customer-like fixtures |
+| Service Centre | Local jobs/parts/invoices/warranty | Cloud service workspace/routes | Service-centre E2E and route tests | Full warranty/parts/inventory/finance reconciliation |
+| E-Way Bill / E-Invoice | Local fields and export foundations | Challan form can store E-Way Bill number; provider-backed generation/validation is not certified | No full provider E2E evidenced | Provider selection, credential handling, generation, cancellation and export acceptance |
+| Settings / print / backup | Local settings, thermal print, Google Drive integration and local backup/restore | No complete Cloud settings/print/backup workspace | Local backup store + HTTP tests; Windows Electron smoke | Real backup recovery drill, printer matrix and cloud backup/restore parity |
+| Munimji assistant | Local assistant and voice workflows | No tenant-safe Cloud assistant workflow certified | Local tests only | Define cloud tool scope and authorization before migration |
 
-## Local-only or not-yet-migrated workflows
+## Local persistence and runtime
 
-| Workflow | Local source | Cloud status | Next required work |
-|---|---|---|---|
-| Quotations and conversion to invoice | `QuotationsView.tsx`, quotation types in `src/types.ts` | No Cloud UI or dedicated Cloud route mounted | Implement tenant-scoped schema, lifecycle API, UI, conversion invariants and E2E |
-| Delivery challans and conversion | `DeliveryChallansView.tsx`, challan types in `src/types.ts` | No Cloud UI or dedicated Cloud route mounted | Implement dispatch/approval/job-work/transfer lifecycle and stock effects with tests |
-| Offers / discount schemes | `OffersView.tsx`, offer and scheme types in `src/types.ts` | No Cloud UI or dedicated Cloud route mounted | Migrate rule evaluation and invoice integration; test date, target and stacking rules |
-| Loyalty ledger / redemption | Loyalty configuration, party ledger and invoice fields in `src/types.ts` | No complete Cloud API/UI parity established | Add immutable ledger, redemption limits, expiry and reconciliation |
-| Godowns / transfers | `GodownsView.tsx`, godown and stock-transfer types | No complete Cloud UI/API workflow established | Implement warehouse balances, transfer issue/receive and audit trail |
-| E-Way Bill / E-Invoice | Invoice and challan data fields exist locally | No complete Cloud workflow established | Define provider integration, validation, cancellation and export requirements |
-| Munimji assistant | `MunimjiDrawer` in local app | Not established in Cloud | Decide secure cloud tool/action scope and tenant-safe access before migration |
-| Vertical-specific local modules | Restaurant tables/KOT, Service Centre, Liquor workspace | Restaurant, Service Centre and Wine Shop Cloud workflows exist | Continue scenario-by-scenario parity and negative-path testing |
+- JSON remains the default local persistence driver.
+- SQLite is opt-in via `BOH_LOCAL_STORAGE_DRIVER=sqlite`. It stores a checksummed serialized `DatabaseState` envelope and checksummed metadata, not normalized tables for every business entity.
+- JSON import preservation, SQLite checksums, transactional rollback, device/session metadata persistence and restart durability have automated tests.
+- Atomic local backup snapshots and both restore routes are tested against JSON and SQLite persistence.
+- Electron smoke tests exercise the real isolated app-data path. The new backup-file download/restore + safety-snapshot + restart test is in CI Run #534 (pending at audit time).
+- SQLite remains opt-in until all seven business modes, installer upgrade/rollback, corruption/recovery and customer-machine acceptance pass.
 
-## Cloud route inventory
+## Cloud security and deployment evidence
 
-Mounted in `src/server/cloud/cloudServer.ts`:
+- Cloud API uses exact allowed-origin checks, HttpOnly session cookies, CSRF validation, shared PostgreSQL-backed login rate limiting, active tenant/shop membership checks, capability checks and transaction-local RLS context.
+- A static read-through of all mounted shop route groups found their data operations routed through `withAuthorizedShopTransaction` (or a helper wrapping it); no direct `pool.query` was found in the shop route files inspected. This is not a penetration test.
+- Cloud Authentication PostgreSQL Integration Run #562 (`51526890126`) passed on PostgreSQL 15 and 16, including schema application, RLS inventory and Cloud API tests. It used disposable CI databases, not production Supabase.
+- Cloud Frontend Validation Run #342 (`51190349320`) passed on an older source commit. Run #343 (`51526890025`) failed TypeScript on a local backup test fixture cast; that cast is corrected on current main, but a new Cloud Frontend run is required. The workflow now also builds the dedicated Cloud API and Vercel bundles.
+- Vercel read-only project search for the original repository returned no linked project. The only project matching “billing” in the current Vercel account is `billing-on-hands-2-0`, the scratch-project name; it was not opened for changes, linked, deployed or modified.
+- Main branch protection is disabled (`protected:false`).
+- The latest recorded Supabase inspection was read-only on 2026-12-22; do not treat it as a current production readiness confirmation. No production migration/deployment was run in this session.
 
-- Authentication and tenant context.
-- Shop profile.
-- Parties.
-- Catalog and stock.
-- Liquor / Wine Shop.
-- Sales and purchase invoices.
-- Finance transactions.
-- Restaurant.
-- Service Centre.
-- Selective sync.
-- Staff.
+## LAN and production controls
 
-A dedicated Cloud quotation route is now mounted for create/list. Status lifecycle and quotation-to-invoice conversion are still missing. No dedicated Cloud route is currently mounted for delivery challans, offers/loyalty or godown transfers; complete settings/backup and E-Way/E-Invoice are also not established.
-
-## Storage and runtime
-
-- Local app continues to support existing JSON persistence.
-- SQLite is opt-in through `BOH_LOCAL_STORAGE_DRIVER=sqlite`; the current adapter stores a checksummed serialized `DatabaseState` compatibility payload inside SQLite, not normalized business tables.
-- Windows Electron release workflow #188 passed the SQLite migration/persistence tests, Windows packaging, SQLite-enabled Electron smoke test, release metadata and GitHub Release publish.
-- Cloud Frontend Validation workflow #136 passed TypeScript, Cloud API tests, production build and Cloud browser E2E.
-- Windows build #189 is a newer run and must be checked separately before its release result is treated as verified.
-- PostgreSQL 15/16 integration, deployed Vercel runtime, real customer-data migration and restore-from-real-backup remain separate operational gates.
-- LAN Host/Client is not implemented. Do not expose the local Express API to LAN until authentication, device pairing, authorization, origin/CORS restrictions and network boundaries are implemented and tested.
-
-## Completion scoring
-
-Do not award a module full credit for a visible menu item, a route, a successful build or a test-plan document alone. Track each workflow across:
-
-1. UI coverage
-2. API behavior and authorization
-3. Database constraints and persistence
-4. Automated positive and negative tests
-5. CI verification
-6. Runtime / operational acceptance
-
-Overall readiness must include Cloud, Local, LAN and all required business workflows. Percentages should be calculated only after this matrix is expanded to individual operations and each criterion is evidenced.
+- Local Express server remains loopback-only. LAN Host/Client is deliberately not production-ready and must not be enabled until route-level device authorization, tenant/branch RBAC, origin/host/CORS, firewall/subnet policy, multi-client concurrency, reconnect, backup/restore and host-shutdown E2E gates all pass.
+- No production DB/schema/customer data, Vercel deployment, Supabase migration, secret rotation or LAN exposure was changed during this audit.
+- Quotations are already implemented across local and cloud surfaces; they are not a pending new feature.
