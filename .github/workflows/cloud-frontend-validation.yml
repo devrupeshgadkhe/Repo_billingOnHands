@@ -62,6 +62,8 @@ jobs:
         run: npm run lint
       - name: Developer session expiry and revocation tests
         run: npx tsx --test src/server/developerSessionStore.test.ts
+      - name: Authenticated cloud snapshot preview and restore cursor tests
+        run: npx tsx --test src/server/localSyncSnapshotRouter.test.ts
       - name: Cloud API unit and integration-safe tests
         run: npm run test:cloud
       - name: Production build (local and cloud entries)
