@@ -2,6 +2,17 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-24 — Cloud build gate and readiness audit
+
+- Re-read live handoff/work log, current main, cloud app/router modules, migrations/tests, Cloud/Electron workflows and recent commit history.
+- Run #533 (`51530217313`) completed SUCCESS with all 20 steps, including the existing Electron SQLite smoke and GitHub Release upload.
+- Added Electron backup-file acceptance in `f00f7e594e54591799fd57704aeab1d367c18409`; Run #534 (`51531205245`) is still running. It passed local security/SQLite/network tests, TypeScript and Web/API build; Windows packaging is in progress. New smoke covers app-data backup download/file restore, safety snapshot contents, SQLite item/party state and restart durability.
+- Refreshed the Cloud Frontend Validation workflow in `ee94537ab08c942c391c03585755c018260b88c1`: broader shared-source triggers, `npm run build:cloud`, `npm run vercel-build` and generated-bundle syntax checks. Cloud Frontend Run #344 (`51531792150`) queued; Windows Run #535 (`51531792133`) pending.
+- Updated the stale module parity matrix: Cloud quotations, delivery challans and offers already have UI/API/test surfaces; do not rebuild Quotations. Added current readiness audit and conservative score.
+- Current estimates: local 70%, cloud 55%, LAN 0%, production operations 30%, client delivery 63%, overall production readiness 50%. Basis and limitations in `docs/PRODUCTION_READINESS_AUDIT_2026-12-24.md`.
+- Read-only Vercel discovery returned no project linked to the original repo; only `billing-on-hands-2-0` was found, not modified. Main branch protection disabled. No production Supabase/DB/customer data or deployment changes.
+- Next: complete #534 and #344/#535; then expand Single-PC SQLite acceptance across all seven business modes and installer upgrade/rollback while keeping SQLite opt-in.
+
 ## 2026-12-24 — Packaged Electron backup-file restore acceptance (CI pending)
 
 - Re-read live handoff/work log, main HEAD, backup router/store, backup UI restore confirmation, Electron main/preload, data-path wiring, existing smoke test, SQLite adapter, release workflow and current CI.
