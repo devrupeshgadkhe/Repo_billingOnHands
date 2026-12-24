@@ -1,3 +1,22 @@
+# Latest verified continuation — 2026-12-24
+
+- Repository/branch: `devrupeshgadkhe/Repo_billingOnHands` / `main` only.
+- Latest main HEAD at handoff update: `090c253fcea914a6218fb26942b52c23678cb910`.
+- Application source fix SHA: `019d741bea5dbc540d50ebff34865f6583539cf1`.
+- Current application version: `1.1.285` (automated version commit `090c253fcea914a6218fb26942b52c23678cb910`).
+- Latest Cloud Frontend Validation #396, run `51572535678`: SUCCESS. TypeScript, developer-session tests, 266 Cloud API tests (264 passed, 2 skipped, 0 failed), local/cloud builds, Vercel bundle, dedicated Cloud bundle, and 9/9 browser E2E passed.
+- Latest Cloud Authentication PostgreSQL Integration #580, run `51572535934`: SUCCESS on PostgreSQL 15 and 16. Both matrices passed schema/migrations, RLS tests, Cloud unit tests, migration-history checks, local-to-cloud cursor tests, advisory-lock concurrency tests, browser workflows, tenant/shop isolation, catalog/stock integrity, restaurant order lifecycle, and real PostgreSQL auth API integration.
+- PostgreSQL Schema Draft Validation #128, run `51572044413`: SUCCESS on PostgreSQL 15 and 16 (51/51 steps each); includes expanded sync-table RLS test coverage.
+- Windows Electron #600, run `51572535724`: IN PROGRESS at Windows executable packaging. Completed so far: dependency install, automated version/tag, offline SQLite/local network policy tests, TypeScript, web/backend build, icon validation. Installer packaging, Electron SQLite smoke and release upload remain pending. Do not claim the overall batch fully complete until this run concludes.
+- Intermediate failures were fixed, not suppressed: #392 TypeScript baseVersion narrowing; #393 parser-test CSRF expectation and checksum error-code contract; #395/#579 invalid entity-ID control-character regex. Final fixes are included in source SHA `019d741...`; final Cloud #396 and PG #580 pass.
+- New files: `src/server/cloud/syncPayloadValidation.ts`, `src/server/cloud/syncPayloadValidation.test.ts`.
+- Changed: `src/server/cloud/cloudServer.ts`, `src/server/cloud/cloudServer.test.ts`, `src/server/cloud/syncRoutes.ts`, `src/server/cloud/syncRoutes.test.ts`, `docs/sql/tests/009_selective_cloud_sync_tests.sql`.
+- Bootstrap request limit is 50 MB on the dedicated Cloud API; incremental push 2 MB; other Cloud API JSON requests remain 1 MB. Vercel platform ingress limits may be lower and chunked bootstrap remains a separate requirement.
+- Added iterative JSON depth/node/array/string/object-key validation, strict mutation DTO checks, clear 400/413 parser responses, and PostgreSQL RLS visibility coverage across `client_sync_devices`, `sync_shop_watermarks`, `sync_inbox`, `sync_change_log`, and `shop_sync_snapshots`.
+- No migration DDL was changed or applied. No production database/customer data, Supabase/Vercel deployment, secrets, or LAN exposure was changed. LAN remains loopback-only. Quotations were not reworked.
+- Existing Cloud Sync status UI remains read-only; this batch does not complete the desktop-to-cloud sync client orchestration.
+- Next priority after Windows #600: implement/verify the actual local desktop outbox → cloud bootstrap/push/pull/retry/conflict/recovery workflow with Electron and PostgreSQL end-to-end tests. Define cloud device inactivity-expiry policy separately before adding expiry semantics.
+
 ## Latest verified progress — Cloud Sync status and RLS coverage (2026-12-24; Windows CI pending)
 
 - Reconciled live main and updated the previous Cloud Sync batch. Current main HEAD at this note: e6aa202e4335e4f97222a7c264d509a12bf24715 (automated v1.1.281 version commit). The last application source/UI commit is fb3ee83e1ae518061bd319b2469d7be533edeff7; the latest SQL test fixture commit is b5d3b6268786bf6050e3beaf922fc1a0a3d62fcc.
