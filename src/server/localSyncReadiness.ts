@@ -871,7 +871,7 @@ export function recordLocalWriteOutboxIfRemote(
   dbDir: string, previousDb: DatabaseState, nextDb: DatabaseState
 ): LocalOutboxEntry[] {
   const config = readLocalCloudSyncConfig(dbDir);
-  if (!config.cloudSyncEnabled || config.planTier === "local" || !config.lastBootstrapAt) return [];
+  if (!config.cloudSyncEnabled || config.planTier === "local") return [];
   const existing = readLocalOutbox(dbDir);
   const changes = buildLocalSyncEntityChanges(previousDb, nextDb, config.shopId || config.clientId);
   if (changes.length === 0) return [];
