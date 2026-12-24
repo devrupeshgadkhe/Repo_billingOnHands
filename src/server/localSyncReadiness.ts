@@ -1147,6 +1147,12 @@ export function createLocalSyncReadinessRouter(
       });
       return;
     }
+    const outboxPendingByEntity = outbox
+      .filter(entry => entry.status === "pending")
+      .reduce<Record<string, number>>((counts, entry) => {
+        counts[entry.entityType] = (counts[entry.entityType] || 0) + 1;
+        return counts;
+      }, {});
     const validation = validateDatabaseForCloudMigration(getDb());
     res.json({
       ...sanitizeConfigForClient(config),
@@ -1154,6 +1160,7 @@ export function createLocalSyncReadinessRouter(
       canSelfChangePlan: false,
       eligibleForCloudSync: config.cloudSyncEnabled && ["active", "grace"].includes(config.subscriptionStatus),
       outboxPendingCount: outbox.filter(e => e.status === "pending").length,
+      outboxPendingByEntity,
       outboxConflictCount: outbox.filter(e => e.status === "conflict" || e.status === "rejected").length,
       outboxTotalCount: outbox.length,
       inboxPendingCount: inbox.filter(entry => entry.status === "pending").length,
