@@ -9,3 +9,11 @@
 - Windows Run #555 (`51538339883`) refreshed to latest source `9d3285e...`; local security tests, TypeScript, Web/API build and icon checks passed. Windows executable packaging still in progress; Electron smoke and release steps pending. Run #557 (`51538698060`) pending.
 - Superseded Windows runs #551–#554 and #556 cancelled by newer commits; no failing assertions were reported in the current runs.
 - No tests weakened/skipped. No production DB/data/deployment changes. LAN loopback-only; Quotations not touched.
+
+## Current verification checkpoint — local module capability batch (2026-12-24)
+- Latest source commit: `6696ed81b13fe24b5fce7b968bb99241c3801b50`; current `main` HEAD before documentation commits is the same SHA.
+- Added module/action authorization for local business routes and protected Munimji process writes with Owner/Admin.
+- Tests added: `src/server/localModulePermissions.test.ts`; Electron smoke now checks employee denial for `/api/munimji/process`.
+- Windows Run #564 (`51555130940`) and Cloud Run #364 (`51555130999`) are pending. Earlier runs on intermediate SHAs are superseded; wait for the latest-head runs.
+- Known limitation: `GET /api/db` still returns full business data to authenticated employees; password hashes remain redacted. Do not claim data minimization is complete.
+- No production/cloud data changes or migrations. LAN remains loopback-only; Quotations not touched.
