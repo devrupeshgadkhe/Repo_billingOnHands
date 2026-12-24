@@ -129,18 +129,17 @@ test("conflicts block later queued mutations for the same entity and unknown ver
   });
 });
 
-test("does not enqueue before initial cloud bootstrap and emits tombstones for deletions", () => {
+test("queues pre-bootstrap changes for delivery immediately after bootstrap and emits tombstones", () => {
   withDirectory(directory => {
-    const config = { ...CONFIG, lastBootstrapAt: null };
-    writeLocalCloudSyncConfig(directory, config);
+    writeLocalCloudSyncConfig(directory, { ...CONFIG, lastBootstrapAt: null });
     const before = state({ items: [{ id: "item-1", name: "Tea" } as never] });
     const after = state({ items: [] });
-    assert.equal(recordLocalWriteOutboxIfRemote(directory, before, after).length, 0);
-    writeLocalCloudSyncConfig(directory, CONFIG);
     const deleted = recordLocalWriteOutboxIfRemote(directory, before, after);
+    assert.equal(deleted.length, 1);
     assert.equal(deleted[0]?.operation, "void");
     assert.equal(deleted[0]?.payload.id, "item-1");
     assert.equal(deleted[0]?.payload.deleted, true);
+    assert.equal(readLocalOutbox(directory).length, 1);
   });
 });
 
