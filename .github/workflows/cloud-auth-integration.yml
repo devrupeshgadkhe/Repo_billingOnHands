@@ -14,6 +14,7 @@ on:
       - "src/server/localApiAuth.test.ts"
       - "src/server/localSyncReadiness.ts"
       - "src/server/localSyncReadiness.test.ts"
+      - "src/server/localSyncSnapshotRouter.test.ts"
       - "scripts/verify-enrollment-and-sync-e2e.ts"
       - "scripts/migrationHistory.ts"
       - "scripts/migrationHistory.test.ts"
@@ -152,6 +153,9 @@ jobs:
 
       - name: Run local-to-cloud sync cursor regression tests
         run: npx tsx --test src/server/localSyncReadiness.test.ts
+
+      - name: Run authenticated cloud snapshot preview and restore cursor tests
+        run: npx tsx --test src/server/localSyncSnapshotRouter.test.ts
 
       - name: Run real PostgreSQL sync advisory-lock concurrency tests
         env:
