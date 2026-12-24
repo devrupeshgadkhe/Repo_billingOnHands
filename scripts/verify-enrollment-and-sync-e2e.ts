@@ -262,8 +262,8 @@ async function main() {
       // Enroll a new business customer via Developer UI
       await page.locator('input[placeholder*="Hotel Green Leaf"]').fill("Deccan Spice Hospitality");
       await page.locator('input[placeholder="e.g. Rajesh Patil"]').fill("Rajesh Patil");
-      await page.locator('input[placeholder="owner@business.com"]').fill("rajesh@deccanspice.in");
-      await page.locator('input[placeholder="Min 6 chars"]').fill("DeccanPass123");
+      await page.locator('input[placeholder="e.g. rajesh.patil"]').fill("rajesh.patil");
+      await page.locator('input[placeholder="Minimum 12 characters"]').fill("DeccanPass123");
       await page.getByRole("button", { name: /Enroll Customer & Issue License/i }).click();
 
       await page.getByText(/Enrolled "Deccan Spice Hospitality"/i).waitFor({ state: "visible", timeout: 10000 });
