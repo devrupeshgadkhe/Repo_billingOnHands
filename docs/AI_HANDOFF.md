@@ -1,3 +1,24 @@
+# Latest continuation — 2026-12-24: Fail-closed local sync outbox protection (validation pending)
+
+- Repository remains `devrupeshgadkhe/Repo_billingOnHands`; no scratch repository. This safety batch is on `safety/outbox-corruption-guard-20261224`, based on live main `3587791ae10f3af6df7d27075114386b54548f62`. It is not merged to main yet.
+- New Vercel project `billing-on-hands-cloud` was created and linked to the original repository's `main`; project ID `prj_rOTD5XrKrcTrB3g7tRiVHy04ZOYk`. Creation used link-only mode; no deployment, domains, environment variables, secrets, Supabase or production settings were changed. It is in the same Hobby team, so it does not bypass the existing team/account build-rate limit. Git pushes to main would be eligible for production deployment; do not merge this batch until the no-production-deploy constraint is addressed/approved.
+- Audit found a fail-open bug: `readLocalOutbox()` silently returned an empty array for corrupt JSON or a non-array structure. That could make snapshot preview incorrectly believe no unsent local changes existed.
+- Changed `src/server/localSyncReadiness.ts`: strict outbox structure/entry validation; recognized status, identity, operation, payload hash, timestamp, cursor and version checks; 5,000-entry / 25 MB bounds; fail-closed read errors; atomic same-directory temp-file write with restrictive file/directory modes. Snapshot preview now returns `409 LOCAL_OUTBOX_CORRUPT` and never contacts Cloud if the outbox is unreadable. `GET /status` returns `503 SYNC_OUTBOX_CORRUPT` rather than reporting an empty queue; inbox corruption also returns an explicit 503.
+- Changed `src/components/SettingsView.tsx` to surface the status API's safety error to Owner/Admin instead of silently leaving stale status visible.
+- Added pure validation/read/write regression tests in `src/server/localSyncReadiness.test.ts`; added route tests proving corrupt outbox blocks snapshot preview before any Cloud request and status is unavailable. Updated `.github/workflows/cloud-frontend-validation.yml` to execute the local outbox/inbox safety test file explicitly (it was not included in `test:cloud`).
+- Batch commits (branch):
+  - `a642f152abfc72c6b403f5a5a9b8520c691c7a02` — strict outbox validation, fail-closed reader, atomic writer, API guards.
+  - `930133745be11483ff40a3fe927e006c819e8cfe` — outbox validation tests.
+  - `ce6ef87c2c2d9949b28a1dc267e5eb390ffa65ef` — snapshot-preview/status route regressions.
+  - `39426a862589c77420da0abb9e3a07dbd9906577` — Settings UI error visibility.
+  - `791c306e4551fb7730c54f5a5bfd9b360fa4d5db` — correct control-character validation.
+  - `c1c2aff123459911824fa9af9750f4441639fa98` — CI registration for local queue tests.
+- Tests are authored but not yet CI-verified. Do not claim success until PR workflow completes. No DB schema/migration, production data, Supabase, LAN, or production deployment changed. LAN remains loopback-only. Quotations untouched.
+- Readiness remains unchanged until CI passes: Local 70%, Cloud 60%, LAN 0%, Production Operations 30%, Client Delivery 68%, Overall 53%. This is a safety hardening candidate, not a verified delivery capability increase.
+- Next: create a draft PR solely to trigger full Cloud Frontend Validation without merging; inspect CI results and correct any failures. After verification, decide whether a merge is safe only after ensuring the new Git-linked Vercel project cannot deploy to production without explicit approval. Then continue entity-specific inbound delta review/apply with invoice/payment/stock invariants and conflict/replay/backup tests. Keep auto-apply disabled.
+
+---
+
 # Latest continuation — 2026-12-24: Verified secondary-device Cloud snapshot restore
 
 - Repository: `devrupeshgadkhe/Repo_billingOnHands`; branch `main` only. Scratch repository unused. Quotations untouched.
