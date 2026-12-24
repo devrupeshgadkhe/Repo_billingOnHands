@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { openLocalSqliteStore } from "./localSqliteStore.js";
+import { BUSINESS_TYPES } from "../types.js";
 
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "boh-local-sqlite-"));
@@ -333,4 +334,117 @@ test("refuses tampered SQLite metadata without returning altered values", () => 
     store.close();
     fs.rmSync(paths.dir, { recursive: true, force: true });
   }
+});
+
+
+test("round-trips every currently supported business mode through JSON-to-SQLite migration and restart", () => {
+  // Derive the acceptance matrix from the application's actual mode registry so
+  // newly added modes cannot silently escape the SQLite compatibility gate.
+  for (const mode of BUSINESS_TYPES) {
+    const paths = fixture();
+    const state = {
+      business: { name: `SQLite ${mode.id} Acceptance`, businessType: mode.id, state: "Maharashtra" },
+      items: [{ id: `${mode.id}-item`, name: "Mode item", stockQuantity: 19, salePrice: 125 }],
+      parties: [{ id: `${mode.id}-party`, name: "Mode party", currentBalance: 45 }],
+      invoices: [{ id: `${mode.id}-invoice`, totalAmount: 250, status: "paid" }],
+      transactions: [{ id: `${mode.id}-transaction`, amount: 25 }],
+      quotations: [{ id: `${mode.id}-quotation`, totalAmount: 300 }],
+      challans: [{ id: `${mode.id}-challan`, status: "delivered" }],
+      offers: [{ id: `${mode.id}-offer`, enabled: true }],
+      tables: mode.id === "restaurant" ? [{ id: "table-1", tableNumber: "1", status: "available" }] : [],
+      serviceJobs: mode.id === "service_center" ? [{ id: "job-1", status: "received", lines: [] }] : [],
+      liquorShop: ["liquor_shop", "wine_shop"].includes(mode.id)
+        ? { products: [{ id: "bottle-1", stockBottles: 12 }], stockMovements: [], dailyClosings: [] }
+        : undefined
+    };
+    const original = JSON.stringify(state, null, 2);
+    fs.writeFileSync(paths.legacyJsonPath, original, "utf8");
+
+    const first = openLocalSqliteStore({
+      databasePath: paths.databasePath,
+      legacyJsonPath: paths.legacyJsonPath,
+      initialState: { business: {}, items: [], parties: [], invoices: [], transactions: [] }
+    });
+    try {
+      assert.equal(first.migration.migratedFromJson, true, `${mode.id}: JSON import should run exactly once`);
+      assert.deepEqual(first.read(), state, `${mode.id}: migrated state must be byte-shape equivalent`);
+      first.write({ ...first.read(), acceptanceMarker: "saved-before-restart" });
+    } finally {
+      first.close();
+    }
+
+    const reopened = openLocalSqliteStore({
+      databasePath: paths.databasePath,
+      legacyJsonPath: paths.legacyJsonPath,
+      initialState: { business: {}, items: [], parties: [], invoices: [], transactions: [] }
+    });
+    try {
+      const persisted = reopened.read() as typeof state & { acceptanceMarker: string };
+      assert.equal(persisted.business.businessType, mode.id);
+      assert.equal(persisted.items[0].stockQuantity, 19);
+      assert.equal(persisted.parties[0].currentBalance, 45);
+      assert.equal(persisted.invoices[0].totalAmount, 250);
+      assert.equal(persisted.acceptanceMarker, "saved-before-restart");
+      assert.equal(fs.readFileSync(paths.legacyJsonPath, "utf8"), original,
+        `${mode.id}: original JSON source must remain untouched`);
+    } finally {
+      reopened.close();
+      fs.rmSync(paths.dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("preserves local data across simulated app upgrade and rollback; installer must retain app data", () => {
+  const paths = fixture();
+  const beforeUpgrade = {
+    business: { name: "Upgrade Acceptance", businessType: "kirana" },
+    items: [{ id: "upgrade-item", stockQuantity: 8 }],
+    parties: [{ id: "upgrade-party", currentBalance: 50 }],
+    invoices: [{ id: "upgrade-invoice", totalAmount: 500 }],
+    transactions: []
+  };
+  const firstInstall = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: beforeUpgrade
+  });
+  firstInstall.write({
+    ...beforeUpgrade,
+    items: [{ id: "upgrade-item", stockQuantity: 6 }],
+    upgradeMarker: "written-by-newer-app"
+  });
+  firstInstall.close();
+
+  // A newer app opens the same user-data path without resetting the DB. A
+  // rollback to the prior app build must likewise retain the committed state.
+  const upgradedApp = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: { business: {}, items: [], parties: [], invoices: [], transactions: [] }
+  });
+  assert.equal((upgradedApp.read() as { upgradeMarker: string }).upgradeMarker, "written-by-newer-app");
+  upgradedApp.close();
+
+  const rolledBackApp = openLocalSqliteStore({
+    databasePath: paths.databasePath,
+    legacyJsonPath: paths.legacyJsonPath,
+    initialState: beforeUpgrade
+  });
+  try {
+    const recovered = rolledBackApp.read() as typeof beforeUpgrade & { upgradeMarker: string };
+    assert.equal(recovered.items[0].stockQuantity, 6);
+    assert.equal(recovered.upgradeMarker, "written-by-newer-app");
+  } finally {
+    rolledBackApp.close();
+    fs.rmSync(paths.dir, { recursive: true, force: true });
+  }
+
+  const packageJson = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), "package.json"), "utf8"));
+  const installerHooks = fs.readFileSync(path.resolve(process.cwd(), "scripts/installer.nsh"), "utf8");
+  assert.equal(packageJson.build?.nsis?.deleteAppDataOnUninstall, false,
+    "NSIS must not remove customer app data during uninstall/upgrade");
+  assert.match(installerHooks, /!macro customUnInstall[\s\S]*?\$\{ifNot\} \$\{isUpdated\}/,
+    "custom uninstaller must distinguish an update from a true uninstall");
+  assert.match(installerHooks, /Delete "\$APPDATA\\\$\{APP_FILENAME\}\\data\\install-lock\.json"/,
+    "custom uninstaller may remove the install lock, not the customer database");
 });
