@@ -86,7 +86,7 @@ test("pre-restore safety snapshot survives a failed write and restored SQLite st
     assert.deepEqual(first.read(), original);
     assert.deepEqual(readLocalBackupSnapshot(directory, safety.fileName), original);
     db.exec("DROP TRIGGER reject_backup_restore;");
-    first.write(readLocalBackupSnapshot(directory, source.fileName));
+    first.write(readLocalBackupSnapshot(directory, source.fileName) as typeof restored);
     assert.deepEqual(first.read(), restored);
   } finally { db.close(); first.close(); }
   const reopened = openLocalSqliteStore({ databasePath, legacyJsonPath, initialState: {} });
