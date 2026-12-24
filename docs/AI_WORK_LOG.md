@@ -10,7 +10,7 @@
 - Main implementation commits include `4a927301c5df7924a796508d753a5a53dbbbd5fe`, `783c2b097fdbb68252602295a6cc4efca7621b29`, `b82c72dcbbb44a8a042a00da1df8e88179f5126e`, `ec9b2f3476cdcf95f028080f3a7e025f3e58953b`, `bc55a6d103a230aaac9f731ececa17255790b856`, and latest smoke source `9d3285e9930b4fede7ef4b79059b711de1f72179`.
 - Cloud Frontend Run #360 (`51538697851`) SUCCESS, all 15 steps on source `9d3285e9930b4fede7ef4b79059b711de1f72179`.
 - Windows Run #555 (`51538339883`) refreshed to source `9d3285e...` (confirmed by auto-version commit `4cff021b053c8ffd5285167681d364e1bce9a116` parent). Local security tests, TypeScript, Web/API build and icons passed; Windows packaging remained in progress at last poll. Electron smoke/release not yet verified. Windows Run #557 (`51538698060`) pending on same source.
-- Auto-version commit `4cff021b053c8ffd5285167681d364e1bce9a116` sets v1.1.268; live main at last reconciliation was that SHA.
+- Auto-version commit `4cff021b053c8ffd5285167681d364e1bce9a116` sets v1.1.268 and has application source `9d3285e9930b4fede7ef4b79059b711de1f72179` as its parent; subsequent main commits are documentation-only reconciliation.
 - Readiness unchanged pending full Windows acceptance: Local 70%, Cloud 55%, LAN 0%, operations 30%, client delivery 63%, overall 50%. Fine-grained employee capability authorization remains next.
 - No production database/schema/customer data, Supabase/Vercel deployment, secret rotation or LAN exposure changed. JSON default, SQLite opt-in, LAN loopback-only. Quotations not touched.
 
