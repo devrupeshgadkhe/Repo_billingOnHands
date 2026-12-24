@@ -193,7 +193,7 @@ export function validateCloudSyncPullBatch(
       typeof row.entityId !== "string" ||
       !row.entityId.trim() ||
       row.entityId.length > 120 ||
-      /[\\u0000-\\u001f\\u007f]/.test(row.entityId) ||
+      /[\u0000-\u001f\u007f]/.test(row.entityId) ||
       (row.mutationId !== null && (typeof row.mutationId !== "string" || !row.mutationId.trim() || row.mutationId.length > 128)) ||
       (row.deviceId !== null && (typeof row.deviceId !== "string" || !DEVICE_ID_PATTERN.test(row.deviceId))) ||
       typeof row.operation !== "string" ||
@@ -555,9 +555,18 @@ export function readLocalSyncInbox(dbDir: string): LocalSyncInboxEntry[] {
     }
     const row = entry as Record<string, unknown>;
     if (!Number.isSafeInteger(row.syncSeq) || Number(row.syncSeq) < 1 ||
+        (row.mutationId !== null && (typeof row.mutationId !== "string" || !row.mutationId.trim() || row.mutationId.length > 128)) ||
+        (row.deviceId !== null && (typeof row.deviceId !== "string" || !DEVICE_ID_PATTERN.test(row.deviceId))) ||
+        typeof row.entityType !== "string" || !/^[a-z][a-z0-9_.-]{0,79}$/.test(row.entityType) ||
+        typeof row.entityId !== "string" || !row.entityId.trim() || row.entityId.length > 120 ||
+        /[\u0000-\u001f\u007f]/.test(row.entityId) ||
+        !["upsert", "post", "void", "adjust", "bootstrap"].includes(String(row.operation)) ||
+        !Number.isSafeInteger(row.version) || Number(row.version) < 0 ||
+        !row.payload || typeof row.payload !== "object" || Array.isArray(row.payload) ||
+        typeof row.occurredAt !== "string" || !Number.isFinite(Date.parse(row.occurredAt)) ||
         typeof row.payloadHash !== "string" || !/^[a-f0-9]{64}$/i.test(row.payloadHash) ||
         typeof row.receivedAt !== "string" || !Number.isFinite(Date.parse(row.receivedAt)) ||
-        row.status !== "pending" || !row.payload || typeof row.payload !== "object" || Array.isArray(row.payload)) {
+        row.status !== "pending") {
       throw new Error("Local cloud sync inbox contains an invalid entry.");
     }
   }
