@@ -352,3 +352,45 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Complete Windows #633.
 - Then implement new-device snapshot bootstrap/download and safe entity-specific inbound apply/conflict resolution. Include sidecar backup/restore and device expiry policy.
 
+
+## 2026-12-24 — Safe single-shop bootstrap guard for secondary devices
+
+**Repository/branch:** `devrupeshgadkhe/Repo_billingOnHands` / `main`.
+
+**Finding**
+- Existing Cloud snapshot download API and local inbound delta staging already existed. They were inspected and not recreated.
+- A new device with no local `lastBootstrapAt` could enter the first-bootstrap path even when the shop already had a cloud snapshot. That created a risk that a secondary device's empty/local database could replace the established cloud snapshot.
+
+**Implementation**
+- Added a shop-scoped PostgreSQL transaction advisory lock before bootstrap work so competing initial bootstrap requests for the same shop serialize.
+- Kept existing idempotent retries replayable.
+- After idempotency replay handling, reject a distinct bootstrap request when the shop already has a snapshot: HTTP 409 / `SHOP_ALREADY_BOOTSTRAPPED`.
+- Delete the rejected request's idempotency reservation so it does not remain stuck as an in-progress key.
+- Local `/sync-now` now maps this code to a clear instruction to download/restore the existing cloud snapshot; it does not upload the secondary device's local database.
+- Added route regression coverage for initial bootstrap, successful retry, a separately registered second device, rejected overwrite, unchanged snapshot/change-log counts, and rejected-key cleanup.
+
+**Commits**
+- `5ca01f79bfbaabc5f944d168f88a212caf153906` — shop-scoped bootstrap advisory lock.
+- `4cd570df227d8d1350b3a421572db9e6e879779b` — reject second shop bootstrap.
+- `1d52ec25ed3003cb263ed9ceb0c3c208b9d352d2` — secondary-device overwrite regression test.
+- `060e9f9354a3eaa3c93a38bbae241c6a49d1626d` — local sync conflict message.
+- `059ca10b27d6fb544ca6f8159150601a7622693d` — fix idempotency cleanup behavior in test mock.
+
+**Tests / CI**
+- Cloud Frontend #431 / `51583300718`: FAILED; 263 passed, 1 failed, 2 skipped. The mock deleted the cached idempotency record during expired-key cleanup, making the established retry fail. Corrected without skipping/weaking tests.
+- Cloud Frontend #432 / `51583435218`: SUCCESS; TypeScript, 266 API tests (264 passed, 0 failed, 2 skipped), local/cloud production builds, Vercel/Cloud bundles, and 9/9 browser E2E.
+- Cloud Authentication PostgreSQL #616 / `51583435252`: SUCCESS on PostgreSQL 15 and 16. Both passed the complete schema runner, RLS/tenant isolation, sync tests/concurrency, business browser E2E, local desktop-to-cloud orchestration E2E, and auth integration.
+- Initial Cloud Authentication #615 / `51583300692` was superseded by #616 after the test-mock correction.
+- Windows Electron #638 / `51583435219`: PENDING; no job had started at last check. Do not mark the complete release/desktop batch finished until it passes.
+- Vercel commit checks remain FAILED for `repo-billing-on-hands` and `billing-on-hands-cloud-migration` with `build-rate-limit`; no production deployment was attempted.
+
+**Safety**
+- No migration DDL or production DB/customer data changed.
+- No production Supabase/Vercel deployment, secrets, or LAN exposure changed.
+- LAN remains loopback-only. Quotations untouched.
+
+**Remaining / next**
+- This prevents duplicate bootstrap overwrite but does not yet complete new-device cloud snapshot download/restore or inbound entity apply.
+- Next: authenticated secondary-device snapshot download, local staging/restore with a pre-restore backup, and replay/conflict tests. Keep automatic live apply disabled until stock/accounting invariants are defined and tested.
+- Readiness unchanged: Local 70%, Cloud 55%, LAN 0%, Production Operations 30%, Client Delivery 63%, Overall 50%. Do not inflate readiness by +5% per commit; this batch is a verified safety guard, not complete multi-device restore capability.
+
