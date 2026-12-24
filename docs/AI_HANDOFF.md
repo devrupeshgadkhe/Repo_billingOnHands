@@ -1,3 +1,48 @@
+# Latest continuation — 2026-12-24: Desktop-to-Cloud inbound sync
+
+- Work only in `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. No scratch repository. Quotations were not changed.
+- Latest main HEAD at this handoff update: `2e4814376fc0eebb3b6e2afcf6728e0215922ed5`; automated application version `1.1.295`.
+- Main feature: local desktop sync now pulls remote delta pages after the existing bootstrap/push phase and durably stages them in `sync-inbox.json`. It does NOT auto-apply remote payloads to the live billing database.
+- Pull page bounds: 10 changes and 20 MB per page; maximum 10 pages per run. The local inbox is capped at 5,000 entries / 50 MB. Cursor advancement occurs only after atomic inbox persistence succeeds. Repeated sequence + same payload is idempotent; same sequence + changed payload fails closed.
+- Inbox writes use a same-directory temporary file and atomic rename. Corrupt inbox records block status/pull instead of being silently discarded. The local sync endpoint serializes sync-now runs in-process and returns 409 for overlap.
+- Settings now reports queued local outbox changes and remote inbox changes pending review. Sync result reports newly staged inbound changes and whether more pages remain.
+- PostgreSQL RLS test `docs/sql/tests/009_selective_cloud_sync_tests.sql` now checks remote device pull-cursor advancement and proves a local-only device cannot advance a cloud cursor.
+- First-run owner setup policy: a custom owner credential can replace the documented temporary `admin/admin123` account only when there is exactly one such owner and no business data. Existing real owner credentials or any populated/multi-user store remain protected.
+- Local session resolution now prefers the local session cookie / explicit local-session token before a different Authorization bearer token. This permits a developer bearer token and the local owner session cookie to coexist without bypassing owner-session authorization. The developer portal remains behind the owner-session gate and also enforces its own developer token.
+- Cloud Authentication CI now runs the actual local desktop-to-cloud sync orchestration E2E and dedicated first-run owner / developer-auth tests. E2E verifies setup, enrollment, local activation, bootstrap/push, remote pull staging, cursor/status, and rejection of overlapping sync calls.
+- No schema migration/DDL was changed or applied. No production database/customer data, production deployment, secrets, or LAN exposure was changed. LAN remains loopback-only. No Quotations work was repeated.
+
+## Verified CI for source SHA 66dbfcc5b85449039d3628e86f742d000207d876
+
+- Cloud Frontend Validation #611, run `51579327843`: SUCCESS.
+- Cloud Authentication PostgreSQL Integration #611, run `51579328064`: SUCCESS on PostgreSQL 15 and 16. Both matrices passed migration/RLS, auth, tenant/shop isolation, concurrency, business workflow browser tests, first-run owner policy tests, developer control-plane auth tests, local sync cursor tests, and the new desktop-to-cloud E2E.
+- New desktop-to-cloud E2E passed on both PostgreSQL versions.
+- Windows Electron #633, run `51579328049`: IN PROGRESS at `Build Windows Executable (.exe) and Release Artifacts`. Dependency install, version/tag update, offline SQLite/local network policy tests, TypeScript validation, web/backend build and icon validation have passed. Installer packaging, Electron SQLite smoke, latest.yml validation and release upload are still pending. Do not mark the full batch complete until this run finishes.
+- The Windows workflow auto-created version commit `2e4814376fc0eebb3b6e2afcf6728e0215922ed5` (`v1.1.295`). Windows run #630 / `51578679588` completed successfully for an earlier source SHA; it is not a substitute for #633, which builds the latest source SHA.
+
+## Important implementation commits
+
+- `19ed2a3f9b7103e46b2b719236bd0893e23d5e59` — durable inbound delta staging.
+- `74f23e7a029847fc792c912db6c876011ba3398b` — inbox tests.
+- `e1a10c47da89752dc83426d3a7bf93f26f0694e9` — Settings inbox visibility.
+- `58631ca321d1c5fdbd3f87251428a728a19dcd4e` — pull cursor RLS tests.
+- `018e3c3277fbd51837abe548078dd41d5bbf7cc8` — fail-closed inbox validation.
+- `d6f9cb54d664ca94a60989e16dae48f8a8631795` — 10-change / 20 MB pull pages.
+- `9f6c24ce70842b5fa9d1cd4e1fd2b67e69aa9446` — concurrent sync guard.
+- `d38dde4eed71e4e78a27013d619a936dc8704172` — safe temporary-owner replacement policy.
+- `514a391b74deeb149f1f450f57f00d5862e786c8` — local session cookie precedence with a developer bearer token.
+- `66dbfcc5b85449039d3628e86f742d000207d876` — final enrollment E2E fixture aligned to username/password fields.
+- `2e4814376fc0eebb3b6e2afcf6728e0215922ed5` — version v1.1.295.
+
+## Known remaining work / next priority
+
+- Finish Windows #633 and confirm installer, Electron SQLite smoke, metadata and release upload.
+- Implement safe new-device cloud snapshot bootstrap/download; a new device must not upload an empty local database over an already bootstrapped shop.
+- Implement entity-specific inbound apply/merge, stock/accounting conflict resolution, retry/replay recovery and review/resolve UX. Inbox staging is not full multi-device sync.
+- Add backup/restore coverage for sync sidecar files and a defined device inactivity-expiry policy.
+- Keep LAN loopback-only until pairing, origin, firewall, multi-client, concurrency and backup/restore security tests are complete.
+- Readiness estimates remain evidence-based: Local 70%, Cloud 55%, LAN 0%, Production Operations 30%, Client Delivery 63%, Overall 50%. Do not add an arbitrary 5 percentage points per commit; only change overall/client-delivery scores when a complete production capability is verified. The inbound staging foundation advanced, but automatic apply and new-device snapshot bootstrap are still missing.
+
 # Latest verified continuation — 2026-12-24
 
 - Repository/branch: `devrupeshgadkhe/Repo_billingOnHands` / `main` only.
