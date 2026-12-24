@@ -208,6 +208,7 @@ async function main() {
       // Store owner token must NEVER unlock Developer Portal
       const storeSession = await page.evaluate(() => localStorage.getItem("billingonhand_session"));
       const parsedSession = JSON.parse(storeSession || "{}") as { token?: string };
+      const ownerSessionHeaders = { Authorization: `Bearer ${parsedSession.token || ""}` };
       const ownerBypassTry = await fetch(`${srv.url}/api/developer/customers`, {
         headers: { Authorization: `Bearer ${parsedSession.token || ""}` }
       });
@@ -288,7 +289,7 @@ async function main() {
     // 4. Customer activates license cleanly using signed activationToken (no developer session needed)
     const activateRes = await fetch(`${srv.url}/api/cloud-sync/activate-license`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...ownerSessionHeaders },
       body: JSON.stringify({
         activationToken,
         cloudApiBaseUrl: mockCloud.url
@@ -298,7 +299,7 @@ async function main() {
 
     const testConn = await (await fetch(`${srv.url}/api/cloud-sync/test-connection`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...ownerSessionHeaders },
       body: "{}"
     })).json() as { connected: boolean; databaseReady: boolean };
     assert.equal(testConn.connected, true);
@@ -307,7 +308,7 @@ async function main() {
     // Trigger writeDb to enqueue an outbox mutation
     const saveBiz = await fetch(`${srv.url}/api/business`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...ownerSessionHeaders },
       body: JSON.stringify({ name: "Spice Route Cloud Synced" })
     });
     assert.equal(saveBiz.status, 200);
@@ -315,7 +316,7 @@ async function main() {
     // Push bootstrap + outbox batch live via /api/cloud-sync/sync-now
     const syncNowPromise = fetch(`${srv.url}/api/cloud-sync/sync-now`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...ownerSessionHeaders },
       body: JSON.stringify({
         email: "rajesh@deccanspice.in",
         password: "DeccanPass123"
@@ -327,7 +328,7 @@ async function main() {
     assert.equal(mockCloud.received.csrfRequests, 1, "The first sync must acquire the local lock before the overlap check.");
     const overlappingSync = await fetch(`${srv.url}/api/cloud-sync/sync-now`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...ownerSessionHeaders },
       body: JSON.stringify({
         email: "rajesh@deccanspice.in",
         password: "DeccanPass123"
@@ -369,7 +370,7 @@ async function main() {
 
     const refreshRes = await fetch(`${srv.url}/api/cloud-sync/refresh-entitlement`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...ownerSessionHeaders },
       body: JSON.stringify({
         email: "rajesh@deccanspice.in",
         password: "DeccanPass123"
