@@ -133,3 +133,24 @@ test("persists device-bound sessions in SQLite metadata across store restarts", 
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test("revokes one local session token without invalidating other devices or sessions", () => {
+  withTempStore((filePath) => {
+    const store = new LocalSessionStore(filePath, () => 9_000_000);
+    const first = store.issue("owner");
+    const second = store.issue("owner");
+    assert.equal(store.revoke(first), true);
+    assert.equal(store.verify(first), null);
+    assert.equal(store.verify(second)?.username, "owner");
+    assert.equal(store.revoke(first), false);
+    assert.equal(store.revoke("invalid"), false);
+  });
+});
+
+test("extracts the session token from a cookie only after higher-priority bearer values", () => {
+  const cookie = "sess_" + "c".repeat(64);
+  assert.equal(extractLocalSessionToken("Bearer explicit", "legacy", cookie), "explicit");
+  assert.equal(extractLocalSessionToken(null, "legacy", cookie), "legacy");
+  assert.equal(extractLocalSessionToken(null, null, cookie), cookie);
+});
