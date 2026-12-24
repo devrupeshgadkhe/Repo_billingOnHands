@@ -1,7 +1,7 @@
 # Latest continuation — 2026-12-24: Desktop-to-Cloud inbound sync
 
 - Work only in `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. No scratch repository. Quotations were not changed.
-- Latest main HEAD at this handoff update: `2e4814376fc0eebb3b6e2afcf6728e0215922ed5`; automated application version `1.1.295`.
+- Latest main HEAD after documentation updates: `6c948338ab2cadfea26c1a9d609546119790d450` (docs-only); latest application source SHA: `66dbfcc5b85449039d3628e86f742d000207d876`; automated application version `1.1.295`.
 - Main feature: local desktop sync now pulls remote delta pages after the existing bootstrap/push phase and durably stages them in `sync-inbox.json`. It does NOT auto-apply remote payloads to the live billing database.
 - Pull page bounds: 10 changes and 20 MB per page; maximum 10 pages per run. The local inbox is capped at 5,000 entries / 50 MB. Cursor advancement occurs only after atomic inbox persistence succeeds. Repeated sequence + same payload is idempotent; same sequence + changed payload fails closed.
 - Inbox writes use a same-directory temporary file and atomic rename. Corrupt inbox records block status/pull instead of being silently discarded. The local sync endpoint serializes sync-now runs in-process and returns 409 for overlap.
