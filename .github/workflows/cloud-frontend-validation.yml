@@ -64,6 +64,10 @@ jobs:
         run: npx tsx --test src/server/developerSessionStore.test.ts
       - name: Authenticated cloud snapshot preview and restore cursor tests
         run: npx tsx --test src/server/localSyncSnapshotRouter.test.ts
+      - name: Local cloud sync outbox and inbox safety tests
+        run: npx tsx --test src/server/localSyncReadiness.test.ts src/server/localSyncInboxReview.test.ts src/server/localSyncOutbox.test.ts
+      - name: Local backup and cloud sync sidecar recovery tests
+        run: npx tsx --test src/server/localBackupStore.test.ts src/server/localBackupRouter.test.ts src/server/localSyncBackup.test.ts
       - name: Cloud API unit and integration-safe tests
         run: npm run test:cloud
       - name: Production build (local and cloud entries)

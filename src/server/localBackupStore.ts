@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { LOCAL_SYNC_BACKUP_FIELD, validateLocalSyncBackupBundle } from "./localSyncBackup.js";
 
 export type LocalBackupErrorCode = "INVALID_FILENAME" | "NOT_FOUND" | "INVALID_BACKUP" | "TOO_LARGE";
 export class LocalBackupError extends Error {
@@ -112,6 +113,16 @@ export function readLocalBackupSnapshot(directory: string, fileName: unknown, ma
   if (!business || typeof business !== "object" || Array.isArray(business) ||
       !Array.isArray(backup.items) || !Array.isArray(backup.parties) || !Array.isArray(backup.invoices)) {
     throw new LocalBackupError("INVALID_BACKUP", "Backup file is missing required business, items, parties or invoices sections.");
+  }
+  if (backup[LOCAL_SYNC_BACKUP_FIELD] !== undefined) {
+    try {
+      validateLocalSyncBackupBundle(backup[LOCAL_SYNC_BACKUP_FIELD]);
+    } catch (error) {
+      throw new LocalBackupError(
+        "INVALID_BACKUP",
+        error instanceof Error ? error.message : "Backup sync queue metadata is invalid."
+      );
+    }
   }
   return backup;
 }

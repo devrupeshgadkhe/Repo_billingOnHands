@@ -143,7 +143,7 @@ async function runCoreUnitChecks() {
   try {
     const db = makeSampleDb();
     assert.equal(readLocalCloudSyncConfig(tempDir).cloudSyncEnabled, false);
-    assert.equal(recordLocalWriteOutboxIfRemote(tempDir, db), null);
+    assert.deepEqual(recordLocalWriteOutboxIfRemote(tempDir, db, db), []);
     assert.equal(readLocalOutbox(tempDir).length, 0);
 
     const sanitized = sanitizeDatabaseForCloudSnapshot(db);

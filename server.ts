@@ -28,7 +28,9 @@ import { createLiquorRouter } from "./src/server/liquorRouter.js";
 import {
   applyEntitlementToLocalConfig,
   createLocalSyncReadinessRouter,
-  recordLocalWriteOutboxIfRemote
+  recordLocalWriteOutboxIfRemote,
+  selectLocalOutboxBatch,
+  applyLocalOutboxPushResults
 } from "./src/server/localSyncReadiness.js";
 import { createCloudEnrollmentRouter } from "./src/server/cloudEnrollmentRouter.js";
 import { verifyActivationToken } from "./src/server/licenseService.js";
@@ -40,6 +42,10 @@ import { LocalDeviceRegistry } from "./src/server/localDeviceRegistry.js";
 import { LocalPairingRateLimiter } from "./src/server/localPairingRateLimit.js";
 import { createLocalDeviceRouter } from "./src/server/localDeviceRouter.js";
 import { createLocalBackupSnapshot } from "./src/server/localBackupStore.js";
+import {
+  createLocalSyncBackupBundle,
+  prepareLocalSyncBackupRestore
+} from "./src/server/localSyncBackup.js";
 import { createLocalBackupRouter } from "./src/server/localBackupRouter.js";
 import { createLocalApiAuthenticationGate, clearLocalSessionCookie, readLocalSessionCookie, setLocalSessionCookie } from "./src/server/localApiAuth.js";
 import { createLocalModulePermissionGate } from "./src/server/localModulePermissions.js";
@@ -1142,12 +1148,22 @@ export function generateBackupFileName(storeName?: string): string {
   return `${cleanName || "BillingOnHand"}_${dateStr}_${timeStr}.json`;
 }
 
+// Back up the local sync queues with the business state, but never export cloud credentials,
+// entitlement signatures, device configuration or the active sync cursor.
+function createLocalBackupPayload(data: DatabaseState): Record<string, unknown> {
+  return {
+    ...(data as unknown as Record<string, unknown>),
+    __bohLocalSyncBackup: createLocalSyncBackupBundle(DB_DIR)
+  };
+}
+
 // Perform instant automated JSON snapshot to backup repository.
 export function performAutoBackup(data: DatabaseState): { fileName: string; size: number; timestamp: string } | null {
   try {
     const storeName = data.business?.name || "BillingOnHand";
-    const snapshot = createLocalBackupSnapshot(BACKUP_DIR, generateBackupFileName(storeName), data);
-    const jsonStr = JSON.stringify(data, null, 2);
+    const backupPayload = createLocalBackupPayload(data);
+    const snapshot = createLocalBackupSnapshot(BACKUP_DIR, generateBackupFileName(storeName), backupPayload);
+    const jsonStr = JSON.stringify(backupPayload, null, 2);
     uploadBackupToGoogleDrive(snapshot.fileName, jsonStr).catch((uploadErr) => {
       console.warn("[Cloud Backup] Background upload note:", uploadErr);
     });
@@ -1446,27 +1462,32 @@ function scheduleAutoBackup(data: DatabaseState) {
   }, 1200); // 1.2s debounce on data mutation
 }
 
-function writeDb(data: DatabaseState) {
+function writeDb(data: DatabaseState, options: { suppressCloudOutbox?: boolean } = {}) {
+  const persist = (state: DatabaseState) => {
+    if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+    if (isSqliteLocalStorageEnabled()) getLocalSqliteStore().write(state);
+    else fs.writeFileSync(DB_PATH, JSON.stringify(state, null, 2), "utf8");
+  };
   try {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
-    }
-    if (isSqliteLocalStorageEnabled()) {
-      getLocalSqliteStore().write(data);
-    } else {
-      fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), "utf8");
-    }
-    // Only enqueue cloud outbox mutations for active Remote Plan subscribers
+    const previousData = readDb();
+    persist(data);
     try {
-      recordLocalWriteOutboxIfRemote(DB_DIR, data);
-    } catch {}
-    // Trigger automated zero-intervention cloud/local snapshot on every write
+      // Cloud-plan writes are durably queued as entity-level mutations. If queue
+      // persistence fails, restore the previous business state rather than report
+      // a successful write that can never reach the other registered devices.
+      if (!options.suppressCloudOutbox) recordLocalWriteOutboxIfRemote(DB_DIR, previousData, data);
+    } catch (outboxError) {
+      try {
+        persist(previousData);
+      } catch {
+        throw new Error("Cloud sync queue failed and the previous local database state could not be restored. Stop writes and restore from the latest safety backup.");
+      }
+      throw outboxError;
+    }
     scheduleAutoBackup(data);
   } catch (error) {
     console.error("Error writing database", error);
-    // Never let API handlers report success when the local database was not persisted.
-    // Throwing lets Express return an error response to the caller instead.
-    throw new Error("Database write failed; changes were not saved.");
+    throw new Error(error instanceof Error ? error.message : "Database write failed; changes were not saved.");
   }
 }
 
@@ -2517,10 +2538,12 @@ app.get("/api/db", (req, res) => {
 // Backup full database file as downloadable JSON with Store Name, Date, Time format
 app.get("/api/db/backup", requireLocalOwnerAdmin, (req, res) => {
   const data = readDb();
+  const backupPayload = createLocalBackupPayload(data);
   const fileName = generateBackupFileName(data.business?.name);
+  res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Type", "application/json");
   res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
-  res.send(JSON.stringify(data, null, 2));
+  res.send(JSON.stringify(backupPayload, null, 2));
 });
 
 // Automated Backups System Endpoints (0% Manual Intervention)
@@ -2637,11 +2660,14 @@ app.post("/api/backups/trigger", requireLocalOwnerAdmin, (req, res) => {
 app.use("/api", createLocalBackupRouter({
   backupDirectory: BACKUP_DIR,
   readCurrentState: readDb,
-  writeState: writeDb,
+  // A restore is a replacement of local state, not a new business mutation to push back to Cloud.
+  writeState: (state) => writeDb(state, { suppressCloudOutbox: true }),
   readInstallLock,
   normalizeDatabaseState,
   generateBackupFileName,
   createSnapshot: createLocalBackupSnapshot,
+  createBackupPayload: createLocalBackupPayload,
+  prepareSyncBackupRestore: (value) => prepareLocalSyncBackupRestore(DB_DIR, value),
   requireAdministration: requireLocalOwnerAdmin
 }));
 

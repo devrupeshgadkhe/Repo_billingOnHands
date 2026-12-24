@@ -50,6 +50,30 @@ test("rejects path traversal, unsafe names, missing files and malformed backup c
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
+
+test("rejects backup files whose embedded cloud sync sidecar checksum is invalid", () => {
+  const { directory } = fixture();
+  try {
+    createLocalBackupSnapshot(directory, fileName, {
+      ...currentState,
+      __bohLocalSyncBackup: {
+        version: 1,
+        identity: {
+          clientId: "BOH-TESTCLIENT01",
+          deviceId: "DEV-DEVICE1",
+          tenantId: "10000000-0000-0000-0000-000000000001",
+          shopId: "20000000-0000-0000-0000-000000000001"
+        },
+        outbox: [],
+        inbox: [],
+        checksum: "0".repeat(64)
+      }
+    });
+    assert.throws(() => readLocalBackupSnapshot(directory, fileName), (error: unknown) =>
+      error instanceof LocalBackupError && error.code === "INVALID_BACKUP");
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("retention keeps the newest configured number of valid snapshots", () => {
   const { directory } = fixture();
   try {

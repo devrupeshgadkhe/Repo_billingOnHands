@@ -257,10 +257,16 @@ class MockSyncPool implements CloudPgPool {
           state.auditLogs.push({ action: values[3] });
           return { rows: [], rowCount: 1 };
         }
-        if (q.startsWith("SELECT payload_hash, status, sync_seq, error_code FROM public.sync_inbox")) {
+        if (q.includes("FROM public.sync_inbox i LEFT JOIN public.sync_change_log c")) {
           const hit = state.inbox.get(String(values[2]));
+          const serverVersion = hit?.syncSeq === null || hit?.syncSeq === undefined
+            ? null
+            : state.changeLog.find(change => change.syncSeq === hit.syncSeq)?.version ?? null;
           return {
-            rows: hit ? [{ payload_hash: hit.payloadHash, status: hit.status, sync_seq: hit.syncSeq, error_code: hit.errorCode } as unknown as Row] : [],
+            rows: hit ? [{
+              payload_hash: hit.payloadHash, status: hit.status, sync_seq: hit.syncSeq,
+              error_code: hit.errorCode, server_version: serverVersion
+            } as unknown as Row] : [],
             rowCount: hit ? 1 : 0
           };
         }
@@ -565,10 +571,11 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
       })
     });
     assert.equal(pushRes.status, 200);
-    const pushBody = await pushRes.json() as { latestSeq: number; results: Array<{ mutationId: string; status: string; errorCode: string | null; syncSeq: number | null }> };
+    const pushBody = await pushRes.json() as { latestSeq: number; results: Array<{ mutationId: string; status: string; errorCode: string | null; syncSeq: number | null; version: number | null }> };
     assert.equal(pushBody.latestSeq, 2);
     assert.equal(pushBody.results[0]?.status, "applied");
     assert.equal(pushBody.results[0]?.syncSeq, 2);
+    assert.equal(pushBody.results[0]?.version, 1);
     assert.equal(pushBody.results[1]?.status, "rejected");
     assert.equal(pushBody.results[1]?.errorCode, "DAY_CLOSED");
 
@@ -599,10 +606,12 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
       })
     });
     assert.equal(pushConflictRes.status, 200);
-    const conflictBody = await pushConflictRes.json() as { results: Array<{ status: string; errorCode: string | null }> };
+    const conflictBody = await pushConflictRes.json() as { results: Array<{ status: string; errorCode: string | null; version: number | null }> };
     assert.equal(conflictBody.results[0]?.status, "deduplicated");
+    assert.equal(conflictBody.results[0]?.version, 1);
     assert.equal(conflictBody.results[1]?.status, "conflict");
     assert.equal(conflictBody.results[1]?.errorCode, "VERSION_CONFLICT");
+    assert.equal(conflictBody.results[1]?.version, 1);
 
     // Unregistered devices cannot read shop-wide sync changes.
     const unregisteredPullRes = await fetch(

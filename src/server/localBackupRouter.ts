@@ -9,6 +9,8 @@ import type { DatabaseState } from "../types.js";
 interface LocalBackupInstallLock { businessModeLocked: boolean; businessType?: unknown; }
 interface LocalBackupRouterDependencies {
   backupDirectory: string;
+  createBackupPayload?: (state: DatabaseState) => Record<string, unknown>;
+  prepareSyncBackupRestore?: (value: unknown) => { summary: { outboxEntries: number; inboxEntries: number }; apply(): void } | null;
   readCurrentState: () => DatabaseState;
   writeState: (state: DatabaseState) => void;
   readInstallLock: () => LocalBackupInstallLock;
@@ -24,6 +26,14 @@ export function createLocalBackupRouter(deps: LocalBackupRouterDependencies): ex
   const createSnapshot = deps.createSnapshot || createLocalBackupSnapshot;
   const readSnapshot = deps.readSnapshot || readLocalBackupSnapshot;
   const requireAdministration: express.RequestHandler = deps.requireAdministration || ((_req, _res, next) => next());
+  const createBackupPayload = deps.createBackupPayload || ((state) => state as unknown as Record<string, unknown>);
+  const prepareSyncBackupRestore = deps.prepareSyncBackupRestore || (() => null);
+  const splitBackupPayload = (value: Record<string, unknown>) => {
+    const payload = { ...value };
+    const syncBackup = payload.__bohLocalSyncBackup;
+    delete payload.__bohLocalSyncBackup;
+    return { databasePayload: payload, syncBackup };
+  };
 
   router.get("/backups/download/:filename", requireAdministration, (req, res) => {
     const { filename } = req.params;
@@ -46,24 +56,45 @@ export function createLocalBackupRouter(deps: LocalBackupRouterDependencies): ex
     const { filename } = req.params;
     try {
       const parsed = readSnapshot(deps.backupDirectory, filename);
+      const { databasePayload, syncBackup } = splitBackupPayload(parsed);
+      let syncRestore: ReturnType<typeof prepareSyncBackupRestore>;
+      try {
+        syncRestore = prepareSyncBackupRestore(syncBackup);
+      } catch (error) {
+        return res.status(409).json({
+          error: error instanceof Error ? error.message : "Backup sync queues could not be safely reconciled.",
+          code: "SYNC_BACKUP_RESTORE_REJECTED"
+        });
+      }
       const lock = deps.readInstallLock();
-      const parsedBusiness = parsed.business as Record<string, unknown>;
+      const parsedBusiness = databasePayload.business as Record<string, unknown>;
       const preservedBusinessType = lock.businessModeLocked && lock.businessType ? lock.businessType : parsedBusiness.businessType;
       const normalized = deps.normalizeDatabaseState({
-        ...parsed,
+        ...databasePayload,
         business: { ...parsedBusiness, businessType: preservedBusinessType }
       });
       const currentData = deps.readCurrentState();
       const safetySnapshot = createSnapshot(
         deps.backupDirectory,
         deps.generateBackupFileName(currentData.business?.name || "BillingOnHand"),
-        currentData
+        createBackupPayload(currentData)
       );
       deps.writeState(normalized);
+      try {
+        syncRestore?.apply();
+      } catch (error) {
+        try {
+          deps.writeState(currentData);
+        } catch (rollbackError) {
+          throw new Error(`Restore failed and local database rollback also failed; safety backup is '${safetySnapshot.fileName}'. ${rollbackError instanceof Error ? rollbackError.message : ""}`);
+        }
+        throw error;
+      }
       return res.json({
         message: `Database restored successfully from '${filename}'. Previous data was saved as '${safetySnapshot.fileName}'.`,
         business: normalized.business,
-        safetyBackup: safetySnapshot
+        safetyBackup: safetySnapshot,
+        syncQueues: syncRestore?.summary ?? null
       });
     } catch (error) {
       if (error instanceof LocalBackupError) {
@@ -80,27 +111,48 @@ export function createLocalBackupRouter(deps: LocalBackupRouterDependencies): ex
       if (!data || typeof data !== "object" || Array.isArray(data)) {
         return res.status(400).json({ error: "Invalid backup file structure." });
       }
-      const business = data.business;
+      const { databasePayload, syncBackup } = splitBackupPayload(data);
+      const business = databasePayload.business;
       if (!business || typeof business !== "object" || Array.isArray(business) ||
-          !Array.isArray(data.items) || !Array.isArray(data.parties) || !Array.isArray(data.invoices)) {
+          !Array.isArray(databasePayload.items) || !Array.isArray(databasePayload.parties) || !Array.isArray(databasePayload.invoices)) {
         return res.status(400).json({ error: "The backup structure is invalid or missing required sections (business, items, parties or invoices)." });
+      }
+      let syncRestore: ReturnType<typeof prepareSyncBackupRestore>;
+      try {
+        syncRestore = prepareSyncBackupRestore(syncBackup);
+      } catch (error) {
+        return res.status(409).json({
+          error: error instanceof Error ? error.message : "Backup sync queues could not be safely reconciled.",
+          code: "SYNC_BACKUP_RESTORE_REJECTED"
+        });
       }
       const lock = deps.readInstallLock();
       const preservedBusinessType = lock.businessModeLocked && lock.businessType ? lock.businessType : (business as Record<string, unknown>).businessType;
       const normalized = deps.normalizeDatabaseState({
-        ...data,
+        ...databasePayload,
         business: { ...(business as Record<string, unknown>), businessType: preservedBusinessType }
       });
       const currentData = deps.readCurrentState();
       const safetySnapshot = createSnapshot(
         deps.backupDirectory,
         deps.generateBackupFileName(currentData.business?.name || "BillingOnHand"),
-        currentData
+        createBackupPayload(currentData)
       );
       deps.writeState(normalized);
+      try {
+        syncRestore?.apply();
+      } catch (error) {
+        try {
+          deps.writeState(currentData);
+        } catch (rollbackError) {
+          throw new Error(`Restore failed and local database rollback also failed; safety backup is '${safetySnapshot.fileName}'. ${rollbackError instanceof Error ? rollbackError.message : ""}`);
+        }
+        throw error;
+      }
       return res.json({
         message: `Store database restored successfully. Previous data was saved as '${safetySnapshot.fileName}'.`,
-        safetyBackup: safetySnapshot
+        safetyBackup: safetySnapshot,
+        syncQueues: syncRestore?.summary ?? null
       });
     } catch (error) {
       return res.status(500).json({

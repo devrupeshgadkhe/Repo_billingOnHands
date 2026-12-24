@@ -444,3 +444,213 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 **Readiness / next**
 - Evidence-based estimate: Local 70%, Cloud 60%, LAN 0%, Production Operations 30%, Client Delivery 68%, Overall 53%. This is a bounded verified improvement, not an automatic +5% per push; automatic entity apply, conflict resolution, LAN and deployment remain unverified.
 - Next: entity-specific inbound delta review/apply with immutable invoice/payment/stock invariants, conflict UX, replay protection and backup/rollback tests. Keep live auto-merge disabled until the invariants pass.
+
+
+## 2026-12-24 — Fail-closed local sync outbox and snapshot-restore guard
+
+**Repository / branch:** `devrupeshgadkhe/Repo_billingOnHands` / `safety/outbox-corruption-guard-20261224`, based on live main `3587791ae10f3af6df7d27075114386b54548f62`.
+
+**Finding**
+- `readLocalOutbox()` treated malformed JSON and non-array content as an empty queue. Snapshot preview used this reader to decide whether local changes could be safely overwritten. Corruption could therefore hide pending local changes.
+
+**Implementation**
+- Strictly validate outbox container, entry identity, operation, payload, hash, timestamp, status, version and sync cursor; reject unknown states instead of dropping them.
+- Bound the local outbox at 5,000 entries / 25 MB.
+- Make writes atomic with same-directory temporary file + rename and restrictive permissions.
+- Snapshot preview fails closed with `LOCAL_OUTBOX_CORRUPT` before contacting Cloud.
+- Status API returns `503 SYNC_OUTBOX_CORRUPT` or `503 SYNC_INBOX_CORRUPT` rather than returning a false empty/healthy queue.
+- Settings UI surfaces the status failure to Owner/Admin.
+- Register local queue validation tests explicitly in Cloud Frontend CI because `npm run test:cloud` does not include `localSyncReadiness.test.ts`.
+
+**Commits**
+- `a642f152abfc72c6b403f5a5a9b8520c691c7a02` — backend fail-closed outbox validation and atomic writes.
+- `930133745be11483ff40a3fe927e006c819e8cfe` — local outbox read/write tests.
+- `ce6ef87c2c2d9949b28a1dc267e5eb390ffa65ef` — snapshot preview and status route regression tests.
+- `39426a862589c77420da0abb9e3a07dbd9906577` — Settings UI safety error.
+- `791c306e4551fb7730c54f5a5bfd9b360fa4d5db` — control-character validation correction.
+- `c1c2aff123459911824fa9af9750f4441639fa98` — Cloud Frontend workflow test registration.
+
+**Tests / CI**
+- Added valid atomic write/read test, corrupt JSON test, non-array structure test, invalid status/identity test, snapshot preview fail-closed test and status 503 test.
+- CI is pending; no success claim until a workflow run verifies lint, local queue tests, snapshot route tests, Cloud API suite, builds and browser E2E.
+
+**Safety / deployment**
+- No database migration/DDL, customer data, production database, Supabase data/schema, secrets, DNS/domain, or production deployment changed.
+- New Vercel project `billing-on-hands-cloud` is linked to the original repository; link-only creation produced no deployment. It is in the same Hobby team and does not remove the rate limit. Do not merge to main until production auto-deploy behavior is safely controlled/approved.
+- LAN remains loopback-only. Quotations untouched. No readiness percentage increase pending CI.
+
+**Next**
+- Draft PR for CI verification only; do not merge or deploy production. If CI passes, address Vercel production-deploy gating, then continue entity-specific inbound delta review/apply with accounting/stock invariants and conflict/replay/backup tests.
+
+
+**Follow-up hardening (same batch)**
+- Outbox reader now uses `lstat`, treats only `ENOENT` as an empty/nonexistent queue, and rejects symlink/non-regular files to avoid a linked file being treated as trusted local state.
+- Added symlink regression test. Commit: `6927a3c028ea63b835969b21a31b3e2f967ab0d7`; test: `85e84e55c93b6754e0644acca399a2bff69be207`.
+
+
+**CI completion**
+- Cloud Frontend Validation #444 / run `51588598691`: SUCCESS on source SHA `0292527163a4535e1467060e343bf2216efdf68d`. TypeScript, local queue safety tests, snapshot route tests, Cloud API tests, builds/bundles and browser E2E passed.
+- Cloud Authentication PostgreSQL Integration #627 / run `51588598726`: SUCCESS on PostgreSQL 15 and 16; schema/RLS/tenant isolation, sync concurrency, snapshot tests, cloud browser workflows, local desktop-to-cloud E2E, stock/catalog and auth integration passed.
+- New Vercel preview deployment `dpl_5UmGW5yhW1Uy5AMDHxXVwq3RqYLC` is READY at `https://billing-on-hands-cloud-lqb5dskkj-rpgadkhe123-2119.vercel.app`, target preview only. No production deployment.
+- Draft PR #34 remains open and unmerged. Main remains `3587791ae10f3af6df7d27075114386b54548f62`. Readiness percentages remain unchanged until safe merge.
+
+
+## 2026-12-24 — Local backup/restore preserves Cloud Sync inbox and outbox
+
+**Baseline / scope**
+- Re-read handoff and work log; audited the existing backup store/router, manual backup endpoint, automated backup + Drive export, JSON/SQLite persistence, sync sidecar files, and tests.
+- Work is on draft PR #34 branch `safety/outbox-corruption-guard-20261224` in the original repository. Main remains `3587791ae10f3af6df7d27075114386b54548f62`. No Quotations changes.
+- Found backups contained business state but omitted `sync-inbox.json` and `sync-outbox.json`; restore could replace the business DB without preserving queued sync changes.
+
+**Implementation**
+- Added a versioned SHA-256 protected sidecar bundle with exact client/device/tenant/shop identity.
+- Bundle includes validated outbox and inbox records only. It excludes credentials, entitlement signatures, cloud endpoint/device config and current sync cursor.
+- Restore requires exact identity match, merges by mutation ID and cloud sequence, rejects changed content, preserves current conflict/rejected outbox states, and never downgrades acknowledged mutations to pending.
+- Manual JSON export, automated snapshots and Google Drive payload now include the sync queue bundle.
+- Backup file restore and uploaded JSON restore both pre-validate queue compatibility before business DB writes. Pre-restore safety backup contains current queues. If queue application fails, sidecar writes roll back and the router attempts to restore previous business state.
+- Settings UI explains identity constraints and reports reconciled queue counts.
+- Inbox reads reject symlink/non-regular/oversized files; size error now correctly says 50 MB.
+
+**Tests**
+- Added bundle validation, checksum tampering, idempotent merge, foreign identity, duplicate sequence conflict and legacy compatibility tests.
+- Added JSON and SQLite restore integration tests, uploaded JSON restore test, foreign-device no-write test, and business DB rollback test when queue application fails.
+- Added backup file reader rejection for invalid embedded sidecar metadata, plus inbox symlink and oversized file tests.
+- Registered new tests in Cloud Frontend Validation and Windows Electron workflow. Windows workflow is push-only and intentionally not run from this draft PR branch due automated version/tag/release side effects.
+
+**Major commits**
+- `737556bf70090b8c2b8d10adc49a112f74372014` — identity-bound sidecar backup module.
+- `61e4f4e22591136088feb0db04fc18659ee8f67b` — backup router integration.
+- `9ce66439abec5078cf150cdcff3579c17b815c4a` — automated backups and Drive payload.
+- `a971d944a9450046b28b23b5a96584cb844f9ce3` — immutable queue conflict handling.
+- `00b6dbc0f5a3b1c816f4f2dc066eeba83ba705bc` — embedded sidecar validation.
+- `1ee4447db0c8535be67affccfd4d66f8f754c87f` — inbox lstat/size guard.
+- `a130d75c350708e266b35f08d6c349a8edc00a26` — manual JSON export.
+- `486006dc30b4fccc54db2580e4e686072cade188` — Settings UX.
+- `72ada0cfe00574a00e48c11b042af5eb0499da64` / `7a6b8be5542ed878db9e91b8fee04db6926c25db` / `204593186b8705213786d86d75e26a154baec3ca` — JSON/SQLite, upload restore, rollback and corruption tests.
+- Cloud CI registration: `e03e44428680c34d1138d464486b3ffbecd6d518`; Windows test registration: `bb9f6f8b7ba3bfdbf6de50a688293f9671d27aef`.
+
+**CI / safety**
+- CI is pending for final branch head; no success claim until the full Cloud Frontend workflow passes.
+- No production database/customer data, SQL schema/migration, Supabase, Vercel Production, DNS, secrets or LAN changes. LAN remains loopback-only.
+- No readiness increase pending CI and merge.
+
+**Next**
+- After verification, continue read-only entity-specific inbound delta review/validation; keep live apply disabled until invoice/payment/stock accounting invariants and replay/rollback tests are proven.
+
+
+**CI failure investigated and corrected**
+- Cloud Frontend #461 / `51590596325` failed at the oversized inbox test. The new reader raised a size-limit error inside a try/catch that converted it into a generic unreadable-file error. Moved lstat/size validation outside the read catch so the explicit safety-limit error is preserved.
+- Commit: `3db13e681ce862c8db4a3eb677ae9e04fbd83797`.
+- 22/23 local sync readiness tests passed in #461; the one failing assertion was corrected. All later sidecar backup tests were skipped by the workflow after this early failure. Cloud Auth #644 / `51590596237` was cancelled by subsequent pushes. Full rerun pending on latest head.
+
+
+**Second CI correction**
+- Cloud Frontend #464 / `51590820308` passed the oversized-file test but failed the symlink test because `lstat` correctly reports the path as a non-regular file; the test expected the generic read-error wording.
+- Corrected only the assertion to expect the explicit `not a regular file` error. Commit: `59c464e426b3604fdc5df3c0d7ecc17b685438cf`.
+- Again 22/23 tests in the local sync readiness step passed; all other tests in the job before this step passed. Re-run on latest PR head; do not skip the regression test.
+
+
+**Final CI verification — 2026-12-24**
+- Cloud Frontend Validation #466 / `51591020571`: SUCCESS on PR head `e2b334b0ffc7e5ce238316df58834232db5f484a`. TypeScript passed; developer session 4/4; snapshot restore 8/8; local sync readiness 23/23; local backup + sidecar recovery suite 23/23; Cloud API 266 total (264 pass, 0 fail, 2 existing skips); local/cloud builds, Vercel and dedicated Cloud bundles passed; browser E2E 9/9.
+- Cloud Authentication PostgreSQL Integration #649 / `51591020621`: SUCCESS on PostgreSQL 15 and 16. Both matrices passed schema/migration runner, RLS/tenant isolation, Cloud API tests, sync cursor and snapshot tests, concurrency, browser business E2E 9/9, desktop-to-cloud orchestration, tenant/shop discovery, catalog/stock, restaurant lifecycle and PostgreSQL auth integration.
+- The first two frontend attempts (#461 and #464) and corresponding auth run #647 exposed test expectation issues; corrected the reader's explicit size-bound error and symlink test expectation. No test was removed or skipped. Final #466/#649 are green.
+- Windows Electron workflow includes the new sidecar test file but was not run on the PR branch because its push workflow auto-mutates version/tags and publishes releases. No new Windows installer verification for this batch.
+- Final code SHA tested: `59c464e426b3604fdc5df3c0d7ecc17b685438cf`; handoff/work-log branch HEAD before this update: `e2b334b0ffc7e5ce238316df58834232db5f484a`.
+- No production DB/customer data, Supabase, SQL migrations, Vercel Production deployment, secrets, DNS or LAN changes. PR #34 remains draft/unmerged pending safe production-deployment gate review.
+
+
+## 2026-12-24 — Metadata-only inbound Cloud delta review (CI pending)
+
+**Repository/branch:** `devrupeshgadkhe/Repo_billingOnHands` / `safety/outbox-corruption-guard-20261224` (Draft PR #34, based on main `3587791ae10f3af6df7d27075114386b54548f62`).
+
+**Audit and implementation**
+- Re-read current handoff/work log, live main and CI, then inspected inbox validation/storage, cloud entity policy, local router authorization, Settings UI and PostgreSQL RLS tests.
+- Added `classifySyncEntityForReview` using the same versioned-master and closed-day guard entity sets used by Cloud sync.
+- Added metadata-only, paginated Owner/Admin `GET /api/cloud-sync/inbox-review`; validates cursor/limit, rejects duplicate sequences, fails closed on corrupt inbox, and excludes payload values/hash.
+- Added Settings UI for entity-specific staged change metadata. All entries show review-only / apply-disabled; no remote data is merged into live JSON or SQLite.
+- Added HTTP/unit tests for owner/admin denial, metadata minimization, unchanged inbox bytes, pagination, unclassified entity policy, invalid cursors/limits and duplicate sequence detection.
+- Extended PostgreSQL RLS tests for entity-specific change-log metadata and payload visibility. Test fixture only; no schema migration or DDL.
+- Registered new tests in Cloud Frontend, Cloud Auth PostgreSQL and Windows Electron workflows.
+
+**Commits**
+- `acfa6ebe420f8c845e4df2d17134663cbe4ce291` — Cloud entity review classifier.
+- `3b4311d859bd9a68dc94f64d23baaed972c90f28` — metadata-only review page model.
+- `e272393f6fede7fee720d873c354e720aadcb250` — unit and HTTP route tests.
+- `d69f9ed4face34503eb953f33b8c99819748a056` — Owner/Admin review API.
+- `b4823055c8edb5ef9d2c3c5c9de947a0cef057c6` — Settings review UI.
+- `e455d4143c6411a93633b13b2da2c4497535da35` — Cloud Frontend CI registration.
+- `86404a6662bffc0c11480d51ffd6a8fc8822dea9` — Cloud Auth CI registration.
+- `973d6a93dd79fe5c586a7276a63279d5cf6b581b` — Windows Electron test registration.
+- `88fce4688f074d849d9c53f44ae87cf9993353dc` — PostgreSQL RLS payload isolation assertion.
+
+**Tests / CI**
+- Cloud Frontend Validation #474 / run `51594897115`: SUCCESS on final branch HEAD `17026df6ccc28eb6ddcdbb3bd51658acf985c980`. TypeScript, local sync inbox/outbox safety (including all five new inbox-review tests), local backup/sidecar tests, Cloud API tests, local/cloud builds, Vercel and Cloud bundles, and browser E2E passed.
+- Cloud Authentication PostgreSQL Integration #657 / run `51594897196`: SUCCESS on PostgreSQL 15 and 16; both matrix jobs completed 32/32 steps, including SQL sync RLS tests, local sync tests, cloud auth integration, business browser E2E and desktop-to-cloud orchestration E2E.
+- PostgreSQL Schema Draft Validation #132 / run `51594897191`: SUCCESS on PostgreSQL 15 and 16, including the expanded entity-specific change-log payload isolation assertion.
+- Cloud Migration Foundation Validation #319 / run `51594897189`: SUCCESS; lint, foundation unit tests and production application/cloud API builds passed.
+- No failing tests on final HEAD. Earlier runs from intermediate rapid pushes were cancelled/superseded; no tests were skipped or weakened.
+- Windows Electron workflow remains push-only and was intentionally not run from the draft branch because it auto-bumps versions/tags and publishes releases. The new review tests are registered in its test command for the next approved main push.
+- Vercel preview deployment for this branch is READY with target `null` (preview only). Existing `repo-billing-on-hands` and `billing-on-hands-cloud-migration` checks remain rate-limited for 24 hours; no Production deployment occurred.
+
+**Safety**
+- No production DB/customer data, schema migration/DDL, Supabase data, Vercel deployment, secrets or LAN settings changed.
+- LAN remains loopback-only. Inbox entries and cursor are read-only; no apply/resolve API exists. Quotations untouched.
+- Readiness unchanged pending CI: Local 70%, Cloud 60%, LAN 0%, Production Operations 30%, Client Delivery 68%, Overall 53%.
+
+**Next**
+- Poll all relevant CI, inspect any failure logs, fix regressions without weakening tests, and update this log/handoff with exact run IDs. Do not enable entity apply until invoice/payment/stock invariants, replay protection, and rollback tests are proven.
+
+
+## 2026-12-24 — Typed entity-level Cloud outbox and version acknowledgements
+
+**Repository/branch:** `devrupeshgadkhe/Repo_billingOnHands` / `safety/outbox-corruption-guard-20261224` (Draft PR #34; code tested at `8f86a283f18453b7e833aaaef746b55de13ecc37`). Live main remains `3587791ae10f3af6df7d27075114386b54548f62`.
+
+### Implementation
+- Replaced summary-only local outbox writes with diffs between previous and next `DatabaseState` for supported entity collections. Emits typed entity payloads for business profile/settings, master records and transactional records; excludes credentials and Quotations.
+- Added version-aware local outbox records. Cloud push response includes current/accepted entity version; duplicate retries resolve the persisted version through tenant/shop-scoped `sync_inbox` to `sync_change_log` join.
+- Local outbox retains authoritative `serverVersion`, computes subsequent `baseVersion`, sends one mutation per entity per request and blocks later same-entity entries after a conflict/rejection.
+- Deletion tombstones retain original fields and business dates so Liquor Shop closed-day checks are not bypassed.
+- Local write path rolls back previous database state if outbox persistence fails; restore path suppresses echo mutations.
+- Settings API/UI exposes pending outbox counts by entity.
+- No DDL migration needed; existing PostgreSQL version/change-log and tenant/shop RLS structures are reused.
+
+### Tests
+- Added `src/server/localSyncOutbox.test.ts` with coverage for typed diffs, Quotations exclusion, version chaining, one-per-entity batching, server version persistence, missing version fail-closed, conflict blocking, pre-bootstrap queue retention, tombstone dates and duplicate IDs.
+- Extended `src/server/cloud/syncRoutes.test.ts` for applied/deduplicated/conflict version responses.
+- Updated `src/server/cloud/syncConcurrency.test.ts` for the joined idempotency/version query.
+- Updated desktop-to-cloud orchestration E2E mock to return authoritative version.
+- Registered tests in Cloud Frontend, Cloud Auth PostgreSQL, Cloud Migration Foundation and Windows Electron workflows.
+
+### Final CI (code SHA `8f86a283f18453b7e833aaaef746b55de13ecc37`)
+- Cloud Frontend Validation #493 / `51602168057`: SUCCESS, 20/20.
+- Cloud Authentication PostgreSQL Integration #676 / `51602167897`: SUCCESS, PostgreSQL 15 and 16 each 32/32.
+- PostgreSQL Schema Draft Validation #151 / `51602168034`: SUCCESS, PostgreSQL 15 and 16 each 51/51.
+- Cloud Migration Foundation Validation #339 / `51602168052`: SUCCESS, 12/12.
+- Intermediate failures and corrections:
+  - TypeScript rejected the old two-argument outbox helper call in readiness E2E; updated it to the new previous/next state contract.
+  - Advisory-lock test matched the previous unjoined inbox query; updated it to assert the joined idempotency/version query still runs after locks.
+  - Tombstone fields initially lost the original payload and the test expected exact old shape; preserved payload/date metadata and asserted required fields.
+  - Initial outbox gating skipped pre-bootstrap changes and broke enrollment E2E; removed that gate so changes are queued and pushed after bootstrap.
+  - E2E mock omitted the new authoritative version field, causing sync-now to fail closed; updated mock response with version.
+  - Cloud Migration Foundation workflow initially had duplicate `run` keys; split into separate named steps and added the appropriate path filters.
+- All failures above are fixed; final CI runs all pass. No tests were skipped or weakened.
+
+### Commits
+- `6d8255136e25ea6eef00782eef5392a039b6c8c5` typed entity diff and version-aware local outbox.
+- `161618417ac79dae733f9d2eae47d4e3da334179` local write integration and rollback.
+- `71f8a6bf7b4fd6697dbdd932e9acd57f2423a218` one-per-entity push batching and version persistence.
+- `66a7fa6c359011bc2718b6a6feb3faac7f12c2d7` authoritative Cloud version acknowledgements.
+- `eda093f5b4dd64f2ce8f03e4bb93eddcad34a7f0` Cloud version acknowledgement tests.
+- `a7a655bcfc02e5c8539e08637dabd3636f2cc0df` local typed-outbox regression suite.
+- `db3920b15946b9ff6bd53eb348abeab5bf6cb3ef` entity-wise outbox status API.
+- `1df50db26644db444807114200796c2bbace8ced` Settings entity queue summary.
+- `2080fca5f6fc9d7eafaf685ffbbd6dadf1216389`, `8780f6c975122220ccb5e207923778717b8b63cf`, `ed1d9c5c8cc43063915480d7fa4418b95b435870`, `b0c42c036eccef4d4c45feb0d81927fa36c56a40`, `2d2ccad2eaa65e8730e29c0d7c2026fda73c868b`, `1181fa9df31b182297f3cf5681e059641ea0918b`, `8f86a283f18453b7e833aaaef746b55de13ecc37` — regression corrections and E2E updates.
+- Workflow registration/fixes: `d7749c7f98a854e230b4792b5f2c80b11dedd2f6`, `2c6b3485042c3200ecccb933439ad7d17c8396b3`, `8f8f632763439775a8e7a2c166f163e8cb86d9d1`, `0b302fcea158f752ca29f81059307263befa707a`, `f3b616617cea18d2a6086279f38bf996b387586a`, `689f776dccc0b9f8c9be7a6a54920acf0459f561`.
+
+### Safety and readiness
+- No production DB/customer data, migrations/DDL, Supabase, secrets, production deployment, DNS or LAN exposure changed. LAN remains loopback-only.
+- Backup restores do not enqueue new outbound deltas. Credentials excluded. Quotations untouched.
+- Readiness estimate updated based on verified capability: Local 70%, Cloud 65%, LAN 0%, Production Operations 30%, Client Delivery 70%, Overall 55%.
+
+### Next
+- Design entity-specific inbound apply/conflict resolution only after version reconciliation, replay protection, accounting/stock invariants and rollback tests are proven. Incoming changes remain review-only.

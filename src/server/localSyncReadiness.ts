@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Router } from "express";
@@ -14,6 +14,7 @@ import {
   computeSnapshotEntityCounts,
   sha256Hex
 } from "./cloud/syncService.ts";
+import { buildLocalSyncInboxReviewPage } from "./localSyncInboxReview.ts";
 import {
   computeEntitlementSeal,
   hasConfiguredLicenseSigningSecret,
@@ -65,6 +66,8 @@ export interface LocalOutboxEntry {
   status: "pending" | "synced" | "conflict" | "rejected";
   syncSeq: number | null;
   errorCode: string | null;
+  /** Last authoritative entity version returned by Cloud after a successful push. */
+  serverVersion?: number | null;
 }
 
 export interface CloudMigrationValidationResult {
@@ -126,6 +129,8 @@ export interface LocalSyncInboxEntry extends CloudSyncPullChange {
 const MAX_PULL_PAGE_BYTES = 20 * 1024 * 1024;
 const MAX_LOCAL_SYNC_INBOX_ENTRIES = 5000;
 const MAX_LOCAL_SYNC_INBOX_BYTES = 50 * 1024 * 1024;
+const MAX_LOCAL_SYNC_OUTBOX_ENTRIES = 5000;
+const MAX_LOCAL_SYNC_OUTBOX_BYTES = 25 * 1024 * 1024;
 
 
 /**
@@ -513,23 +518,81 @@ export function applyEntitlementToLocalConfig(
   });
 }
 
+/**
+ * Local outbox corruption must never be interpreted as an empty queue:
+ * restore and sync callers rely on this reader as a data-loss safety gate.
+ */
+function validateLocalOutboxEntries(value: unknown): LocalOutboxEntry[] {
+  if (!Array.isArray(value) || value.length > MAX_LOCAL_SYNC_OUTBOX_ENTRIES) {
+    throw new Error("Local cloud sync outbox has an invalid structure or exceeds its safety limit.");
+  }
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error("Local cloud sync outbox contains an invalid entry.");
+    }
+    const row = entry as Record<string, unknown>;
+    const validSyncSeq = row.syncSeq === null ||
+      (Number.isSafeInteger(row.syncSeq) && Number(row.syncSeq) >= 1);
+    if (
+      typeof row.mutationId !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(row.mutationId) ||
+      typeof row.clientId !== "string" || !CLIENT_ID_PATTERN.test(row.clientId) ||
+      typeof row.deviceId !== "string" || !DEVICE_ID_PATTERN.test(row.deviceId) ||
+      typeof row.entityType !== "string" || !/^[a-z][a-z0-9_.-]{0,79}$/.test(row.entityType) ||
+      typeof row.entityId !== "string" || !row.entityId.trim() || row.entityId.length > 120 ||
+      /[\u0000-\u001f\u007f]/.test(row.entityId) ||
+      !["upsert", "post", "void", "adjust", "bootstrap"].includes(String(row.operation)) ||
+      !(row.baseVersion === null || (Number.isSafeInteger(row.baseVersion) && Number(row.baseVersion) >= 0)) ||
+      !row.payload || typeof row.payload !== "object" || Array.isArray(row.payload) ||
+      typeof row.payloadHash !== "string" || !/^[a-f0-9]{64}$/i.test(row.payloadHash) ||
+      typeof row.clientTimestamp !== "string" || !Number.isFinite(Date.parse(row.clientTimestamp)) ||
+      !["pending", "synced", "conflict", "rejected"].includes(String(row.status)) ||
+      !validSyncSeq ||
+      !(row.errorCode === null || (typeof row.errorCode === "string" && row.errorCode.length <= 100)) ||
+      !(row.serverVersion === undefined || row.serverVersion === null || (Number.isSafeInteger(row.serverVersion) && Number(row.serverVersion) >= 0))
+    ) {
+      throw new Error("Local cloud sync outbox contains an invalid entry.");
+    }
+  }
+  return value as LocalOutboxEntry[];
+}
+
 export function readLocalOutbox(dbDir: string): LocalOutboxEntry[] {
   const outboxPath = resolveWithinDir(dbDir, "sync-outbox.json");
+  let raw: string;
   try {
-    if (!fs.existsSync(outboxPath)) return [];
-    const parsed = JSON.parse(fs.readFileSync(outboxPath, "utf8"));
-    return Array.isArray(parsed) ? (parsed as LocalOutboxEntry[]) : [];
-  } catch {
-    return [];
+    const stats = fs.lstatSync(outboxPath);
+    if (!stats.isFile() || stats.size > MAX_LOCAL_SYNC_OUTBOX_BYTES) {
+      throw new Error("Local cloud sync outbox is not a regular file or exceeds its safety limit.");
+    }
+    raw = fs.readFileSync(outboxPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return [];
+    throw new Error("Local cloud sync outbox cannot be read; cloud sync and snapshot restore are blocked.");
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("Local cloud sync outbox is corrupt; cloud sync and snapshot restore are blocked.");
+  }
+  return validateLocalOutboxEntries(parsed);
 }
 
 export function writeLocalOutbox(dbDir: string, entries: LocalOutboxEntry[]): void {
-  if (!fs.existsSync(dbDir)) {
-    fs.mkdirSync(dbDir, { recursive: true });
+  const validated = validateLocalOutboxEntries(entries);
+  const serialized = JSON.stringify(validated, null, 2);
+  if (Buffer.byteLength(serialized, "utf8") > MAX_LOCAL_SYNC_OUTBOX_BYTES) {
+    throw new Error("Local cloud sync outbox reached its 25 MB safety limit.");
   }
+  fs.mkdirSync(dbDir, { recursive: true, mode: 0o700 });
   const outboxPath = resolveWithinDir(dbDir, "sync-outbox.json");
-  fs.writeFileSync(outboxPath, JSON.stringify(entries, null, 2), "utf8");
+  const temporaryPath = `${outboxPath}.${process.pid}.${randomUUID().replace(/-/g, "")}.tmp`;
+  try {
+    fs.writeFileSync(temporaryPath, serialized, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(temporaryPath, outboxPath);
+  } finally {
+    if (fs.existsSync(temporaryPath)) fs.rmSync(temporaryPath, { force: true });
+  }
 }
 
 /**
@@ -539,10 +602,25 @@ export function writeLocalOutbox(dbDir: string, entries: LocalOutboxEntry[]): vo
  */
 export function readLocalSyncInbox(dbDir: string): LocalSyncInboxEntry[] {
   const inboxPath = resolveWithinDir(dbDir, "sync-inbox.json");
-  if (!fs.existsSync(inboxPath)) return [];
+  let stats: fs.Stats;
+  try {
+    stats = fs.lstatSync(inboxPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return [];
+    throw new Error("Local cloud sync inbox cannot be read; pull is blocked until it is repaired.");
+  }
+  if (!stats.isFile() || stats.size > MAX_LOCAL_SYNC_INBOX_BYTES) {
+    throw new Error("Local cloud sync inbox is not a regular file or exceeds its 50 MB safety limit.");
+  }
+  let raw: string;
+  try {
+    raw = fs.readFileSync(inboxPath, "utf8");
+  } catch {
+    throw new Error("Local cloud sync inbox cannot be read; pull is blocked until it is repaired.");
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(inboxPath, "utf8"));
+    parsed = JSON.parse(raw);
   } catch {
     throw new Error("Local cloud sync inbox is corrupt; pull is blocked until it is repaired.");
   }
@@ -579,7 +657,7 @@ export function writeLocalSyncInbox(dbDir: string, entries: LocalSyncInboxEntry[
   }
   const serialized = JSON.stringify(entries, null, 2);
   if (Buffer.byteLength(serialized, "utf8") > MAX_LOCAL_SYNC_INBOX_BYTES) {
-    throw new Error("Local cloud sync inbox reached its 25 MB safety limit.");
+    throw new Error("Local cloud sync inbox reached its 50 MB safety limit.");
   }
   fs.mkdirSync(dbDir, { recursive: true, mode: 0o700 });
   const inboxPath = resolveWithinDir(dbDir, "sync-inbox.json");
@@ -629,51 +707,203 @@ export function stageCloudSyncPullBatch(
  * Only records outbox mutations when this client has an active Remote Cloud Plan.
  * Local-only tenants keep zero sync outbox backlog and zero cloud state.
  */
+const TRANSACTIONAL_SYNC_ENTITY_TYPES = new Set([
+  "invoice", "misc_transaction", "stock_transfer", "delivery_challan", "kitchen_stock_issue",
+  "liquor_purchase", "liquor_counter_sale", "liquor_wholesale_sale", "liquor_return",
+  "liquor_payment", "liquor_stock_movement", "liquor_daily_closing", "liquor_audit_log"
+]);
+const VERSIONED_OUTBOX_ENTITY_TYPES = new Set([
+  "business_profile", "settings", "item", "party", "restaurant_table",
+  "restaurant_order", "service_job", "liquor_product", "liquor_rate_card"
+]);
+
+interface LocalSyncEntityChange {
+  entityType: string;
+  entityId: string;
+  operation: LocalOutboxEntry["operation"];
+  payload: Record<string, unknown>;
+}
+
+function entityRows(value: unknown, label: string): Map<string, Record<string, unknown>> {
+  if (value == null) return new Map();
+  if (!Array.isArray(value)) throw new Error(`Local ${label} collection is invalid; cloud sync was not queued.`);
+  const result = new Map<string, Record<string, unknown>>();
+  for (const candidate of value) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      throw new Error(`Local ${label} contains an invalid record; cloud sync was not queued.`);
+    }
+    const row = candidate as Record<string, unknown>;
+    const id = typeof row.id === "string" ? row.id.trim() : "";
+    if (!id || id.length > 120 || /[\u0000-\u001f\u007f]/.test(id) || result.has(id)) {
+      throw new Error(`Local ${label} contains a missing, invalid or duplicate ID; cloud sync was not queued.`);
+    }
+    result.set(id, row);
+  }
+  return result;
+}
+
+function buildEntityCollectionChanges(
+  entityType: string, beforeValue: unknown, afterValue: unknown,
+  output: LocalSyncEntityChange[], label: string
+): void {
+  const before = entityRows(beforeValue, label);
+  const after = entityRows(afterValue, label);
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const previous = before.get(id);
+    const current = after.get(id);
+    if (previous && current && sha256Hex(previous) === sha256Hex(current)) continue;
+    if (!current) {
+      const payload: Record<string, unknown> = { ...previous!, id, deleted: true };
+      if (["liquor_purchase", "liquor_counter_sale", "liquor_wholesale_sale", "liquor_return"].includes(entityType)) {
+        const date = [payload.businessDate, payload.saleDate, payload.receiptDate, payload.purchaseDate, payload.date]
+          .find(value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value));
+        if (typeof date === "string" && payload.businessDate === undefined) payload.businessDate = date;
+      }
+      output.push({ entityType, entityId: id, operation: "void", payload });
+      continue;
+    }
+    const operation: LocalOutboxEntry["operation"] = TRANSACTIONAL_SYNC_ENTITY_TYPES.has(entityType)
+      ? previous ? "adjust" : "post"
+      : "upsert";
+    const payload = JSON.parse(JSON.stringify(current)) as Record<string, unknown>;
+    if (["liquor_purchase", "liquor_counter_sale", "liquor_wholesale_sale", "liquor_return"].includes(entityType)) {
+      const date = [payload.businessDate, payload.saleDate, payload.receiptDate, payload.purchaseDate, payload.date]
+        .find(value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value));
+      if (typeof date === "string" && payload.businessDate === undefined) payload.businessDate = date;
+    }
+    output.push({ entityType, entityId: id, operation, payload });
+  }
+}
+
+function buildLocalSyncEntityChanges(previous: DatabaseState, next: DatabaseState, shopId: string): LocalSyncEntityChange[] {
+  const changes: LocalSyncEntityChange[] = [];
+  if (sha256Hex(previous.business) !== sha256Hex(next.business)) {
+    changes.push({ entityType: "business_profile", entityId: shopId, operation: "upsert",
+      payload: JSON.parse(JSON.stringify(next.business)) as Record<string, unknown> });
+  }
+  const collections: Array<[string, unknown, unknown, string]> = [
+    ["item", previous.items, next.items, "items"],
+    ["party", previous.parties, next.parties, "parties"],
+    ["invoice", previous.invoices, next.invoices, "invoices"],
+    ["godown", previous.godowns, next.godowns, "godowns"],
+    ["stock_transfer", previous.stockTransfers, next.stockTransfers, "stock transfers"],
+    ["offer_scheme", previous.offers, next.offers, "offers"],
+    ["delivery_challan", previous.challans, next.challans, "delivery challans"],
+    ["misc_transaction", previous.transactions, next.transactions, "transactions"],
+    ["restaurant_table", previous.tables, next.tables, "restaurant tables"],
+    ["kitchen_stock_issue", previous.kitchenConsumptions, next.kitchenConsumptions, "kitchen stock issues"],
+    ["service_job", previous.serviceJobs, next.serviceJobs, "service jobs"]
+  ];
+  for (const [type, before, after, label] of collections) buildEntityCollectionChanges(type, before, after, changes, label);
+  const beforeLiquor = (previous.liquorShop ?? {}) as Partial<NonNullable<DatabaseState["liquorShop"]>>;
+  const nextLiquor = (next.liquorShop ?? {}) as Partial<NonNullable<DatabaseState["liquorShop"]>>;
+  if (sha256Hex(beforeLiquor.settings ?? null) !== sha256Hex(nextLiquor.settings ?? null) && nextLiquor.settings) {
+    changes.push({ entityType: "settings", entityId: shopId, operation: "upsert",
+      payload: JSON.parse(JSON.stringify(nextLiquor.settings)) as Record<string, unknown> });
+  }
+  const liquorCollections: Array<[string, unknown, unknown, string]> = [
+    ["liquor_product", beforeLiquor.products, nextLiquor.products, "liquor products"],
+    ["liquor_supplier", beforeLiquor.suppliers, nextLiquor.suppliers, "liquor suppliers"],
+    ["liquor_purchase", beforeLiquor.purchases, nextLiquor.purchases, "liquor purchases"],
+    ["liquor_wholesale_party", beforeLiquor.wholesaleParties, nextLiquor.wholesaleParties, "liquor wholesale parties"],
+    ["liquor_rate_card", beforeLiquor.rateCards, nextLiquor.rateCards, "liquor rate cards"],
+    ["liquor_rate_override", beforeLiquor.rateOverrides, nextLiquor.rateOverrides, "liquor rate overrides"],
+    ["liquor_wholesale_sale", beforeLiquor.wholesaleSales, nextLiquor.wholesaleSales, "liquor wholesale sales"],
+    ["liquor_counter_sale", beforeLiquor.counterSales, nextLiquor.counterSales, "liquor counter sales"],
+    ["liquor_stock_movement", beforeLiquor.stockMovements, nextLiquor.stockMovements, "liquor stock movements"],
+    ["liquor_return", beforeLiquor.returns, nextLiquor.returns, "liquor returns"],
+    ["liquor_payment", beforeLiquor.payments, nextLiquor.payments, "liquor payments"],
+    ["liquor_daily_closing", beforeLiquor.dailyClosings, nextLiquor.dailyClosings, "liquor daily closings"],
+    ["liquor_audit_log", beforeLiquor.auditLogs, nextLiquor.auditLogs, "liquor audit logs"]
+  ];
+  for (const [type, before, after, label] of liquorCollections) buildEntityCollectionChanges(type, before, after, changes, label);
+  return changes;
+}
+
+export function selectLocalOutboxBatch(entries: readonly LocalOutboxEntry[], limit = 100): LocalOutboxEntry[] {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error("Cloud sync outbox batch limit must be between 1 and 100.");
+  const seen = new Set<string>();
+  const selected: LocalOutboxEntry[] = [];
+  for (const entry of entries) {
+    if (entry.status !== "pending") continue;
+    const key = `${entry.entityType}:\u0000${entry.entityId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    selected.push(entry);
+    if (selected.length >= limit) break;
+  }
+  return selected;
+}
+
+export function applyLocalOutboxPushResults(
+  entries: readonly LocalOutboxEntry[],
+  results: readonly { mutationId: string; status: "applied" | "deduplicated" | "conflict" | "rejected"; syncSeq: number | null; errorCode: string | null; version?: number | null }[]
+): LocalOutboxEntry[] {
+  const resultById = new Map(results.map(result => [result.mutationId, result]));
+  const next = entries.map(entry => ({ ...entry }));
+  for (let i = 0; i < next.length; i++) {
+    const entry = next[i]!;
+    const result = resultById.get(entry.mutationId);
+    if (!result) continue;
+    if ((result.status === "applied" || result.status === "deduplicated") &&
+        VERSIONED_OUTBOX_ENTITY_TYPES.has(entry.entityType) &&
+        (!Number.isSafeInteger(result.version) || Number(result.version) < 1)) {
+      throw new Error(`Cloud did not return an authoritative entity version for ${entry.entityType}/${entry.entityId}; the outbox was not acknowledged locally.`);
+    }
+    if (result.status === "applied" || result.status === "deduplicated") {
+      next[i] = { ...entry, status: "synced", syncSeq: result.syncSeq, errorCode: null,
+        serverVersion: Number.isSafeInteger(result.version) ? Number(result.version) : null };
+      continue;
+    }
+    next[i] = { ...entry, status: result.status, syncSeq: result.syncSeq, errorCode: result.errorCode,
+      serverVersion: Number.isSafeInteger(result.version) ? Number(result.version) : null };
+    for (let j = i + 1; j < next.length; j++) {
+      const later = next[j]!;
+      if (later.entityType === entry.entityType && later.entityId === entry.entityId && later.status === "pending") {
+        next[j] = { ...later, status: "conflict", errorCode: "BLOCKED_BY_PREVIOUS_CONFLICT" };
+      }
+    }
+  }
+  return next;
+}
+
 export function recordLocalWriteOutboxIfRemote(
-  dbDir: string,
-  db: DatabaseState
-): LocalOutboxEntry | null {
+  dbDir: string, previousDb: DatabaseState, nextDb: DatabaseState
+): LocalOutboxEntry[] {
   const config = readLocalCloudSyncConfig(dbDir);
-  if (!config.cloudSyncEnabled || config.planTier === "local") {
-    return null;
-  }
-
-  const counts = computeSnapshotEntityCounts(db as unknown as Record<string, unknown>);
-  const snapshotDigest = sha256Hex({ business: db.business, counts });
+  if (!config.cloudSyncEnabled || config.planTier === "local") return [];
   const existing = readLocalOutbox(dbDir);
-  const last = existing[existing.length - 1];
-  if (last && last.status === "pending" && last.payloadHash === snapshotDigest) {
-    return null;
+  const changes = buildLocalSyncEntityChanges(previousDb, nextDb, config.shopId || config.clientId);
+  if (changes.length === 0) return [];
+  const appended: LocalOutboxEntry[] = [];
+  const now = new Date().toISOString();
+  for (const change of changes) {
+    const related = existing.filter(entry => entry.entityType === change.entityType && entry.entityId === change.entityId);
+    const latest = related[related.length - 1];
+    const unresolved = latest && (latest.status === "conflict" || latest.status === "rejected");
+    const baseVersion = VERSIONED_OUTBOX_ENTITY_TYPES.has(change.entityType)
+      ? unresolved ? latest?.serverVersion ?? latest?.baseVersion ?? 0
+        : latest?.status === "pending" ? (latest.baseVersion ?? 0) + 1
+          : latest?.serverVersion ?? 0
+      : null;
+    const entry: LocalOutboxEntry = {
+      mutationId: randomUUID().replace(/-/g, ""), clientId: config.clientId, deviceId: config.deviceId,
+      entityType: change.entityType, entityId: change.entityId, operation: change.operation, baseVersion,
+      payload: change.payload,
+      payloadHash: sha256Hex({ entityType: change.entityType, entityId: change.entityId, operation: change.operation, payload: change.payload }),
+      clientTimestamp: now, status: unresolved ? "conflict" : "pending", syncSeq: null,
+      errorCode: unresolved ? "PREVIOUS_MUTATION_UNRESOLVED" : null, serverVersion: latest?.serverVersion ?? null
+    };
+    existing.push(entry);
+    appended.push(entry);
   }
-
-  const entry: LocalOutboxEntry = {
-    mutationId: randomUUID().replace(/-/g, ""),
-    clientId: config.clientId,
-    deviceId: config.deviceId,
-    entityType: "store_state_delta",
-    entityId: config.shopId || config.clientId,
-    operation: "upsert",
-    baseVersion: null,
-    payload: {
-      businessName: db.business?.name || "",
-      businessType: db.business?.businessType || "general",
-      entityCounts: counts,
-      checksum: createHash("sha256").update(JSON.stringify(db)).digest("hex")
-    },
-    payloadHash: snapshotDigest,
-    clientTimestamp: new Date().toISOString(),
-    status: "pending",
-    syncSeq: null,
-    errorCode: null
-  };
-
-  existing.push(entry);
-  // Keep bounded history of synced entries while preserving all pending/conflict records
-  const bounded = existing.filter((item, idx) =>
-    item.status !== "synced" || idx >= existing.length - 200
-  );
-  writeLocalOutbox(dbDir, bounded);
-  return entry;
+  const recentSynced = new Set(existing.filter(entry => entry.status === "synced").slice(-200));
+  const latestSynced = new Map<string, LocalOutboxEntry>();
+  for (const entry of existing) if (entry.status === "synced") latestSynced.set(`${entry.entityType}:\u0000${entry.entityId}`, entry);
+  const retained = existing.filter(entry => entry.status !== "synced" || recentSynced.has(entry) ||
+    latestSynced.get(`${entry.entityType}:\u0000${entry.entityId}`) === entry);
+  writeLocalOutbox(dbDir, retained);
+  return appended;
 }
 
 export function validateDatabaseForCloudMigration(db: DatabaseState): CloudMigrationValidationResult {
@@ -875,11 +1105,60 @@ export function createLocalSyncReadinessRouter(
     options.requireAdministration || ((_req, res, _next) => res.status(403).json({ error: "Owner/admin access is required." }));
   let verifiedSnapshotPreview: (Pick<CloudSnapshotEnvelope, "sourceChecksum" | "entityCounts" | "syncSeq"> & { createdAt: number }) | null = null;
 
+  // Owner/Admin-only, metadata-only view of inbound changes. This endpoint never applies changes.
+  router.get("/inbox-review", requireAdministration, (req, res) => {
+    const parseQueryInteger = (value: unknown, fallback: number): number | null => {
+      if (value === undefined) return fallback;
+      if (typeof value !== "string" || !/^(0|[1-9][0-9]*)$/.test(value)) return null;
+      const parsed = Number(value);
+      return Number.isSafeInteger(parsed) ? parsed : null;
+    };
+    const afterSeq = parseQueryInteger(req.query.afterSeq, 0);
+    const limit = parseQueryInteger(req.query.limit, 25);
+    if (afterSeq === null || limit === null || limit < 1 || limit > 100) {
+      res.status(400).json({ error: "afterSeq must be a non-negative safe integer and limit must be between 1 and 100." });
+      return;
+    }
+    try {
+      const inbox = readLocalSyncInbox(getDbDir());
+      res.json(buildLocalSyncInboxReviewPage(inbox, afterSeq, limit));
+    } catch {
+      res.status(503).json({
+        error: "Local cloud sync inbox is corrupt or unreadable. Review is unavailable until it is repaired.",
+        code: "SYNC_INBOX_CORRUPT"
+      });
+    }
+  });
+
   router.get("/status", (_req, res) => {
     const dbDir = getDbDir();
     const config = readLocalCloudSyncConfig(dbDir);
-    const outbox = readLocalOutbox(dbDir);
-    const inbox = readLocalSyncInbox(dbDir);
+    let outbox: LocalOutboxEntry[];
+    let inbox: LocalSyncInboxEntry[];
+    try {
+      outbox = readLocalOutbox(dbDir);
+    } catch {
+      res.status(503).json({
+        error: "Local cloud sync outbox is corrupt or unreadable. Sync and snapshot restore are blocked until it is repaired.",
+        code: "SYNC_OUTBOX_CORRUPT"
+      });
+      return;
+    }
+    try {
+      inbox = readLocalSyncInbox(dbDir);
+    } catch {
+      res.status(503).json({
+        error: "Local cloud sync inbox is corrupt or unreadable. Sync status is unavailable until it is repaired.",
+        code: "SYNC_INBOX_CORRUPT"
+      });
+      return;
+    }
+    const outboxPendingByEntity = outbox
+      .filter(entry => entry.status === "pending")
+      .reduce<Record<string, number>>((counts, entry) => {
+        counts[entry.entityType] = (counts[entry.entityType] || 0) + 1;
+        return counts;
+      }, {});
     const validation = validateDatabaseForCloudMigration(getDb());
     res.json({
       ...sanitizeConfigForClient(config),
@@ -887,6 +1166,7 @@ export function createLocalSyncReadinessRouter(
       canSelfChangePlan: false,
       eligibleForCloudSync: config.cloudSyncEnabled && ["active", "grace"].includes(config.subscriptionStatus),
       outboxPendingCount: outbox.filter(e => e.status === "pending").length,
+      outboxPendingByEntity,
       outboxConflictCount: outbox.filter(e => e.status === "conflict" || e.status === "rejected").length,
       outboxTotalCount: outbox.length,
       inboxPendingCount: inbox.filter(entry => entry.status === "pending").length,
@@ -1263,7 +1543,17 @@ export function createLocalSyncReadinessRouter(
       });
       return;
     }
-    if (readLocalOutbox(dbDir).some(entry => entry.status === "pending" || entry.status === "conflict" || entry.status === "rejected")) {
+    let localOutbox: LocalOutboxEntry[];
+    try {
+      localOutbox = readLocalOutbox(dbDir);
+    } catch {
+      res.status(409).json({
+        error: "The local cloud sync outbox is corrupt or unreadable. Snapshot restore is blocked to protect unsent local changes.",
+        code: "LOCAL_OUTBOX_CORRUPT"
+      });
+      return;
+    }
+    if (localOutbox.some(entry => entry.status === "pending" || entry.status === "conflict" || entry.status === "rejected")) {
       res.status(409).json({
         error: "This device has unsent or conflicted local changes. Resolve or back them up before restoring a cloud snapshot.",
         code: "LOCAL_OUTBOX_NOT_EMPTY"
@@ -1598,7 +1888,8 @@ export function createLocalSyncReadinessRouter(
       let rejectedCount = 0;
 
       if (pending.length > 0) {
-        const batch = pending.slice(0, 100);
+        // One mutation per entity per request; later edits cannot leapfrog a conflict.
+        const batch = selectLocalOutboxBatch(outbox, 100);
         const pushRes = await fetch(
           `${baseUrl}/api/v2/tenants/${config.tenantId}/shops/${config.shopId}/sync/push`,
           {
@@ -1627,26 +1918,19 @@ export function createLocalSyncReadinessRouter(
             status: "applied" | "conflict" | "rejected" | "deduplicated";
             syncSeq: number | null;
             errorCode: string | null;
+            version?: number | null;
           }>;
         };
         if (!pushRes.ok) {
           throw new Error(pushJson.error || `Outbox push failed (HTTP ${pushRes.status}).`);
         }
-        const resultById = new Map((pushJson.results || []).map(r => [r.mutationId, r]));
-        const updatedOutbox = outbox.map(entry => {
-          const r = resultById.get(entry.mutationId);
-          if (!r) return entry;
-          if (r.status === "applied" || r.status === "deduplicated") {
-            syncedCount++;
-            return { ...entry, status: "synced" as const, syncSeq: r.syncSeq, errorCode: null };
-          }
-          if (r.status === "conflict") {
-            conflictCount++;
-            return { ...entry, status: "conflict" as const, syncSeq: r.syncSeq, errorCode: r.errorCode };
-          }
-          rejectedCount++;
-          return { ...entry, status: "rejected" as const, syncSeq: r.syncSeq, errorCode: r.errorCode };
-        });
+        const results = pushJson.results || [];
+        for (const result of results) {
+          if (result.status === "applied" || result.status === "deduplicated") syncedCount++;
+          else if (result.status === "conflict") conflictCount++;
+          else rejectedCount++;
+        }
+        const updatedOutbox = applyLocalOutboxPushResults(outbox, results);
         writeLocalOutbox(dbDir, updatedOutbox);
       }
 
