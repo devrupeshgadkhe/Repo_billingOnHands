@@ -2531,10 +2531,12 @@ app.get("/api/db", (req, res) => {
 // Backup full database file as downloadable JSON with Store Name, Date, Time format
 app.get("/api/db/backup", requireLocalOwnerAdmin, (req, res) => {
   const data = readDb();
+  const backupPayload = createLocalBackupPayload(data);
   const fileName = generateBackupFileName(data.business?.name);
+  res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Type", "application/json");
   res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
-  res.send(JSON.stringify(data, null, 2));
+  res.send(JSON.stringify(backupPayload, null, 2));
 });
 
 // Automated Backups System Endpoints (0% Manual Intervention)
