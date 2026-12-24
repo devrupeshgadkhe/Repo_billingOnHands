@@ -16,14 +16,16 @@ interface LocalBackupRouterDependencies {
   generateBackupFileName: (businessName: string) => string;
   createSnapshot?: typeof createLocalBackupSnapshot;
   readSnapshot?: typeof readLocalBackupSnapshot;
+  requireAdministration?: express.RequestHandler;
 }
 
 export function createLocalBackupRouter(deps: LocalBackupRouterDependencies): express.Router {
   const router = express.Router();
   const createSnapshot = deps.createSnapshot || createLocalBackupSnapshot;
   const readSnapshot = deps.readSnapshot || readLocalBackupSnapshot;
+  const requireAdministration = deps.requireAdministration || ((_req, _res, next) => next());
 
-  router.get("/backups/download/:filename", (req, res) => {
+  router.get("/backups/download/:filename", requireAdministration, (req, res) => {
     const { filename } = req.params;
     try {
       const backup = readSnapshot(deps.backupDirectory, filename);
@@ -40,7 +42,7 @@ export function createLocalBackupRouter(deps: LocalBackupRouterDependencies): ex
     }
   });
 
-  router.post("/backups/restore/:filename", (req, res) => {
+  router.post("/backups/restore/:filename", requireAdministration, (req, res) => {
     const { filename } = req.params;
     try {
       const parsed = readSnapshot(deps.backupDirectory, filename);
@@ -72,7 +74,7 @@ export function createLocalBackupRouter(deps: LocalBackupRouterDependencies): ex
     }
   });
 
-  router.post("/db/restore", (req, res) => {
+  router.post("/db/restore", requireAdministration, (req, res) => {
     try {
       const data = req.body as Record<string, unknown> | null;
       if (!data || typeof data !== "object" || Array.isArray(data)) {
