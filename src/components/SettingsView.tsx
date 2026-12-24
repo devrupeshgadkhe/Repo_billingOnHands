@@ -3705,7 +3705,13 @@ export default function SettingsView({
                             disabled={cloudSyncBusy}
                             onClick={async () => {
                               const counts = Object.entries(cloudSnapshotPreview.entityCounts).map(([key, count]) => `${key}: ${count}`).join("\n");
-                              if (!window.confirm(`Restore this verified Cloud snapshot (sequence ${cloudSnapshotPreview.syncSeq}) to this device?\n\n${counts}\n\nA safety backup will be created before replacing local data.`)) return;
+                              const confirmed = await showConfirm({
+                                title: "Restore Cloud Snapshot",
+                                message: `Restore the verified Cloud snapshot (sequence ${cloudSnapshotPreview.syncSeq}) to this device?\n\n${counts}\n\nA safety backup will be created before replacing local data.`,
+                                confirmText: "Restore Cloud Snapshot",
+                                variant: "danger"
+                              });
+                              if (!confirmed) return;
                               setCloudSyncBusy(true);
                               setCloudSyncMsg(null);
                               try {
@@ -3731,7 +3737,8 @@ export default function SettingsView({
                                 setCloudSyncPassword("");
                                 setShowCloudPushAuth(false);
                                 await loadCloudSyncStatus();
-                                setCloudSyncMsg({ text: `Cloud snapshot restored successfully. Safety backup: ${restoreBody.safetyBackup?.fileName || "created"}; sync cursor set to ${cloudSnapshotPreview.syncSeq}.` });
+                                setCloudSyncMsg({ text: `Cloud snapshot restored successfully. Safety backup: ${restoreBody.safetyBackup?.fileName || "created"}; sync cursor set to ${cloudSnapshotPreview.syncSeq}. Reloading workspace...` });
+                                window.setTimeout(() => window.location.reload(), 1500);
                               } catch (err: any) {
                                 setCloudSyncMsg({ text: err?.message || "Cloud snapshot restore failed.", isError: true });
                               } finally {
