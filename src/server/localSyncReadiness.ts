@@ -800,9 +800,62 @@ function formatCookieHeader(cookieJar: Map<string, string>): string {
   return [...cookieJar.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
 }
 
+export interface CloudSnapshotEnvelope {
+  snapshot: Record<string, unknown>;
+  migrationRunId: string;
+  sourceChecksum: string;
+  entityCounts: Record<string, number>;
+  syncSeq: number;
+}
+
+export function validateCloudSnapshotEnvelope(value: unknown): CloudSnapshotEnvelope {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Cloud snapshot response is not an object.");
+  }
+  const body = value as Record<string, unknown>;
+  const snapshot = body.snapshot;
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    throw new Error("Cloud snapshot payload is missing or invalid.");
+  }
+  if (typeof body.migrationRunId !== "string" || !UUID_PATTERN.test(body.migrationRunId)) {
+    throw new Error("Cloud snapshot migration reference is invalid.");
+  }
+  if (typeof body.sourceChecksum !== "string" || !/^[a-f0-9]{64}$/i.test(body.sourceChecksum)) {
+    throw new Error("Cloud snapshot checksum is invalid.");
+  }
+  if (sha256Hex(snapshot) !== body.sourceChecksum.toLowerCase()) {
+    throw new Error("Cloud snapshot checksum verification failed.");
+  }
+  const computedCounts = computeSnapshotEntityCounts(snapshot as Record<string, unknown>);
+  const suppliedCounts = body.entityCounts;
+  if (!suppliedCounts || typeof suppliedCounts !== "object" || Array.isArray(suppliedCounts)) {
+    throw new Error("Cloud snapshot entity counts are missing.");
+  }
+  const keys = Object.keys(computedCounts);
+  const actualKeys = Object.keys(suppliedCounts);
+  if (keys.length !== actualKeys.length || keys.some(key =>
+    !Number.isSafeInteger((suppliedCounts as Record<string, unknown>)[key]) ||
+    (suppliedCounts as Record<string, unknown>)[key] !== computedCounts[key]
+  )) {
+    throw new Error("Cloud snapshot entity counts do not match its payload.");
+  }
+  if (!Number.isSafeInteger(body.syncSeq) || Number(body.syncSeq) < 1) {
+    throw new Error("Cloud snapshot sync cursor is invalid.");
+  }
+  return {
+    snapshot: snapshot as Record<string, unknown>,
+    migrationRunId: body.migrationRunId,
+    sourceChecksum: body.sourceChecksum.toLowerCase(),
+    entityCounts: computedCounts,
+    syncSeq: Number(body.syncSeq)
+  };
+}
+
 export interface LocalSyncReadinessOptions {
   isDeveloperAuthorized?: (req: import("express").Request) => string | null;
   onLicenseApplied?: (businessType: string) => void;
+  requireAdministration?: import("express").RequestHandler;
+  fetchImpl?: typeof fetch;
 }
 
 export function createLocalSyncReadinessRouter(
@@ -817,6 +870,9 @@ export function createLocalSyncReadinessRouter(
     const { entitlementSig: _omitted, ...safeConfig } = config;
     return safeConfig;
   };
+  const cloudFetch = options.fetchImpl || fetch;
+  const requireAdministration: import("express").RequestHandler =
+    options.requireAdministration || ((_req, res, _next) => res.status(403).json({ error: "Owner/admin access is required." }));
 
   router.get("/status", (_req, res) => {
     const dbDir = getDbDir();
@@ -1169,6 +1225,153 @@ export function createLocalSyncReadinessRouter(
         checks
       });
     }
+  });
+
+  // Preview a remote shop snapshot without mutating local business data.
+  // Restore remains a separate, explicit Owner/Admin action in the UI.
+  router.post("/snapshot-preview", requireAdministration, async (req, res) => {
+    const dbDir = getDbDir();
+    const config = readLocalCloudSyncConfig(dbDir);
+    const body = (req.body || {}) as Record<string, unknown>;
+    const email = typeof body.email === "string" ? body.email.trim() : "";
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!config.cloudSyncEnabled || config.planTier === "local" ||
+        !["active", "grace"].includes(config.subscriptionStatus)) {
+      res.status(403).json({ error: "An active Remote Cloud Plan is required.", code: "REMOTE_SUBSCRIPTION_REQUIRED" });
+      return;
+    }
+    if (!isValidCloudEndpointUrl(config.cloudApiBaseUrl) ||
+        !UUID_PATTERN.test(config.tenantId) || !UUID_PATTERN.test(config.shopId) ||
+        !DEVICE_ID_PATTERN.test(config.deviceId)) {
+      res.status(400).json({ error: "Cloud endpoint, tenant, shop and device configuration must be valid." });
+      return;
+    }
+    if (!email || !password) {
+      res.status(400).json({ error: "Cloud account email and password are required." });
+      return;
+    }
+    if (syncInProgress) {
+      res.status(409).json({ error: "A cloud sync is already running.", code: "SYNC_ALREADY_RUNNING" });
+      return;
+    }
+    const localCounts = computeSnapshotEntityCounts(getDb() as unknown as Record<string, unknown>);
+    if (Object.values(localCounts).some(count => count > 0)) {
+      res.status(409).json({
+        error: "This device already contains operational records. Snapshot restore is blocked to protect local data; use a reviewed migration/merge process instead.",
+        code: "LOCAL_DATA_PRESENT"
+      });
+      return;
+    }
+    if (readLocalOutbox(dbDir).some(entry => entry.status === "pending" || entry.status === "conflict" || entry.status === "rejected")) {
+      res.status(409).json({
+        error: "This device has unsent or conflicted local changes. Resolve or back them up before restoring a cloud snapshot.",
+        code: "LOCAL_OUTBOX_NOT_EMPTY"
+      });
+      return;
+    }
+
+    syncInProgress = true;
+    const baseUrl = config.cloudApiBaseUrl.trim().replace(/\/+$/, "");
+    const origin = new URL(baseUrl).origin;
+    const cookieJar = new Map<string, string>();
+    try {
+      const csrfRes = await cloudFetch(`${baseUrl}/api/auth/csrf`, {
+        method: "GET",
+        headers: { Origin: origin },
+        signal: AbortSignal.timeout(8000)
+      });
+      mergeResponseCookies(cookieJar, csrfRes.headers);
+      const csrfJson = await csrfRes.json().catch(() => ({})) as { csrfToken?: string; error?: string };
+      if (!csrfRes.ok || !csrfJson.csrfToken) {
+        throw new Error(csrfJson.error || `Cloud CSRF handshake failed (HTTP ${csrfRes.status}).`);
+      }
+      const loginRes = await cloudFetch(`${baseUrl}/api/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: origin,
+          Cookie: formatCookieHeader(cookieJar),
+          "X-CSRF-Token": csrfJson.csrfToken
+        },
+        body: JSON.stringify({ email, password }),
+        signal: AbortSignal.timeout(8000)
+      });
+      mergeResponseCookies(cookieJar, loginRes.headers);
+      const loginJson = await loginRes.json().catch(() => ({})) as { csrfToken?: string; error?: string };
+      if (!loginRes.ok) throw new Error(loginJson.error || `Cloud sign-in failed (HTTP ${loginRes.status}).`);
+
+      const snapshotUrl = new URL(
+        `${baseUrl}/api/v2/tenants/${config.tenantId}/shops/${config.shopId}/sync/snapshot`
+      );
+      snapshotUrl.searchParams.set("deviceId", config.deviceId);
+      const snapshotRes = await cloudFetch(snapshotUrl, {
+        method: "GET",
+        headers: {
+          Origin: origin,
+          Cookie: formatCookieHeader(cookieJar),
+          "X-CSRF-Token": loginJson.csrfToken || csrfJson.csrfToken
+        },
+        signal: AbortSignal.timeout(20000)
+      });
+      const snapshotJson = await snapshotRes.json().catch(() => ({}));
+      if (!snapshotRes.ok) {
+        const error = snapshotJson && typeof snapshotJson === "object" && "error" in snapshotJson
+          ? String((snapshotJson as { error?: unknown }).error || "")
+          : "";
+        throw new Error(error || `Cloud snapshot download failed (HTTP ${snapshotRes.status}).`);
+      }
+      const snapshot = validateCloudSnapshotEnvelope(snapshotJson);
+      res.setHeader("Cache-Control", "no-store");
+      res.json(snapshot);
+    } catch (error) {
+      res.status(502).json({
+        error: error instanceof Error ? error.message : "Cloud snapshot preview failed.",
+        code: "SNAPSHOT_PREVIEW_FAILED"
+      });
+    } finally {
+      syncInProgress = false;
+    }
+  });
+
+  router.post("/snapshot-restore-complete", requireAdministration, (req, res) => {
+    const dbDir = getDbDir();
+    const config = readLocalCloudSyncConfig(dbDir);
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (!config.cloudSyncEnabled || config.planTier === "local") {
+      res.status(403).json({ error: "An active Remote Cloud Plan is required.", code: "REMOTE_SUBSCRIPTION_REQUIRED" });
+      return;
+    }
+    if (typeof body.sourceChecksum !== "string" || !/^[a-f0-9]{64}$/i.test(body.sourceChecksum) ||
+        !Number.isSafeInteger(body.syncSeq) || Number(body.syncSeq) < 1) {
+      res.status(400).json({ error: "A valid snapshot checksum and sync cursor are required." });
+      return;
+    }
+    const expectedCounts = body.entityCounts;
+    if (!expectedCounts || typeof expectedCounts !== "object" || Array.isArray(expectedCounts)) {
+      res.status(400).json({ error: "Snapshot entity counts are required." });
+      return;
+    }
+    const currentCounts = computeSnapshotEntityCounts(getDb() as unknown as Record<string, unknown>);
+    const expected = expectedCounts as Record<string, unknown>;
+    if (Object.keys(expected).length !== Object.keys(currentCounts).length ||
+        Object.entries(currentCounts).some(([key, count]) => expected[key] !== count)) {
+      res.status(409).json({
+        error: "The restored local database does not match the verified cloud snapshot counts. Sync cursor was not advanced.",
+        code: "RESTORE_RECONCILIATION_MISMATCH"
+      });
+      return;
+    }
+    const next = writeLocalCloudSyncConfig(dbDir, {
+      ...config,
+      migrationStatus: "completed",
+      lastBootstrapAt: new Date().toISOString(),
+      lastBootstrapChecksum: body.sourceChecksum.toLowerCase(),
+      lastSyncedSeq: Number(body.syncSeq),
+      lastSyncAttemptAt: new Date().toISOString(),
+      lastSyncError: null
+    });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ success: true, config: sanitizeConfigForClient(next) });
   });
 
   router.post("/sync-now", async (req, res) => {
