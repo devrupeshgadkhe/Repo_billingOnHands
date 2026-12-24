@@ -144,7 +144,10 @@ export default function SettingsView({
   const [cloudSyncPassword, setCloudSyncPassword] = useState("");
   const [showCloudPushAuth, setShowCloudPushAuth] = useState(false);
 
+  const canManageCloudSync = session?.role === "owner" || session?.role === "admin";
+
   const loadCloudSyncStatus = async () => {
+    if (!canManageCloudSync) return;
     try {
       const r = await fetch("/api/cloud-sync/status");
       if (r.ok) {
@@ -155,6 +158,7 @@ export default function SettingsView({
   };
 
   useEffect(() => {
+    if (!canManageCloudSync) return;
     fetch("/api/ai/engine-signature")
       .then(r => r.json())
       .then(d => {
@@ -168,7 +172,7 @@ export default function SettingsView({
       })
       .catch(() => {});
     void loadCloudSyncStatus();
-  }, []);
+  }, [canManageCloudSync]);
 
   const handleDetectOsPrinters = async () => {
     const electronAPI = (window as any).electronAPI;
@@ -3363,6 +3367,7 @@ export default function SettingsView({
           
           {(activeSettingsTab === "all" || activeSettingsTab === "backup") && (
             <>
+              {canManageCloudSync && (
               <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center space-x-2">
@@ -3764,6 +3769,7 @@ export default function SettingsView({
                   </div>
                 )}
               </div>
+              )}
 
               <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
                 <div className="flex items-center space-x-2 pb-3 border-b border-slate-100 mb-4">
