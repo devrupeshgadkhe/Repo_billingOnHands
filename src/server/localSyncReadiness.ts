@@ -14,6 +14,7 @@ import {
   computeSnapshotEntityCounts,
   sha256Hex
 } from "./cloud/syncService.ts";
+import { buildLocalSyncInboxReviewPage } from "./localSyncInboxReview.ts";
 import {
   computeEntitlementSeal,
   hasConfiguredLicenseSigningSecret,
@@ -948,6 +949,31 @@ export function createLocalSyncReadinessRouter(
   const requireAdministration: import("express").RequestHandler =
     options.requireAdministration || ((_req, res, _next) => res.status(403).json({ error: "Owner/admin access is required." }));
   let verifiedSnapshotPreview: (Pick<CloudSnapshotEnvelope, "sourceChecksum" | "entityCounts" | "syncSeq"> & { createdAt: number }) | null = null;
+
+  // Owner/Admin-only, metadata-only view of inbound changes. This endpoint never applies changes.
+  router.get("/inbox-review", requireAdministration, (req, res) => {
+    const parseQueryInteger = (value: unknown, fallback: number): number | null => {
+      if (value === undefined) return fallback;
+      if (typeof value !== "string" || !/^(0|[1-9][0-9]*)$/.test(value)) return null;
+      const parsed = Number(value);
+      return Number.isSafeInteger(parsed) ? parsed : null;
+    };
+    const afterSeq = parseQueryInteger(req.query.afterSeq, 0);
+    const limit = parseQueryInteger(req.query.limit, 25);
+    if (afterSeq === null || limit === null || limit < 1 || limit > 100) {
+      res.status(400).json({ error: "afterSeq must be a non-negative safe integer and limit must be between 1 and 100." });
+      return;
+    }
+    try {
+      const inbox = readLocalSyncInbox(getDbDir());
+      res.json(buildLocalSyncInboxReviewPage(inbox, afterSeq, limit));
+    } catch {
+      res.status(503).json({
+        error: "Local cloud sync inbox is corrupt or unreadable. Review is unavailable until it is repaired.",
+        code: "SYNC_INBOX_CORRUPT"
+      });
+    }
+  });
 
   router.get("/status", (_req, res) => {
     const dbDir = getDbDir();
