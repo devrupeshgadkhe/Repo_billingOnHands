@@ -17,8 +17,9 @@
 - Cloud Frontend Validation #611, run `51579327843`: SUCCESS.
 - Cloud Authentication PostgreSQL Integration #611, run `51579328064`: SUCCESS on PostgreSQL 15 and 16. Both matrices passed migration/RLS, auth, tenant/shop isolation, concurrency, business workflow browser tests, first-run owner policy tests, developer control-plane auth tests, local sync cursor tests, and the new desktop-to-cloud E2E.
 - New desktop-to-cloud E2E passed on both PostgreSQL versions.
-- Windows Electron #633, run `51579328049`: IN PROGRESS at `Build Windows Executable (.exe) and Release Artifacts`. Dependency install, version/tag update, offline SQLite/local network policy tests, TypeScript validation, web/backend build and icon validation have passed. Installer packaging, Electron SQLite smoke, latest.yml validation and release upload are still pending. Do not mark the full batch complete until this run finishes.
-- The Windows workflow auto-created version commit `2e4814376fc0eebb3b6e2afcf6728e0215922ed5` (`v1.1.295`). Windows run #630 / `51578679588` completed successfully for an earlier source SHA; it is not a substitute for #633, which builds the latest source SHA.
+- Windows Electron #633, run `51579328049`: SUCCESS. Windows executable packaging, Electron + SQLite smoke, `latest.yml` validation and GitHub Release upload all passed.
+- Release `v1.1.295` (`Billing On Hand v1.1.295`) is published with `BillingOnHand-Setup-1.1.295.exe` (132,305,762 bytes) and `latest.yml`. Release ID `496056328`.
+- The Windows workflow auto-created version commit `2e4814376fc0eebb3b6e2afcf6728e0215922ed5` (`v1.1.295`). Run #633 built source SHA `66dbfcc5b85449039d3628e86f742d000207d876`; documentation-only commits later advanced main HEAD without changing application source.
 
 ## Important implementation commits
 
@@ -36,7 +37,7 @@
 
 ## Known remaining work / next priority
 
-- Finish Windows #633 and confirm installer, Electron SQLite smoke, metadata and release upload.
+- Windows #633 is complete and release v1.1.295 is published; next focus is cloud snapshot bootstrap and inbound apply/conflict resolution.
 - Implement safe new-device cloud snapshot bootstrap/download; a new device must not upload an empty local database over an already bootstrapped shop.
 - Implement entity-specific inbound apply/merge, stock/accounting conflict resolution, retry/replay recovery and review/resolve UX. Inbox staging is not full multi-device sync.
 - Add backup/restore coverage for sync sidecar files and a defined device inactivity-expiry policy.
