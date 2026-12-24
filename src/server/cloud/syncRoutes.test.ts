@@ -377,6 +377,23 @@ test("non-remote / local-only tenant is strictly blocked from cloud sync & boots
   });
 });
 
+test("sync status denies tenant and shop contexts without active membership", async () => {
+  const state = createInitialState();
+  await withTestSyncServer(state, async baseUrl => {
+    const otherTenant = "30000000-0000-0000-0000-000000000001";
+    const otherShop = "40000000-0000-0000-0000-000000000001";
+    const tenantDenied = await fetch(`${baseUrl}/api/v2/tenants/${otherTenant}/shops/${SHOP_ID}/sync/status`, {
+      headers: { Cookie: cookieHeaders.Cookie }
+    });
+    assert.equal(tenantDenied.status, 403);
+
+    const shopDenied = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${otherShop}/sync/status`, {
+      headers: { Cookie: cookieHeaders.Cookie }
+    });
+    assert.equal(shopDenied.status, 403);
+  });
+});
+
 test("remote subscriber performs idempotent bootstrap, delta push with conflict/closed-day guards, and multi-device pull", async () => {
   const state = createInitialState();
   state.planTier = "remote";

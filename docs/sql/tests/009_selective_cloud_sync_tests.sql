@@ -4,11 +4,11 @@ BEGIN;
 
 DO $$
 DECLARE
-  v_local_tenant uuid := gen_random_uuid();
-  v_remote_tenant uuid := gen_random_uuid();
-  v_local_shop uuid := gen_random_uuid();
-  v_remote_shop uuid := gen_random_uuid();
-  v_user_id uuid := gen_random_uuid();
+  v_local_tenant uuid := '10000000-0000-0000-0000-000000000001';
+  v_remote_tenant uuid := '20000000-0000-0000-0000-000000000002';
+  v_local_shop uuid := '30000000-0000-0000-0000-000000000003';
+  v_remote_shop uuid := '40000000-0000-0000-0000-000000000004';
+  v_user_id uuid := '50000000-0000-0000-0000-000000000005';
 BEGIN
   INSERT INTO public.app_users(id, email, password_hash, display_name, status)
   VALUES (v_user_id, 'sync-test@example.test', '$argon2id$v=19$m=19456,t=2,p=1$fake$fake', 'Sync Tester', 'active');
@@ -46,6 +46,49 @@ BEGIN
   IF app_private.has_active_remote_subscription(v_remote_tenant) IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'Active remote subscriber must pass has_active_remote_subscription';
   END IF;
-END $$;
+END $;
 
+-- Seed one watermark per tenant, then verify the actual runtime RLS policy.
+INSERT INTO public.sync_shop_watermarks(tenant_id, shop_id, next_seq)
+VALUES
+  ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000003',4),
+  ('20000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000004',9);
+
+SET LOCAL ROLE billing_app_runtime;
+SELECT set_config('app.user_id','50000000-0000-0000-0000-000000000005',true);
+SELECT set_config('app.tenant_id','20000000-0000-0000-0000-000000000002',true);
+SELECT set_config('app.shop_id','40000000-0000-0000-0000-000000000004',true);
+
+DO $
+DECLARE
+  visible_rows integer;
+BEGIN
+  SELECT count(*) INTO visible_rows FROM public.sync_shop_watermarks;
+  IF visible_rows <> 1 THEN
+    RAISE EXCEPTION 'Remote shop must see exactly its own sync watermark, got %', visible_rows;
+  END IF;
+
+  PERFORM set_config('app.shop_id','30000000-0000-0000-0000-000000000003',true);
+  SELECT count(*) INTO visible_rows FROM public.sync_shop_watermarks;
+  IF visible_rows <> 0 THEN
+    RAISE EXCEPTION 'Cross-shop sync watermark became visible, got % rows', visible_rows;
+  END IF;
+
+  PERFORM set_config('app.tenant_id','10000000-0000-0000-0000-000000000001',true);
+  PERFORM set_config('app.shop_id','30000000-0000-0000-0000-000000000003',true);
+  SELECT count(*) INTO visible_rows FROM public.sync_shop_watermarks;
+  IF visible_rows <> 0 THEN
+    RAISE EXCEPTION 'Local-only tenant must not see cloud sync watermarks, got % rows', visible_rows;
+  END IF;
+
+  BEGIN
+    INSERT INTO public.sync_shop_watermarks(tenant_id, shop_id, next_seq)
+    VALUES ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000003',5);
+    RAISE EXCEPTION 'Local-only tenant unexpectedly inserted a cloud sync watermark';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $;
+
+RESET ROLE;
 ROLLBACK;

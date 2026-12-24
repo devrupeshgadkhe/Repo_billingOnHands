@@ -1,5 +1,6 @@
 export type CloudTenant = { tenant_id: string; tenant_name: string; tenant_slug: string; tenant_role: string };
 export type CloudShop = { shop_id: string; shop_name: string; shop_code: string; business_type: string; operation_mode: string; currency_code: string; shop_role: string };
+export type CloudSyncStatus = { clientId: string; tenantId: string; shopId: string; planTier: string; cloudSyncEnabled: boolean; subscriptionStatus: string; eligibleForCloudSync: boolean; migrationStatus: string; expiresAt: string | null; initialMigratedAt: string | null; latestSeq: number; lastBootstrapAt: string | null };
 export type LiquorProduct = { id:string; name:string; brand:string; volume_ml?:number; volumeMl?:number; bottles_per_case?:number; bottlesPerCase?:number; purchase_price?:string; purchasePrice?:string; sale_price?:string; salePrice?:string; wholesale_price?:string|null; wholesalePrice?:string|null; mrp?:string|null; sku?:string|null; productCategory?:string|null; packDescription?:string|null; product_category?:string|null; pack_description?:string|null };
 const API_BASE = ((import.meta as any).env?.VITE_CLOUD_API_BASE_URL || "").replace(/\/$/, "");
 let csrfToken = "";
@@ -16,6 +17,7 @@ export async function login(identifier:string,password:string){if(!csrfToken)awa
 export async function logout(){const r=await request<{authenticated:boolean}>("/api/auth/logout",{method:"POST",body:"{}"});csrfToken="";return r;}
 export const getTenants=()=>request<{tenants:CloudTenant[]}>("/api/context/tenants");
 export const getShops=(tenantId:string)=>request<{shops:CloudShop[]}>("/api/context/tenants/"+encodeURIComponent(tenantId)+"/shops");
+export const getSyncStatus=(tenantId:string,shopId:string)=>request<CloudSyncStatus>("/api/v2/tenants/"+encodeURIComponent(tenantId)+"/shops/"+encodeURIComponent(shopId)+"/sync/status");
 export const getLiquorProducts=(tenantId:string,shopId:string,q="")=>request<{items:LiquorProduct[]}>("/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/liquor/products?q="+encodeURIComponent(q));
 export const createLiquorProduct=(tenantId:string,shopId:string,product:Record<string,unknown>)=>request<{product:LiquorProduct}>("/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/liquor/products",{method:"POST",body:JSON.stringify(product)});
 export const getRateCards=(tenantId:string,shopId:string)=>request<{items:Record<string,unknown>[]}>("/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/liquor/rate-cards");
