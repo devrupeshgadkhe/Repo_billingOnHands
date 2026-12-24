@@ -44,7 +44,10 @@ async function writeDiagnostics(page, failed) {
     items: [{ id: "migration-item-1", name: "Legacy JSON Item", stockQuantity: 23, salePrice: 125 }],
     parties: [],
     invoices: [],
-    users: [{ username: "admin", passwordHash: "admin123", name: "Owner", role: "owner" }]
+    users: [
+      { username: "admin", passwordHash: "admin123", name: "Owner", role: "owner" },
+      { username: "cashier", passwordHash: "cash123", name: "Cashier", role: "cashier" }
+    ]
   };
   const legacyFixtureText = JSON.stringify(legacyFixture, null, 2);
 
@@ -143,6 +146,16 @@ async function writeDiagnostics(page, failed) {
     assert.deepEqual(anonymousStatuses, { db: 401, backup: 401, restore: 401, reset: 401 },
       "Anonymous callers must not read, export, restore or reset the local business database.");
 
+    const anonymousRegistration = await page.evaluate(async () => {
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "attacker", password: "attacker-pass", name: "Unapproved User" })
+      });
+      return response.status;
+    });
+    assert.equal(anonymousRegistration, 403, "Public registration must not create employee accounts after the owner exists.");
+
     await page.locator("#auth-input-username").fill("admin");
     await page.locator("#auth-input-password").fill("admin123");
     await page.locator("#auth-submit-btn").click();
@@ -160,6 +173,42 @@ async function writeDiagnostics(page, failed) {
     assert.equal(migratedState.items.find((item) => item.id === "migration-item-1")?.stockQuantity, 23);
     assert.equal(migratedState.users?.[0]?.passwordHash, "••••••••",
       "The full state API must never disclose stored password hashes.");
+
+    // A valid employee session can use normal business APIs, but cannot perform
+    // owner-only reset, export or restore operations.
+    const cashierAuthorization = await page.evaluate(async () => {
+      const login = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "cashier", password: "cash123" })
+      });
+      if (!login.ok) throw new Error("Cashier login failed.");
+      const db = await fetch("/api/db", { cache: "no-store" });
+      const reset = await fetch("/api/db/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({})
+      });
+      const backup = await fetch("/api/db/backup");
+      const restore = await fetch("/api/db/restore", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ business: {}, items: [], parties: [], invoices: [] })
+      });
+      return { db: db.status, reset: reset.status, backup: backup.status, restore: restore.status };
+    });
+    assert.deepEqual(cashierAuthorization, { db: 200, reset: 403, backup: 403, restore: 403 },
+      "Employee sessions may access the local app but must not reset, export or restore store data.");
+
+    const ownerRelogin = await page.evaluate(async () => {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "admin", password: "admin123" })
+      });
+      return response.status;
+    });
+    assert.equal(ownerRelogin, 200, "Owner can restore the privileged session after employee authorization checks.");
 
     const backupName = fs.readdirSync(dataDir).find((name) => name.startsWith("db.json.pre-sqlite-") && name.endsWith(".bak"));
     assert.ok(backupName, "A pre-migration JSON backup must be created.");
