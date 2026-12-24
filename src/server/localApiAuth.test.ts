@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import express, { type RequestHandler } from "express";
 import { LocalSessionStore, extractLocalSessionToken } from "./localSessionStore.ts";
 import {
@@ -36,8 +39,9 @@ test("session cookie is HttpOnly, SameSite Strict, path-wide and can be cleared"
 });
 
 test("local API gate protects business routes while retaining only exact public QR and health routes", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "boh-local-api-auth-"));
   const app = express();
-  const sessions = new LocalSessionStore("/unused/local-api-auth-test.json", () => 1_800_000_000_000);
+  const sessions = new LocalSessionStore(path.join(directory, "sessions.json"), () => 1_800_000_000_000);
   const token = sessions.issue("owner");
   const requireSession: RequestHandler = (req, res, next) => {
     const bearer = req.get("Authorization");
@@ -70,5 +74,6 @@ test("local API gate protects business routes while retaining only exact public 
     assert.equal((await fetch(base + "/api/public/table-menu", { method: "DELETE" })).status, 401);
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 });
