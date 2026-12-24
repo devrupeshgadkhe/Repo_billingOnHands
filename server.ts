@@ -28,7 +28,9 @@ import { createLiquorRouter } from "./src/server/liquorRouter.js";
 import {
   applyEntitlementToLocalConfig,
   createLocalSyncReadinessRouter,
-  recordLocalWriteOutboxIfRemote
+  recordLocalWriteOutboxIfRemote,
+  selectLocalOutboxBatch,
+  applyLocalOutboxPushResults
 } from "./src/server/localSyncReadiness.js";
 import { createCloudEnrollmentRouter } from "./src/server/cloudEnrollmentRouter.js";
 import { verifyActivationToken } from "./src/server/licenseService.js";
@@ -1461,26 +1463,32 @@ function scheduleAutoBackup(data: DatabaseState) {
 }
 
 function writeDb(data: DatabaseState) {
+  const persist = (state: DatabaseState) => {
+    if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
+    if (isSqliteLocalStorageEnabled()) getLocalSqliteStore().write(state);
+    else fs.writeFileSync(DB_PATH, JSON.stringify(state, null, 2), "utf8");
+  };
+  let previousData: DatabaseState | null = null;
   try {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
-    }
-    if (isSqliteLocalStorageEnabled()) {
-      getLocalSqliteStore().write(data);
-    } else {
-      fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), "utf8");
-    }
-    // Only enqueue cloud outbox mutations for active Remote Plan subscribers
+    previousData = readDb();
+    persist(data);
     try {
-      recordLocalWriteOutboxIfRemote(DB_DIR, data);
-    } catch {}
-    // Trigger automated zero-intervention cloud/local snapshot on every write
+      // Cloud-plan writes are durably queued as entity-level mutations. If queue
+      // persistence fails, restore the previous business state rather than report
+      // a successful write that can never reach the other registered devices.
+      recordLocalWriteOutboxIfRemote(DB_DIR, previousData, data);
+    } catch (outboxError) {
+      try {
+        persist(previousData);
+      } catch {
+        throw new Error("Cloud sync queue failed and the previous local database state could not be restored. Stop writes and restore from the latest safety backup.");
+      }
+      throw outboxError;
+    }
     scheduleAutoBackup(data);
   } catch (error) {
     console.error("Error writing database", error);
-    // Never let API handlers report success when the local database was not persisted.
-    // Throwing lets Express return an error response to the caller instead.
-    throw new Error("Database write failed; changes were not saved.");
+    throw new Error(error instanceof Error ? error.message : "Database write failed; changes were not saved.");
   }
 }
 
