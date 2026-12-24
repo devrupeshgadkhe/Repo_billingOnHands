@@ -123,9 +123,9 @@ export interface LocalSyncInboxEntry extends CloudSyncPullChange {
   status: "pending";
 }
 
-const MAX_PULL_PAGE_BYTES = 2 * 1024 * 1024;
+const MAX_PULL_PAGE_BYTES = 20 * 1024 * 1024;
 const MAX_LOCAL_SYNC_INBOX_ENTRIES = 5000;
-const MAX_LOCAL_SYNC_INBOX_BYTES = 25 * 1024 * 1024;
+const MAX_LOCAL_SYNC_INBOX_BYTES = 50 * 1024 * 1024;
 
 
 /**
@@ -1409,7 +1409,7 @@ export function createLocalSyncReadinessRouter(
       // Never auto-apply remote payloads to live billing state without entity-specific merge rules.
       let pulledCount = 0;
       let pullHasMore = false;
-      const pullPageSize = 100;
+      const pullPageSize = 10;
       const maxPullPagesPerRun = 10;
       for (let page = 0; page < maxPullPagesPerRun; page++) {
         const pullUrl = new URL(
@@ -1436,8 +1436,7 @@ export function createLocalSyncReadinessRouter(
           throw new Error(`Cloud delta pull failed validation (${validated.errorCode || "INVALID_PULL_RESPONSE"}).`);
         }
         if (validated.changes.length > 0) {
-          stageCloudSyncPullBatch(dbDir, validated.changes);
-          pulledCount += validated.changes.length;
+          pulledCount += stageCloudSyncPullBatch(dbDir, validated.changes);
           nextSeq = validated.nextSeq;
         }
         pullHasMore = validated.hasMore;
