@@ -291,6 +291,81 @@ describe("local backup HTTP routes", () => {
     }
   });
 
+
+  it("restores uploaded JSON backups with same-device sync queue reconciliation", async () => {
+    writeLocalOutbox(syncDirectory, [sidecarOutbox("mutation-current-upload-0001")]);
+    writeLocalSyncInbox(syncDirectory, [sidecarInbox(20)]);
+    const sourceDirectory = path.join(directory, "uploaded-source");
+    fs.mkdirSync(sourceDirectory, { recursive: true });
+    writeLocalCloudSyncConfig(sourceDirectory, {
+      clientId: "BOH-TESTCLIENT01",
+      deviceId: "DEV-DEVICE1",
+      deviceName: "Test Device",
+      planTier: "remote",
+      cloudSyncEnabled: true,
+      subscriptionStatus: "active",
+      migrationStatus: "completed",
+      cloudApiBaseUrl: "https://cloud.example.test",
+      tenantId: "10000000-0000-0000-0000-000000000001",
+      shopId: "20000000-0000-0000-0000-000000000001",
+      lastSyncedSeq: 8,
+      lastBootstrapAt: "2026-12-24T08:00:00.000Z",
+      lastBootstrapChecksum: "a".repeat(64),
+      updatedAt: "2026-12-24T08:00:00.000Z"
+    });
+    writeLocalOutbox(sourceDirectory, [sidecarOutbox("mutation-backup-upload-0001")]);
+    writeLocalSyncInbox(sourceDirectory, [sidecarInbox(21)]);
+    const bundle = createLocalSyncBackupBundle(sourceDirectory);
+    const response = await request("/db/restore", {
+      method: "POST",
+      body: JSON.stringify({ ...incomingState, __bohLocalSyncBackup: bundle })
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json() as { syncQueues: { outboxEntries: number; inboxEntries: number } };
+    assert.deepEqual(body.syncQueues, { outboxEntries: 2, inboxEntries: 2 });
+    assert.deepEqual(readLocalOutbox(syncDirectory).map(entry => entry.mutationId).sort(), [
+      "mutation-backup-upload-0001",
+      "mutation-current-upload-0001"
+    ]);
+    assert.deepEqual(readLocalSyncInbox(syncDirectory).map(entry => entry.syncSeq), [20, 21]);
+  });
+
+  it("rolls the business database back if applying restored sync queues fails", async () => {
+    const rollbackApp = express();
+    rollbackApp.use(express.json());
+    rollbackApp.use("/api", createLocalBackupRouter({
+      backupDirectory,
+      readCurrentState: () => activeState,
+      writeState: state => { writeCount++; activeState = structuredClone(state); },
+      readInstallLock: () => ({ businessModeLocked: false }),
+      normalizeDatabaseState: state => structuredClone(state) as unknown as DatabaseState,
+      generateBackupFileName: () => "Sync_Restore_Rollback_Safety.json",
+      prepareSyncBackupRestore: () => ({
+        summary: { outboxEntries: 1, inboxEntries: 1 },
+        apply: () => { throw new Error("simulated sidecar write failure"); }
+      })
+    }));
+    const rollbackServer = rollbackApp.listen(0, "127.0.0.1");
+    await new Promise<void>((resolve, reject) => {
+      rollbackServer.once("listening", resolve);
+      rollbackServer.once("error", reject);
+    });
+    const address = rollbackServer.address();
+    if (!address || typeof address === "string") throw new Error("Rollback test server did not bind.");
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/db/restore`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(incomingState)
+      });
+      assert.equal(response.status, 500);
+      assert.equal(writeCount, 2);
+      assert.deepEqual(activeState.items, initialState.items);
+    } finally {
+      await new Promise<void>((resolve, reject) => rollbackServer.close(error => error ? reject(error) : resolve()));
+    }
+  });
+
   it("rejects a backup from another cloud device before changing business data or queues", async () => {
     const foreignDirectory = path.join(directory, "foreign-device");
     fs.mkdirSync(foreignDirectory, { recursive: true });
