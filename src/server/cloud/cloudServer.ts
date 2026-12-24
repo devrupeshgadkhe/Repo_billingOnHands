@@ -105,6 +105,21 @@ export function createCloudApplication(
     next();
   });
 
+  // Bootstrap uploads can represent a customer's complete local database. Keep
+  // the larger allowance isolated to that endpoint; normal Cloud API requests
+  // remain capped at 1 MB and incremental mutation batches at 2 MB.
+  app.use((req, res, next) => {
+    const pathname = req.path;
+    if (req.method === "POST" &&
+        /^\\/api\\/v2\\/tenants\\/[^/]+\\/shops\\/[^/]+\\/sync\\/bootstrap$/.test(pathname)) {
+      return express.json({ limit: "50mb", strict: true })(req, res, next);
+    }
+    if (req.method === "POST" &&
+        /^\\/api\\/v2\\/tenants\\/[^/]+\\/shops\\/[^/]+\\/sync\\/push$/.test(pathname)) {
+      return express.json({ limit: "2mb", strict: true })(req, res, next);
+    }
+    return next();
+  });
   app.use(express.json({ limit: "1mb", strict: true }));
 
   app.get("/health", (_req, res) => {
@@ -151,6 +166,17 @@ export function createCloudApplication(
   app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (res.headersSent) {
       next(error);
+      return;
+    }
+    const parserStatus = error && typeof error === "object" && "status" in error
+      ? Number((error as { status?: unknown }).status)
+      : 0;
+    if (parserStatus === 413) {
+      res.status(413).json({ error: "Request payload exceeds the endpoint size limit." });
+      return;
+    }
+    if (parserStatus === 400) {
+      res.status(400).json({ error: "Request body must contain valid JSON." });
       return;
     }
     if (error instanceof CloudSubscriptionError) {
