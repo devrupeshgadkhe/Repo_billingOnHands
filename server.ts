@@ -3410,7 +3410,7 @@ app.get("/api/server-info", (req, res) => {
 });
 
 // Manual Loyalty Points Adjustment (Add or Deduct points with reason)
-app.post("/api/parties/:id/loyalty-adjust", (req, res) => {
+app.post("/api/parties/:id/loyalty-adjust", requireLocalOwnerAdmin, (req, res) => {
   const db = readDb();
   const id = req.params.id;
   const { points, reason } = req.body;
@@ -6557,7 +6557,7 @@ function executeMunimjiUniversalCrud(
 }
 
 // Execute approved action directly into database (Sales bill, stock update, price update, new items, parties, expenses)
-app.post("/api/munimji/execute-action", (req, res) => {
+app.post("/api/munimji/execute-action", requireLocalOwnerAdmin, (req, res) => {
   try {
     const { actionType, payload } = req.body || {};
     const result = executeMunimjiUniversalCrud(actionType, payload);
