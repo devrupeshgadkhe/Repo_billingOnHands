@@ -1,10 +1,8 @@
 <!-- Current verification ledger: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. -->
-## 2026-12-24 — Backup recovery test evidence
+## 2026-12-24 — Backup/restore HTTP integration (CI pending)
 
-- Pairing/device API batch: Run #526 (`51336007698`) SUCCESS, all 20 steps.
-- Backup suite: Run #529 (`51527013148`) local security + backup test step SUCCESS; TypeScript validation SUCCESS; Web/API build SUCCESS. Windows installer still in progress.
-- Run #528 failed on a SQLite trigger test SQL quote; Cloud Frontend #343 also found a test type issue. Fixed in `74ff7b95` and `597ba6a9`.
-- Run #527 setup failure was caused by a temporary incomplete Git tree; restored complete 411-entry tree in `6147ff70`.
-- PostgreSQL schema draft Run #123 and Cloud Auth Run #562 passed PG15/PG16 CI container jobs. No production DB changes.
-- No tests skipped or weakened; do not mark the backup batch fully passed until installer and Electron smoke/release steps finish.
-
+- Backup/recovery batch: Run #529 (`51527013148`) SUCCESS; Run #530 (`51527121798`) SUCCESS. Both passed local security/backup tests, TypeScript, Web/API build, Windows installer, Electron SQLite smoke, metadata and release upload.
+- New HTTP integration batch baseline: `874e5638a99c1498d978f27f2c5fada6b00d4774`.
+- Added coverage for file restore and uploaded payload restore on JSON/SQLite persistence, visible pre-restore snapshots, snapshot-creation failure aborting without writes, invalid payloads/filenames, missing files and download headers.
+- Follow-on CI pending; do not claim verified until complete.
+- No tests weakened/skipped; no production DB/data/deployment changes.

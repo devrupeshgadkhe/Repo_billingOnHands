@@ -1,6 +1,6 @@
 # Billing On Hands — Authoritative AI Handoff
 
-Last reconciled: 2026-12-23 (Asia/Kolkata)
+Last reconciled: 2026-12-24 (Asia/Kolkata)
 Repository: https://github.com/devrupeshgadkhe/Repo_billingOnHands
 Branch: `main`
 Purpose: durable continuation state. Read this file and the latest entry in `docs/AI_WORK_LOG.md` before coding. This file takes precedence over stale historical status text elsewhere; preserve older audit files as history.
@@ -16,7 +16,7 @@ Purpose: durable continuation state. Read this file and the latest entry in `doc
 - User prefers substantial related end-to-end batches, direct safe commits to main, no unnecessary branches/PRs, and concise reports with exact evidence.
 
 ## Latest verified checkpoint — 2026-12-24
-- Live main HEAD at documentation refresh: `ae08f0809adfada68b54f5847b92d5f940c4809e` (release automation auto-version commit v1.1.257).
+- Live main HEAD before current HTTP integration batch: `874e5638a99c1498d978f27f2c5fada6b00d4774` (release automation auto-version commit v1.1.258).
 - Pairing/device route integration is CI-verified: Run #526 (`51336007698`) SUCCESS, all 20 workflow steps. Run #525 (`51335753872`) failed only on a test-isolation assertion, corrected in `a0381bdeddd2c9b735ea81545f8d63b54b6240e9`; #526 then passed.
 - Backup/recovery implementation commits: `2e7fb315efca3e090bed5c5a08682f620b4da682` (initial code batch; its tree was accidentally incomplete), `6147ff70ab2b95e31324059a17ba5e69febefdad` (restored full parent tree plus the same changes; verified 411 files including package.json and src/App.tsx), `74ff7b95b5e9022025697f9a9bd6c7f6a19b146e` (explicit restored-state test type), and `597ba6a9cd7bc84ba86b8e8047a7fd0b5ddfcc18` (SQLite trigger error literal fix).
 - CI Run #527 (`51526706897`) FAILED at setup-node because the initial `2e7fb315` tree omitted package.json/lockfile and other repository files. The full project tree was restored in `6147ff70`; current main has 411 tracked tree entries and the required files. This repository-tree error is explicitly recorded; no production database/customer data was touched.
@@ -25,7 +25,8 @@ Purpose: durable continuation state. Read this file and the latest entry in `doc
 - CI Run #530 (`51527121798`) is queued for the same backup test fix commit; monitor for completion/duplicate run.
 - Additional CI from the full-tree restoration push: PostgreSQL Schema Draft Validation Run #123 (`51526890010`) SUCCESS on PostgreSQL 15 and 16, 51 steps each; Cloud Auth Integration Run #562 (`51526890126`) SUCCESS on PostgreSQL 15 and 16, 28 steps each. These used CI containers; no production Supabase migration was run.
 - Backup changes: atomic temp-write/fsync/hard-link snapshot publication; collision-safe filenames; strict path/file/content checks; 100 MB bounded reads; best-effort retention; pre-restore local snapshot before either backup-file or uploaded JSON restore; both JSON and opt-in SQLite go through existing `writeDb`; restore UI confirmation explains safety snapshot. SQLite schema migration not required for this DatabaseState-envelope approach.
-- No production Supabase schema/data, customer data or Vercel deployment changed. JSON remains default, SQLite opt-in, LAN loopback-only. Branch protection was previously observed disabled.
+- Current follow-on batch (baseline `874e5638a99c1498d978f27f2c5fada6b00d4774`): extracted backup download/file-restore/uploaded-restore handlers to `src/server/localBackupRouter.ts`; added HTTP integration tests across JSON and SQLite persistence adapters, snapshot-failure abort behavior, malformed payloads, invalid filenames and download headers. CI pending; do not claim complete until green.
+- No production Supabase schema/data, customer data or Vercel deployment changed. JSON remains default, SQLite opt-in, LAN loopback-only. Branch protection remains disabled.
 
 ## Historical repository checkpoint (superseded by latest verified checkpoint above)
 - Default branch: `main`; latest code/release automation HEAD before this documentation batch: `8e548d51b1843198afd8de46b6ef97a6bfe4dc96`. Documentation batch then added `40a33bde` (handoff), `085524b7` (work log), and `10ea0d3e` (continuation prompt); re-read live main HEAD before the next code change.

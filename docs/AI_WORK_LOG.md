@@ -2,6 +2,17 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-24 — Backup/restore HTTP integration and persistence contract (CI pending)
+
+- Re-read the live handoff/work log, current main, restore routes, backup store, SQLite store, existing device-router HTTP test pattern, package scripts and Windows CI workflow.
+- Backup/recovery batch is now fully CI-verified: Runs #529 (`51527013148`) and #530 (`51527121798`) both SUCCESS; both include all local security/backup tests, TypeScript, Web/API build, Windows installer, Electron SQLite smoke, release metadata and GitHub Release upload.
+- Current baseline before this batch: `874e5638a99c1498d978f27f2c5fada6b00d4774` (v1.1.258 auto-version commit). Branch protection remains disabled.
+- Extracted download and both restore HTTP handlers into dependency-injected `src/server/localBackupRouter.ts`; production server mounts the router while preserving existing URL paths and business-mode lock behavior.
+- Added HTTP tests for backup-file restore and uploaded JSON restore, JSON and SQLite persistence adapters, pre-restore snapshot visibility, abort-without-write when snapshot creation fails, malformed payloads, traversal/missing files and download cache headers.
+- No production DB, customer data, Supabase migration, Vercel deploy or LAN exposure changed. LAN remains loopback-only; JSON default and SQLite opt-in.
+- CI pending; do not declare this batch complete until the Windows workflow is green.
+- Next after CI: test backup/restore from packaged Electron against actual app-data directory and add fault-injection coverage for interrupted filesystem writes, without changing storage defaults.
+
 ## 2026-12-24 — Backup/recovery CI findings and tree recovery
 
 - Backup batch commits: `2e7fb315` initial code batch; `6147ff70` restored full parent tree with all nine changed files; `74ff7b95` fixed the TypeScript test fixture type; `597ba6a9` corrected SQLite RAISE message quoting.

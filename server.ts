@@ -39,7 +39,8 @@ import { canManageLocalUsers, extractLocalSessionToken, LocalSessionStore } from
 import { LocalDeviceRegistry } from "./src/server/localDeviceRegistry.js";
 import { LocalPairingRateLimiter } from "./src/server/localPairingRateLimit.js";
 import { createLocalDeviceRouter } from "./src/server/localDeviceRouter.js";
-import { createLocalBackupSnapshot, LocalBackupError, readLocalBackupSnapshot } from "./src/server/localBackupStore.js";
+import { createLocalBackupSnapshot } from "./src/server/localBackupStore.js";
+import { createLocalBackupRouter } from "./src/server/localBackupRouter.js";
 
 
 const app = express();
@@ -2545,103 +2546,18 @@ app.post("/api/backups/trigger", (req, res) => {
       targetAccount: TARGET_BACKUP_ACCOUNT
     });
   } catch (err: any) {
-    res.status(500).json({ error: "Failed to trigger backup: " + err.message });
-  }
-});
+    res.status(500).json({ error: "Failed to trigger bac// Restore and download handlers are isolated for HTTP-level recovery contract tests.
+app.use("/api", createLocalBackupRouter({
+  backupDirectory: BACKUP_DIR,
+  readCurrentState: readDb,
+  writeState: writeDb,
+  readInstallLock,
+  normalizeDatabaseState,
+  generateBackupFileName,
+  createSnapshot: createLocalBackupSnapshot
+}));
 
-// Download a specific validated automated backup file.
-app.get("/api/backups/download/:filename", (req, res) => {
-  const { filename } = req.params;
-  try {
-    const backup = readLocalBackupSnapshot(BACKUP_DIR, filename);
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Type", "application/json");
-    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-    return res.send(JSON.stringify(backup, null, 2));
-  } catch (error) {
-    if (error instanceof LocalBackupError) {
-      const status = error.code === "NOT_FOUND" ? 404 :
-        error.code === "TOO_LARGE" ? 413 :
-        error.code === "INVALID_FILENAME" ? 400 : 422;
-      return res.status(status).json({ error: error.message });
-    }
-    return res.status(500).json({ error: "Could not read backup file." });
-  }
-});
-
-// Restore a validated backup only after a recoverable snapshot of current data exists.
-app.post("/api/backups/restore/:filename", (req, res) => {
-  const { filename } = req.params;
-  try {
-    const parsed = readLocalBackupSnapshot(BACKUP_DIR, filename);
-    const lock = readInstallLock();
-    const parsedBusiness = parsed.business as Record<string, unknown>;
-    const preservedBusinessType = lock.businessModeLocked && lock.businessType
-      ? lock.businessType
-      : parsedBusiness.businessType;
-    const normalized = normalizeDatabaseState({
-      ...parsed,
-      business: { ...parsedBusiness, businessType: preservedBusinessType }
-    });
-
-    // Do not replace the active database unless the current state is safely snapshotted.
-    const currentData = readDb();
-    const safetySnapshot = createLocalBackupSnapshot(
-      BACKUP_DIR,
-      generateBackupFileName(currentData.business?.name || "BillingOnHand"),
-      currentData
-    );
-    writeDb(normalized);
-    return res.json({
-      message: `Database restored successfully from '${filename}'. Previous data was saved as '${safetySnapshot.fileName}'.`,
-      business: normalized.business,
-      safetyBackup: safetySnapshot
-    });
-  } catch (error) {
-    if (error instanceof LocalBackupError) {
-      const status = error.code === "NOT_FOUND" ? 404 :
-        error.code === "TOO_LARGE" ? 413 :
-        error.code === "INVALID_FILENAME" ? 400 : 422;
-      return res.status(status).json({ error: error.message });
-    }
-    return res.status(500).json({ error: "Restore failed: " + (error instanceof Error ? error.message : "Unknown error.") });
-  }
-});
-
-// Restore database with validated payload
-app.post("/api/db/restore", (req, res) => {
-  try {
-    const data = req.body;
-    if (!data || typeof data !== "object") {
-      return res.status(400).json({ error: "Invalid backup file structure." });
-    }
-    // Validation of key domains
-    if (!data.business || !Array.isArray(data.items) || !Array.isArray(data.parties) || !Array.isArray(data.invoices)) {
-      return res.status(400).json({ error: "The backup structure is invalid or missing required sections (business, items, parties or invoices)." });
-    }
-    const lock = readInstallLock();
-    const preservedBusinessType = lock.businessModeLocked && lock.businessType ? lock.businessType : data.business?.businessType;
-    const normalized = normalizeDatabaseState({
-      ...data,
-      business: {
-        ...data.business,
-        businessType: preservedBusinessType
-      }
-    });
-    // Keep a local recovery point before replacing active JSON or SQLite state.
-    const currentData = readDb();
-    const safetySnapshot = createLocalBackupSnapshot(
-      BACKUP_DIR,
-      generateBackupFileName(currentData.business?.name || "BillingOnHand"),
-      currentData
-    );
-    writeDb(normalized);
-    res.json({
-      message: `Store database restored successfully. Previous data was saved as '${safetySnapshot.fileName}'.`,
-      safetyBackup: safetySnapshot
-    });
-  } catch (err: any) {
-    res.status(500).json({ error: "Unable to parse and load the backup file payload: " + err.message });
+oad: " + err.message });
   }
 });
 
