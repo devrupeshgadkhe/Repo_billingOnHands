@@ -305,7 +305,7 @@ async function main() {
     assert.equal(saveBiz.status, 200);
 
     // Push bootstrap + outbox batch live via /api/cloud-sync/sync-now
-    const syncNowRes = await fetch(`${srv.url}/api/cloud-sync/sync-now`, {
+    const syncNowPromise = fetch(`${srv.url}/api/cloud-sync/sync-now`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -313,6 +313,16 @@ async function main() {
         password: "DeccanPass123"
       })
     });
+    const overlappingSync = await fetch(`${srv.url}/api/cloud-sync/sync-now`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "rajesh@deccanspice.in",
+        password: "DeccanPass123"
+      })
+    });
+    assert.equal(overlappingSync.status, 409, "A second sync must not race the active local sync transaction.");
+    const syncNowRes = await syncNowPromise;
     assert.equal(syncNowRes.status, 200, "Live sync-now should succeed against Cloud API");
     const syncNowJson = await syncNowRes.json() as {
       success: boolean;
