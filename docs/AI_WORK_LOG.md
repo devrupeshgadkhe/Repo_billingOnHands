@@ -2,6 +2,14 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-24 — Restore HTTP integration: second CI type finding
+
+- Correction commit `931eba42f86445b2da9cbdcf314afbce80898830` fixed the malformed server.ts mount boundary.
+- Run #532 (`51529980061`) then passed the complete local security/backup suite, but TypeScript caught two unsafe direct casts from `Record<string, unknown>` to `DatabaseState` in the HTTP test harness.
+- Changed only the two test-fixture casts to pass through `unknown`; no production logic or test assertions were weakened.
+- CI rerun pending. The HTTP integration batch remains unverified until all build/installer/Electron steps pass.
+- Main before this test-only correction: `d8e1400d04f995be70beef64b708998409283fd1`.
+
 ## 2026-12-24 — Restore HTTP integration: CI syntax finding and correction
 
 - Run #531 (`51529648431`) executed the complete local security + backup suite: 62 tests passed, 0 failed, 0 skipped.

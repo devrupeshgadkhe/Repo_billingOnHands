@@ -49,7 +49,7 @@ describe("local backup HTTP routes", () => {
         else activeState = structuredClone(state);
       },
       readInstallLock: () => ({ businessModeLocked: true, businessType: "grocery" }),
-      normalizeDatabaseState: (state) => structuredClone(state) as DatabaseState,
+      normalizeDatabaseState: (state) => structuredClone(state) as unknown as DatabaseState,
       generateBackupFileName: (name) => `${name.replace(/[^A-Za-z0-9_-]/g, "_")}_Safety.json`
     }));
     server = app.listen(0, "127.0.0.1");
@@ -125,7 +125,7 @@ describe("local backup HTTP routes", () => {
       readCurrentState: () => activeState,
       writeState: (state) => { writeCount++; activeState = state; },
       readInstallLock: () => ({ businessModeLocked: false }),
-      normalizeDatabaseState: (state) => structuredClone(state) as DatabaseState,
+      normalizeDatabaseState: (state) => structuredClone(state) as unknown as DatabaseState,
       generateBackupFileName: () => "blocked.json",
       createSnapshot: () => { throw new Error("simulated snapshot storage failure"); }
     }));

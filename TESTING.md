@@ -1,7 +1,7 @@
 <!-- Current verification ledger: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. -->
-## 2026-12-24 — Backup/restore HTTP integration (CI correction pending)
+## 2026-12-24 — Backup/restore HTTP integration (CI pending)
 
-- Backup/recovery batch: Run #529 (`51527013148`) SUCCESS; Run #530 (`51527121798`) SUCCESS. Both passed local security/backup tests, TypeScript, Web/API build, Windows installer, Electron SQLite smoke, metadata and release upload.
-- HTTP integration commit `c9bc8464a41c94daaf1b753d92382bb8ddf303c9`: Run #531 (`51529648431`) passed 62 local tests (0 failures, 0 skipped) but failed TypeScript because of malformed server.ts insertion.
-- Corrected server.ts and documentation. Rerun CI pending.
+- Backup/recovery batch: Runs #529 (`51527013148`) and #530 (`51527121798`) SUCCESS, full workflow.
+- HTTP integration: #531 (`51529648431`) passed 62 tests, failed TypeScript due server.ts malformed insertion. #532 (`51529980061`) passed local tests, failed TypeScript due two test fixture casts.
+- Fixed both demonstrated issues; latest test-only correction awaits CI.
 - No tests weakened/skipped; no production DB/data/deployment changes.
