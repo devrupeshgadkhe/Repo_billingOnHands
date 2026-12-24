@@ -212,7 +212,7 @@ describe("local backup HTTP routes", () => {
       operation: "upsert",
       baseVersion: null,
       payload: { marker: mutationId },
-      payloadHash: mutationId.padEnd(64, "a").slice(0, 64),
+      payloadHash: sha256Hex({ mutationId }),
       clientTimestamp: "2026-12-24T09:00:00.000Z",
       status: "pending",
       syncSeq: null,
@@ -242,7 +242,7 @@ describe("local backup HTTP routes", () => {
 
   it("backs up and merges cloud sync queues with the business restore for JSON and SQLite", async () => {
     for (const mode of ["json", "sqlite"] as const) {
-      writeLocalOutbox(syncDirectory, [sidecarOutbox("current-queue")]);
+      writeLocalOutbox(syncDirectory, [sidecarOutbox("mutation-current-queue-0001")]);
       writeLocalSyncInbox(syncDirectory, [sidecarInbox(10)]);
       const sourceDirectory = path.join(directory, `source-${mode}`);
       fs.mkdirSync(sourceDirectory, { recursive: true });
@@ -262,7 +262,7 @@ describe("local backup HTTP routes", () => {
         lastBootstrapChecksum: "a".repeat(64),
         updatedAt: "2026-12-24T08:00:00.000Z"
       });
-      writeLocalOutbox(sourceDirectory, [sidecarOutbox("backup-queue")]);
+      writeLocalOutbox(sourceDirectory, [sidecarOutbox("mutation-backup-queue-0001")]);
       writeLocalSyncInbox(sourceDirectory, [sidecarInbox(11)]);
       const bundle = createLocalSyncBackupBundle(sourceDirectory);
       const source = createLocalBackupSnapshot(
@@ -278,11 +278,11 @@ describe("local backup HTTP routes", () => {
           syncQueues: { outboxEntries: number; inboxEntries: number };
         };
         assert.deepEqual(body.syncQueues, { outboxEntries: 2, inboxEntries: 2 });
-        assert.deepEqual(readLocalOutbox(syncDirectory).map(entry => entry.mutationId).sort(), ["backup-queue", "current-queue"]);
+        assert.deepEqual(readLocalOutbox(syncDirectory).map(entry => entry.mutationId).sort(), ["mutation-backup-queue-0001", "mutation-current-queue-0001"]);
         assert.deepEqual(readLocalSyncInbox(syncDirectory).map(entry => entry.syncSeq), [10, 11]);
         const safety = readLocalBackupSnapshot(backupDirectory, body.safetyBackup.fileName);
         const safetyBundle = safety.__bohLocalSyncBackup as { outbox: LocalOutboxEntry[]; inbox: LocalSyncInboxEntry[] };
-        assert.deepEqual(safetyBundle.outbox.map(entry => entry.mutationId), ["current-queue"]);
+        assert.deepEqual(safetyBundle.outbox.map(entry => entry.mutationId), ["mutation-current-queue-0001"]);
         assert.deepEqual(safetyBundle.inbox.map(entry => entry.syncSeq), [10]);
       });
       fs.rmSync(sourceDirectory, { recursive: true, force: true });
