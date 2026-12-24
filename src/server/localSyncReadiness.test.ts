@@ -290,7 +290,7 @@ test("rejects a symlink in place of the local sync inbox file", () => {
     const target = path.join(directory, "inbox-target.json");
     fs.writeFileSync(target, "[]", "utf8");
     fs.symlinkSync(target, path.join(directory, "sync-inbox.json"));
-    assert.throws(() => readLocalSyncInbox(directory), /cannot be read/);
+    assert.throws(() => readLocalSyncInbox(directory), /not a regular file/);
   });
 });
 
