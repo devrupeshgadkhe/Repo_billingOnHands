@@ -2,7 +2,7 @@
 -- Run against a disposable database after 001..016.
 BEGIN;
 
-DO $sync_rls$$
+DO $sync_rls$
 DECLARE
   v_local_tenant uuid := '10000000-0000-0000-0000-000000000001';
   v_remote_tenant uuid := '20000000-0000-0000-0000-000000000002';
