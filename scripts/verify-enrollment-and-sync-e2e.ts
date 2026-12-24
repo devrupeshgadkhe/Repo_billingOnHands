@@ -357,7 +357,9 @@ async function main() {
     assert.equal(mockCloud.received.bootstrapCount, 1);
     assert.ok(mockCloud.received.pushMutations >= 1);
     assert.equal(mockCloud.received.pullRequests, 1);
-    const syncStatus = await (await fetch(`${srv.url}/api/cloud-sync/status`)).json() as {
+    const syncStatus = await (await fetch(`${srv.url}/api/cloud-sync/status`, {
+      headers: ownerSessionHeaders
+    })).json() as {
       inboxPendingCount: number;
       lastSyncedSeq: number;
     };
