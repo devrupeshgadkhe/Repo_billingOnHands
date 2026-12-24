@@ -1,0 +1,34 @@
+{
+  "business": {
+    "name": "My Store",
+    "gstin": "",
+    "address": "",
+    "state": "Maharashtra",
+    "phone": "",
+    "email": "",
+    "signatureText": "Authorized Signatory",
+    "businessType": "general",
+    "defaultBillingMode": "gst",
+    "defaultGstSlab": 18
+  },
+  "items": [],
+  "parties": [],
+  "invoices": [],
+  "godowns": [],
+  "stockTransfers": [],
+  "challans": [],
+  "quotations": [],
+  "transactions": [],
+  "users": [
+    {
+      "username": "admin",
+      "passwordHash": "admin123",
+      "name": "Store Manager",
+      "role": "owner"
+    }
+  ],
+  "offers": [],
+  "tables": [],
+  "kitchenConsumptions": [],
+  "serviceJobs": []
+}

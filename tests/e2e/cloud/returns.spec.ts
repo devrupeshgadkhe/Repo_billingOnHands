@@ -1,0 +1,165 @@
+import { test, expect } from "@playwright/test";
+
+const tenantId = "11111111-1111-4111-8111-111111111111";
+const shopId = "22222222-2222-4222-8222-222222222222";
+const productId = "33333333-3333-4333-8333-333333333333";
+const invoiceId = "44444444-4444-4444-8444-444444444444";
+const invoiceLineId = "55555555-5555-4555-8555-555555555555";
+
+async function mockCloudApi(page: import("@playwright/test").Page) {
+  await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "e2e-csrf-token" } }));
+  await page.route("**/api/context/tenants", route => route.fulfill({
+    json: { tenants: [{ tenant_id: tenantId, tenant_name: "E2E Organization", tenant_slug: "e2e", tenant_role: "owner" }] }
+  }));
+  await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
+    json: { shops: [{ shop_id: shopId, shop_name: "E2E Wine Shop", shop_code: "E2E-WINE", business_type: "wine_shop", operation_mode: "both", currency_code: "INR", shop_role: "shop_owner" }] }
+  }));
+  await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.endsWith("/liquor/products/" + productId) && route.request().method() === "PATCH") return route.fulfill({ status: 200, json: { product: { id: productId, name: "Reserve Whisky", brand: "Test Brand", volumeMl: 750, bottlesPerCase: 12, salePrice: "700.00" } } });
+    if (path.endsWith("/liquor/products")) {
+      return route.fulfill({ json: { items: [{ id: productId, name: "Reserve Whisky", brand: "Test Brand", volume_ml: 750, bottles_per_case: 12, purchase_price: "500.00", sale_price: "660.00", sku: "E2E-750" }] } });
+    }
+    if (path.endsWith("/liquor/rate-cards")) return route.fulfill({ json: { items: [] } });
+    if (path.endsWith("/godowns")) return route.fulfill({ json: { items: [{ id: "66666666-6666-4666-8666-666666666666", name: "Main Store", is_default: true }] } });
+    if (path.endsWith("/parties")) return route.fulfill({ json: { items: [{ id: "77777777-7777-4777-8777-777777777777", name: "E2E Customer", partyType: "customer" }] } });
+    if (path.endsWith("/stock")) return route.fulfill({ json: { items: [] } });
+    if (path.endsWith("/liquor/return-sources")) {
+      return route.fulfill({ json: { items: [{
+        id: invoiceId, document_number: "E2E-INV-001", document_date: "2026-12-04", party_name: "E2E Customer",
+        lines: [{ id: invoiceLineId, item_id: productId, item_name: "Reserve Whisky", quantity: "2.000", returned: "0.000", remaining: "2.000" }]
+      }] } });
+    }
+    if (path.endsWith("/liquor/returns") && route.request().method() === "POST") {
+      return route.fulfill({ status: 201, json: { returnDocument: { id: "88888888-8888-4888-8888-888888888888", returnNumber: "E2E-SR-001", returnType: "sale_return", totalAmount: "660.00", status: "posted" } } });
+    }
+    return route.fulfill({ status: 404, json: { error: "Unexpected E2E API request: " + path } });
+  });
+}
+
+
+async function mockGeneralCloudApi(page: import("@playwright/test").Page) {
+  const generalShopId = "99999999-9999-4999-8999-999999999999";
+  const generalProductId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  let createdItem: any = null;
+  let createdParty: any = null;
+  let createdInvoice: any = null;
+  let createdTransaction: any = null;
+  await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "general-e2e-csrf" } }));
+  await page.route("**/api/context/tenants", route => route.fulfill({
+    json: { tenants: [{ tenant_id: tenantId, tenant_name: "E2E Organization", tenant_slug: "e2e", tenant_role: "owner" }] }
+  }));
+  await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
+    json: { shops: [{ shop_id: generalShopId, shop_name: "E2E General Store", shop_code: "E2E-GEN", business_type: "general", operation_mode: "both", currency_code: "INR", shop_role: "shop_owner" }] }
+  }));
+  await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + generalShopId + "/**", async route => {
+    const url = new URL(route.request().url()),path=url.pathname,method=route.request().method();
+    if(path.endsWith("/items")&&method==="GET")return route.fulfill({json:{items:createdItem?[createdItem]:[],total:createdItem?1:0,page:1,pageSize:50}});
+    if(path.endsWith("/items")&&method==="POST"){
+      const body=route.request().postDataJSON();
+      createdItem={id:generalProductId,name:body.name,sku:body.sku||null,hsn:body.hsn||"",category:body.category||null,brand:body.brand||null,baseUnit:body.baseUnit,purchasePrice:body.purchasePrice,salePrice:body.salePrice,mrp:null,wholesalePrice:null,gstRate:body.gstRate,minStockAlert:body.minStockAlert,trackStock:body.trackStock};
+      return route.fulfill({status:201,json:{item:createdItem,barcode:null}});
+    }
+    if(path.endsWith("/parties")&&method==="GET")return route.fulfill({json:{items:createdParty?[createdParty]:[]}});
+    if(path.endsWith("/parties")&&method==="POST"){createdParty={id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",name:"E2E Supplier",partyType:"both",phone:"",email:"",address:"",state:"Maharashtra",gstin:"",creditLimit:null,creditDays:null,isActive:true};return route.fulfill({status:201,json:{party:createdParty}});}
+    if(path.endsWith("/parties/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")&&method==="PATCH"){const body=route.request().postDataJSON();createdParty={...createdParty,...body};return route.fulfill({status:200,json:{party:createdParty}});}
+    if(path.endsWith("/invoices")&&method==="GET")return route.fulfill({json:{items:createdInvoice?[createdInvoice]:[]}});
+    if(path.endsWith("/invoices")&&method==="POST"){const body=route.request().postDataJSON();createdInvoice={id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",invoice_number:body.invoiceNumber,document_date:body.invoiceDate,party_name_snapshot:"E2E Supplier",total_amount:"42.00",paid_amount:"32.00",remaining_amount:"10.00",status:"part_paid"};return route.fulfill({status:201,json:{invoice:{invoiceNumber:body.invoiceNumber,totalAmount:"42.00",remainingAmount:"10.00"}}});}
+    if(path.endsWith("/payments")&&method==="POST"){if(createdInvoice){createdInvoice.paid_amount="42.00";createdInvoice.remaining_amount="0.00";createdInvoice.status="paid";}return route.fulfill({status:201,json:{payment:{remainingAmount:"0.00",status:"paid"}}});}
+    if(path.endsWith("/godowns"))return route.fulfill({json:{items:[{id:"cccccccc-cccc-4ccc-8ccc-cccccccccccc",name:"Main Store",is_default:true}]}});
+    if(path.endsWith("/stock")&&method==="GET")return route.fulfill({json:{items:[]}});
+    if(path.endsWith("/reports/summary")&&method==="GET")return route.fulfill({json:{from:"2026-12-04",to:"2026-12-04",invoiceTotals:[],taxSummary:[],paymentSummary:[],outstanding:[],stockValuation:[],profitAndLoss:{salesRevenue:"42.00",purchaseAmount:"0.00",costOfGoodsSold:"30.00",grossProfit:"12.00",otherIncome:"0.00",expenses:"0.00",netProfit:"12.00"}}});
+    if(path.endsWith("/transactions")&&method==="GET")return route.fulfill({json:{items:createdTransaction?[createdTransaction]:[]}});
+    if(path.endsWith("/transactions")&&method==="POST"){const body=route.request().postDataJSON();createdTransaction={id:"ffffffff-ffff-4fff-8fff-ffffffffffff",transaction_date:body.transactionDate,transaction_type:body.transactionType,category:body.category,amount:body.amount,payment_mode:body.paymentMode,notes:body.notes};return route.fulfill({status:201,json:{transaction:createdTransaction}});}
+    if(path.endsWith("/stock/adjustments")&&method==="POST")return route.fulfill({status:201,json:{movementId:"dddddddd-dddd-4ddd-8ddd-dddddddddddd",balance:"5.000"}});
+    return route.fulfill({status:404,json:{error:"Unexpected general-mode E2E request: "+method+" "+path}});
+  });
+}
+
+test("restores a cloud session and posts a formal sale return", async ({ page }) => {
+  await mockCloudApi(page);
+  await page.goto("/cloud.html");
+
+  await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Product Master" }).click();
+  await expect(page.getByText("Reserve Whisky")).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
+  await expect(page.getByRole("heading", { name: "Sale / Purchase Returns" })).toBeVisible();
+  await page.getByLabel("Original wholesale invoice").selectOption(invoiceId);
+  await page.getByLabel("Return qty").fill("1");
+  await page.getByLabel("Reason (minimum 5 characters)").fill("Customer returned sealed bottle");
+
+  await page.getByRole("button", { name: "Post return document" }).click();
+  await expect(page.getByText("Formal return document posted; stock and party ledger updated.")).toBeVisible();
+});
+
+test("edits a Wine Shop product without changing its bottle conversion", async ({ page }) => {
+  await mockCloudApi(page);
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Product Master" }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Sale price per bottle").fill("700");
+  await page.getByRole("button", { name: "Update product" }).click();
+  await expect(page.getByText("Product updated successfully.")).toBeVisible();
+});
+
+test("general business mode supports shared product, party and stock workflows", async ({ page }) => {
+  await mockGeneralCloudApi(page);
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "E2E General Store" })).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Product Master" }).click();
+  await page.getByRole("button", { name: "Add product" }).click();
+  await page.getByLabel("Product name").fill("General Store Rice");
+  await page.getByLabel("Base unit").fill("kg");
+  await page.getByLabel("Sale price").fill("40");
+  await page.getByLabel("GST rate %").fill("5");
+  await page.getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByText("Product created successfully.")).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Party Master" }).click();
+  await page.getByRole("button", { name: "Add party" }).click();
+  await page.getByLabel("Party name").fill("E2E Supplier");
+  await page.getByLabel("Party type").selectOption("both");
+  await page.getByRole("button", { name: "Save party" }).click();
+  await expect(page.getByText("Party created successfully.")).toBeVisible();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Phone").fill("9000000002");
+  await page.getByRole("button", { name: "Update party" }).click();
+  await expect(page.getByText("Party updated successfully.")).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Stock Management" }).click();
+  await page.getByLabel("Product").selectOption("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  await page.getByLabel("Stock location").selectOption("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+  await page.getByLabel("Quantity").fill("5");
+  await page.getByLabel("Reason").fill("Opening inventory count");
+  await page.getByRole("button", { name: "Post stock movement" }).click();
+  await expect(page.getByText("Stock movement posted successfully.")).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Sales & Purchases" }).click();
+  await expect(page.getByRole("heading", { name: "Sales & Purchase Invoices" })).toBeVisible();
+  await page.getByLabel("Product").selectOption("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  await page.getByLabel("Payment received / paid (optional)").fill("32");
+  await page.getByRole("button", { name: "Post invoice" }).click();
+  await expect(page.getByText(/Invoice .* posted successfully/)).toBeVisible();
+  await page.getByRole("button", { name: "Receive" }).click();
+  await page.getByLabel("Amount").fill("10");
+  await page.getByRole("button", { name: "Post payment" }).click();
+  await expect(page.getByText("Payment posted successfully. Outstanding balance ₹0.00.")).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Reports" }).click();
+  await expect(page.getByRole("heading", { name: "Business Reports" })).toBeVisible();
+  await expect(page.getByText("₹42.00")).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Income & Expenses" }).click();
+  await expect(page.getByRole("heading", { name: "Income & Expenses", level: 2 })).toBeVisible();
+  await page.getByLabel("Category").fill("Utilities");
+  await page.getByLabel("Amount").fill("125.50");
+  await page.getByRole("button", { name: "Save transaction" }).click();
+  await expect(page.getByText("Expense saved successfully.")).toBeVisible();
+
+
+
+
+});

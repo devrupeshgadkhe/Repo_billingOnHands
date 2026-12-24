@@ -1,0 +1,168 @@
+name: Cloud Authentication PostgreSQL Integration
+
+on:
+  push:
+    branches:
+      - cloud-migration-phase1
+      - main
+    paths:
+      - "src/server/cloud/**"
+      - "src/server/localSyncReadiness.ts"
+      - "src/server/localSyncReadiness.test.ts"
+      - "scripts/migrationHistory.ts"
+      - "scripts/migrationHistory.test.ts"
+      - "scripts/migrate-supabase.ts"
+      - "docs/sql/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/cloud-auth-integration.yml"
+  pull_request:
+    paths:
+      - "scripts/migrationHistory.ts"
+      - "scripts/migrationHistory.test.ts"
+      - "scripts/migrate-supabase.ts"
+      - "src/server/cloud/**"
+      - "src/server/localSyncReadiness.ts"
+      - "src/server/localSyncReadiness.test.ts"
+      - "docs/sql/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/cloud-auth-integration.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: cloud-auth-postgres-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  cloud-auth-postgres:
+    name: Cloud auth integration — PostgreSQL ${{ matrix.postgres }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15", "16"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: schema_test
+          POSTGRES_PASSWORD: schema_test_only
+          POSTGRES_DB: billing_on_hand_auth_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U schema_test -d billing_on_hand_auth_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: schema_test
+      PGPASSWORD: schema_test_only
+      PGDATABASE: billing_on_hand_auth_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Apply the complete schema through the production migration runner
+        env:
+          CLOUD_DATABASE_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_auth_test?sslmode=disable
+          MIGRATION_ALLOW_INSECURE_LOCAL_DB: "1"
+        run: npm run db:migrate
+
+      - name: Run username identity and legacy email compatibility tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/010_username_identity.sql
+
+      - name: Run cloud staff management tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/011_cloud_staff_management.sql
+
+      - name: Run full RLS inventory and cross-tenant isolation tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/003_rls_behavior_tests.sql
+
+      - name: Run selective cloud sync entitlement tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/009_selective_cloud_sync_tests.sql
+
+      - name: Enable disposable runtime login
+        run: |
+          psql --no-psqlrc -v ON_ERROR_STOP=1 -c \
+            "ALTER ROLE billing_app_runtime LOGIN PASSWORD 'runtime_test_only';"
+
+      - name: Run cloud unit and configuration tests
+        run: npm run test:cloud
+
+      - name: Verify read-only legacy migration-history diagnostic
+        env:
+          CLOUD_DATABASE_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_migration_history_test?sslmode=disable
+          MIGRATION_ALLOW_INSECURE_LOCAL_DB: "1"
+        run: |
+          psql --no-psqlrc -v ON_ERROR_STOP=1 --dbname="$PGDATABASE" -c "CREATE DATABASE billing_on_hand_migration_history_test;"
+          psql --no-psqlrc -v ON_ERROR_STOP=1 --dbname=billing_on_hand_migration_history_test <<'SQL'
+          CREATE TABLE public._boh_schema_migrations (
+            filename text PRIMARY KEY,
+            applied_at timestamptz NOT NULL DEFAULT now()
+          );
+          INSERT INTO public._boh_schema_migrations(filename) VALUES
+            ('001_initial_schema_draft.sql'),
+            ('002_complete_business_modules_draft.sql'),
+            ('003_auth_sessions_draft.sql'),
+            ('004_rls_security_draft.sql'),
+            ('005_auth_functions_draft.sql'),
+            ('006_shared_rate_limit.sql');
+          SQL
+          npm run db:migrate -- --check-history | tee /tmp/boh-migration-history-check.log
+          grep -F "Would import 6 validated legacy entries" /tmp/boh-migration-history-check.log
+          history_state=$(psql --no-psqlrc -v ON_ERROR_STOP=1 -At --dbname=billing_on_hand_migration_history_test -c "SELECT (to_regclass('boh_migrations.schema_migrations') IS NULL)::text || '|' || (SELECT count(*) FROM public._boh_schema_migrations)::text")
+          test "$history_state" = "true|6"
+
+      - name: Run migration history reconciliation safety tests
+        run: npx tsx --test scripts/migrationHistory.test.ts
+
+      - name: Run local-to-cloud sync cursor regression tests
+        run: npx tsx --test src/server/localSyncReadiness.test.ts
+
+      - name: Run real PostgreSQL sync advisory-lock concurrency tests
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_auth_test
+        run: npx tsx --test src/server/cloud/syncConcurrencyPostgres.integration.test.ts
+
+      - name: Build standalone cloud API bundle
+        run: npm run build:cloud
+
+      - name: Build web application for cloud browser regression tests
+        run: npm run build
+
+      - name: Install Chromium for cloud browser regression tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Run cloud business workflow browser tests
+        run: npm run test:e2e:cloud
+
+      - name: Run tenant and shop discovery isolation tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/006_tenant_discovery_functions.sql
+
+      - name: Run catalog and stock ledger integrity tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/007_catalog_stock_integrity.sql
+
+      - name: Run restaurant order lifecycle schema tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/008_restaurant_order_integrity.sql
+
+      - name: Run real PostgreSQL authentication API integration test
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_auth_test
+          TEST_DATABASE_RUNTIME_URL: postgresql://billing_app_runtime:runtime_test_only@localhost:5432/billing_on_hand_auth_test
+        run: npx tsx --test src/server/cloud/authPostgres.integration.test.ts
