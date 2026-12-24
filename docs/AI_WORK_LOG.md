@@ -548,3 +548,12 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Cloud Frontend #464 / `51590820308` passed the oversized-file test but failed the symlink test because `lstat` correctly reports the path as a non-regular file; the test expected the generic read-error wording.
 - Corrected only the assertion to expect the explicit `not a regular file` error. Commit: `59c464e426b3604fdc5df3c0d7ecc17b685438cf`.
 - Again 22/23 tests in the local sync readiness step passed; all other tests in the job before this step passed. Re-run on latest PR head; do not skip the regression test.
+
+
+**Final CI verification — 2026-12-24**
+- Cloud Frontend Validation #466 / `51591020571`: SUCCESS on PR head `e2b334b0ffc7e5ce238316df58834232db5f484a`. TypeScript passed; developer session 4/4; snapshot restore 8/8; local sync readiness 23/23; local backup + sidecar recovery suite 23/23; Cloud API 266 total (264 pass, 0 fail, 2 existing skips); local/cloud builds, Vercel and dedicated Cloud bundles passed; browser E2E 9/9.
+- Cloud Authentication PostgreSQL Integration #649 / `51591020621`: SUCCESS on PostgreSQL 15 and 16. Both matrices passed schema/migration runner, RLS/tenant isolation, Cloud API tests, sync cursor and snapshot tests, concurrency, browser business E2E 9/9, desktop-to-cloud orchestration, tenant/shop discovery, catalog/stock, restaurant lifecycle and PostgreSQL auth integration.
+- The first two frontend attempts (#461 and #464) and corresponding auth run #647 exposed test expectation issues; corrected the reader's explicit size-bound error and symlink test expectation. No test was removed or skipped. Final #466/#649 are green.
+- Windows Electron workflow includes the new sidecar test file but was not run on the PR branch because its push workflow auto-mutates version/tags and publishes releases. No new Windows installer verification for this batch.
+- Final code SHA tested: `59c464e426b3604fdc5df3c0d7ecc17b685438cf`; handoff/work-log branch HEAD before this update: `e2b334b0ffc7e5ce238316df58834232db5f484a`.
+- No production DB/customer data, Supabase, SQL migrations, Vercel Production deployment, secrets, DNS or LAN changes. PR #34 remains draft/unmerged pending safe production-deployment gate review.
