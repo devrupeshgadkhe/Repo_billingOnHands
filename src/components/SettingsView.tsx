@@ -145,6 +145,13 @@ export default function SettingsView({
   const [cloudSyncEmail, setCloudSyncEmail] = useState("");
   const [cloudSyncPassword, setCloudSyncPassword] = useState("");
   const [showCloudPushAuth, setShowCloudPushAuth] = useState(false);
+  const [cloudSnapshotPreview, setCloudSnapshotPreview] = useState<{
+    snapshot: Record<string, unknown>;
+    migrationRunId: string;
+    sourceChecksum: string;
+    entityCounts: Record<string, number>;
+    syncSeq: number;
+  } | null>(null);
 
   const canManageCloudSync = session?.role === "owner" || session?.role === "admin";
 
@@ -3577,6 +3584,33 @@ export default function SettingsView({
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
+                            disabled={cloudSyncBusy || !cloudSyncEmail.trim() || !cloudSyncPassword}
+                            onClick={async () => {
+                              setCloudSyncBusy(true);
+                              setCloudSyncMsg(null);
+                              setCloudSnapshotPreview(null);
+                              try {
+                                const r = await fetch("/api/cloud-sync/snapshot-preview", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ email: cloudSyncEmail.trim(), password: cloudSyncPassword })
+                                });
+                                const d = await r.json();
+                                if (!r.ok) throw new Error(d.error || "Cloud snapshot preview failed.");
+                                setCloudSnapshotPreview(d);
+                                setCloudSyncMsg({ text: "Cloud snapshot verified. Review the entity counts below; no local data has been changed." });
+                              } catch (err: any) {
+                                setCloudSyncMsg({ text: err?.message || "Cloud snapshot preview failed.", isError: true });
+                              } finally {
+                                setCloudSyncBusy(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 font-bold rounded-lg text-xs cursor-pointer"
+                          >
+                            Preview Existing Cloud Snapshot
+                          </button>
+                          <button
+                            type="button"
                             disabled={cloudSyncBusy}
                             onClick={async () => {
                               setCloudSyncBusy(true);
@@ -3647,6 +3681,68 @@ export default function SettingsView({
                           >
                             Cancel
                           </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {cloudSnapshotPreview && (
+                      <div className="p-3 rounded-lg border border-sky-200 bg-sky-50 space-y-2">
+                        <div className="text-xs font-bold text-sky-950">Verified Cloud Snapshot — sequence {cloudSnapshotPreview.syncSeq}</div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-sky-900">
+                          {Object.entries(cloudSnapshotPreview.entityCounts).map(([key, count]) => (
+                            <div key={key} className="rounded bg-white/80 border border-sky-100 px-2 py-1">
+                              <span className="font-semibold">{key}</span>: {count}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="text-[10px] font-mono break-all text-sky-800">SHA-256: {cloudSnapshotPreview.sourceChecksum}</div>
+                        <div className="text-[11px] text-sky-900">
+                          Restore replaces this device's current database. A safety backup is created first. Restore is blocked if this device contains operational records or unsent/conflicted changes.
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={cloudSyncBusy}
+                            onClick={async () => {
+                              const counts = Object.entries(cloudSnapshotPreview.entityCounts).map(([key, count]) => `${key}: ${count}`).join("\n");
+                              if (!window.confirm(`Restore this verified Cloud snapshot (sequence ${cloudSnapshotPreview.syncSeq}) to this device?\n\n${counts}\n\nA safety backup will be created before replacing local data.`)) return;
+                              setCloudSyncBusy(true);
+                              setCloudSyncMsg(null);
+                              try {
+                                const restoreRes = await fetch("/api/db/restore", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify(cloudSnapshotPreview.snapshot)
+                                });
+                                const restoreBody = await restoreRes.json();
+                                if (!restoreRes.ok) throw new Error(restoreBody.error || "Local restore failed.");
+                                const markRes = await fetch("/api/cloud-sync/snapshot-restore-complete", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    sourceChecksum: cloudSnapshotPreview.sourceChecksum,
+                                    entityCounts: cloudSnapshotPreview.entityCounts,
+                                    syncSeq: cloudSnapshotPreview.syncSeq
+                                  })
+                                });
+                                const markBody = await markRes.json();
+                                if (!markRes.ok) throw new Error(markBody.error || "Snapshot restored, but the sync cursor could not be committed. Re-open Settings and verify before syncing.");
+                                setCloudSnapshotPreview(null);
+                                setCloudSyncPassword("");
+                                setShowCloudPushAuth(false);
+                                await loadCloudSyncStatus();
+                                setCloudSyncMsg({ text: `Cloud snapshot restored successfully. Safety backup: ${restoreBody.safetyBackup?.fileName || "created"}; sync cursor set to ${cloudSnapshotPreview.syncSeq}.` });
+                              } catch (err: any) {
+                                setCloudSyncMsg({ text: err?.message || "Cloud snapshot restore failed.", isError: true });
+                              } finally {
+                                setCloudSyncBusy(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs disabled:opacity-50"
+                          >
+                            Confirm & Restore Snapshot
+                          </button>
+                          <button type="button" disabled={cloudSyncBusy} onClick={() => setCloudSnapshotPreview(null)} className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 font-semibold rounded-lg text-xs">Discard Preview</button>
                         </div>
                       </div>
                     )}
