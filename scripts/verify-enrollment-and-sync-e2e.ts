@@ -254,7 +254,7 @@ async function main() {
       // Verify store owner password fails against Developer /unlock
       const ownerLoginToDev = await fetch(`${srv.url}/api/developer/unlock`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...ownerSessionHeaders },
         body: JSON.stringify({ username: "rupesh_owner", password: "StrongPass99" })
       });
       assert.equal(ownerLoginToDev.status, 401, "Store Owner credentials must NOT unlock Developer Portal");
@@ -282,18 +282,27 @@ async function main() {
       await page.getByText(/Instance updated:/i).waitFor({ state: "visible", timeout: 10000 });
 
       // Developer fetches signed activation token & verifies customer license
-      const unlockRes = await (await fetch(`${srv.url}/api/developer/unlock`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "super_dev", password: "EnrollSecret77" })
-      })).json() as { token: string };
-      const devToken = unlockRes.token;
+      const unlockRes = await page.evaluate(async () => {
+        const response = await fetch("/api/developer/unlock", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: "super_dev", password: "EnrollSecret77" })
+        });
+        return { status: response.status, body: await response.json() as { token?: string } };
+      });
+      assert.equal(unlockRes.status, 200, "Developer credentials must unlock with the owner session cookie.");
+      const devToken = unlockRes.body.token || "";
+      assert.ok(devToken, "Developer unlock response must include a session token.");
 
-      const customersRes = await (await fetch(`${srv.url}/api/developer/customers`, {
-        headers: { Authorization: `Bearer ${devToken}` }
-      })).json() as { customers: Array<{ clientId: string; activationToken: string }> };
-      assert.ok(customersRes.customers[0]?.activationToken?.startsWith("BOH1."));
-      activationToken = customersRes.customers[0].activationToken;
+      const customersRes = await page.evaluate(async token => {
+        const response = await fetch("/api/developer/customers", {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        return { status: response.status, body: await response.json() as { customers: Array<{ clientId: string; activationToken: string }> } };
+      }, devToken);
+      assert.equal(customersRes.status, 200, "Developer token plus owner session cookie must authorize customer listing.");
+      assert.ok(customersRes.body.customers[0]?.activationToken?.startsWith("BOH1."));
+      activationToken = customersRes.body.customers[0].activationToken;
 
       assert.equal(errors.length, 0, `Unexpected browser errors: ${errors.join("; ")}`);
     } finally {
