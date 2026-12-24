@@ -110,6 +110,47 @@ async function writeDiagnostics(page, failed) {
     log(`Local Express health endpoint status: ${healthStatus}`);
     assert.equal(healthStatus, 200, "Local Express backend health endpoint must return HTTP 200.");
 
+    // Complete the isolated first-run setup, then prove that private business
+    // endpoints reject anonymous access before signing in through the UI.
+    const setupResult = await page.evaluate(async () => {
+      const response = await fetch("/api/install/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ businessType: "general", setupMode: "keep_existing" })
+      });
+      return { status: response.status, body: await response.json() };
+    });
+    assert.equal(setupResult.status, 200, "Isolated first-run setup must lock the test installation.");
+    await page.reload();
+    await page.waitForLoadState("domcontentloaded");
+    await page.locator("#auth-input-username").waitFor({ state: "visible", timeout: 60000 });
+
+    const anonymousStatuses = await page.evaluate(async () => {
+      const db = await fetch("/api/db", { cache: "no-store" });
+      const backup = await fetch("/api/db/backup");
+      const restore = await fetch("/api/db/restore", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ business: {}, items: [], parties: [], invoices: [] })
+      });
+      const reset = await fetch("/api/db/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({})
+      });
+      return { db: db.status, backup: backup.status, restore: restore.status, reset: reset.status };
+    });
+    assert.deepEqual(anonymousStatuses, { db: 401, backup: 401, restore: 401, reset: 401 },
+      "Anonymous callers must not read, export, restore or reset the local business database.");
+
+    await page.locator("#auth-input-username").fill("admin");
+    await page.locator("#auth-input-password").fill("admin123");
+    await page.locator("#auth-submit-btn").click();
+    await page.waitForFunction(async () => {
+      const response = await fetch("/api/db", { cache: "no-store" });
+      return response.status === 200;
+    }, null, { timeout: 60000 });
+
     const migratedState = await page.evaluate(async () => {
       const response = await fetch("/api/db", { cache: "no-store" });
       if (!response.ok) throw new Error(`Database read failed with HTTP ${response.status}`);
@@ -117,6 +158,8 @@ async function writeDiagnostics(page, failed) {
     });
     assert.equal(migratedState.business.name, "SQLite Migration E2E Shop");
     assert.equal(migratedState.items.find((item) => item.id === "migration-item-1")?.stockQuantity, 23);
+    assert.equal(migratedState.users?.[0]?.passwordHash, "••••••••",
+      "The full state API must never disclose stored password hashes.");
 
     const backupName = fs.readdirSync(dataDir).find((name) => name.startsWith("db.json.pre-sqlite-") && name.endsWith(".bak"));
     assert.ok(backupName, "A pre-migration JSON backup must be created.");
