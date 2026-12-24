@@ -62,12 +62,12 @@ function startTestServer(userDataDir: string, port: number): { proc: ChildProces
 function startMockCloudApiServer(port: number): Promise<{
   url: string;
   entitlement: { planTier: "local" | "remote" | "remote_enterprise"; subscriptionStatus: "active" | "cancelled" | "suspended"; eligibleForCloudSync: boolean };
-  received: { bootstrapCount: number; pushMutations: number; pullRequests: number };
+  received: { bootstrapCount: number; pushMutations: number; pullRequests: number; csrfRequests: number };
   close: () => Promise<void>;
 }> {
   const app = express();
   app.use(express.json({ limit: "10mb" }));
-  const received = { bootstrapCount: 0, pushMutations: 0, pullRequests: 0 };
+  const received = { bootstrapCount: 0, pushMutations: 0, pullRequests: 0, csrfRequests: 0 };
   const entitlement = {
     planTier: "remote" as "local" | "remote" | "remote_enterprise",
     subscriptionStatus: "active" as "active" | "cancelled" | "suspended",
@@ -78,6 +78,7 @@ function startMockCloudApiServer(port: number): Promise<{
     res.json({ status: "ready", database: "connected" });
   });
   app.get("/api/auth/csrf", (_req, res) => {
+    received.csrfRequests++;
     res.setHeader("Set-Cookie", "__Host-boh_csrf=mock_csrf_token_1234567890123456789012345678901; Path=/");
     res.json({ csrfToken: "mock_csrf_token_1234567890123456789012345678901" });
   });
@@ -313,6 +314,10 @@ async function main() {
         password: "DeccanPass123"
       })
     });
+    for (let attempt = 0; attempt < 50 && mockCloud.received.csrfRequests === 0; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(mockCloud.received.csrfRequests, 1, "The first sync must acquire the local lock before the overlap check.");
     const overlappingSync = await fetch(`${srv.url}/api/cloud-sync/sync-now`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
