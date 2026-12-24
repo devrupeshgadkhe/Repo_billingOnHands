@@ -141,6 +141,16 @@ export class LocalSessionStore {
     return { ...record };
   }
 
+  revoke(token: string): boolean {
+    if (typeof token !== "string" || token.length > 256 || !/^sess_[a-z0-9._-]+$/i.test(token)) return false;
+    const records = this.load();
+    const digest = tokenDigest(token);
+    if (!records[digest]) return false;
+    delete records[digest];
+    this.persist();
+    return true;
+  }
+
   revokeDevice(deviceId: string): void {
     if (!deviceId) return;
     const records = this.load();
@@ -173,9 +183,14 @@ export class LocalSessionStore {
   }
 }
 
-export function extractLocalSessionToken(authorization?: string | null, legacyToken?: string | null): string {
+export function extractLocalSessionToken(
+  authorization?: string | null,
+  legacyToken?: string | null,
+  cookieToken?: string | null
+): string {
   const bearer = typeof authorization === "string" ? authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() : "";
-  return bearer || (typeof legacyToken === "string" ? legacyToken.trim() : "");
+  return bearer || (typeof legacyToken === "string" ? legacyToken.trim() : "") ||
+    (typeof cookieToken === "string" ? cookieToken.trim() : "");
 }
 
 export function canManageLocalUsers(user: {
