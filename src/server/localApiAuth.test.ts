@@ -77,3 +77,42 @@ test("local API gate protects business routes while retaining only exact public 
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test("developer control-plane routes use their own credentials, not a store-owner session", async () => {
+  const app = express();
+  const requireSession: RequestHandler = (_req, res) =>
+    res.status(401).json({ error: "A valid local session is required." });
+  app.use("/api", createLocalApiAuthenticationGate(requireSession));
+  app.get("/api/enrollment/status", (_req, res) => res.json({ requiresFirstRunClaim: true }));
+  app.post("/api/enrollment/claim-admin", (_req, res) => res.status(201).json({ claimed: true }));
+  app.get("/api/enrollment/customers", (req, res) => {
+    if (req.get("Authorization") !== "Bearer developer-session") {
+      return res.status(401).json({ error: "Developer super-admin authentication required." });
+    }
+    return res.json({ customers: [] });
+  });
+  app.post("/api/developer/unlock", (_req, res) => res.json({ token: "developer-session" }));
+  app.get("/api/items", (_req, res) => res.json({ private: true }));
+  app.get("/api/enrollmentish", (_req, res) => res.json({ private: true }));
+
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Test server did not bind.");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    assert.equal((await fetch(base + "/api/enrollment/status")).status, 200);
+    assert.equal((await fetch(base + "/api/enrollment/claim-admin", { method: "POST" })).status, 201);
+    assert.equal((await fetch(base + "/api/enrollment/customers")).status, 401);
+    assert.equal((await fetch(base + "/api/enrollment/customers", {
+      headers: { Authorization: "Bearer developer-session" }
+    })).status, 200);
+    assert.equal((await fetch(base + "/api/developer/unlock", { method: "POST" })).status, 200);
+    assert.equal((await fetch(base + "/api/items")).status, 401);
+    assert.equal((await fetch(base + "/api/enrollmentish")).status, 401);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
