@@ -283,3 +283,22 @@ test("rejects a symlink in place of the local sync outbox file", () => {
     assert.throws(() => readLocalOutbox(directory), /cannot be read/);
   });
 });
+
+
+test("rejects a symlink in place of the local sync inbox file", () => {
+  withInboxDir(directory => {
+    const target = path.join(directory, "inbox-target.json");
+    fs.writeFileSync(target, "[]", "utf8");
+    fs.symlinkSync(target, path.join(directory, "sync-inbox.json"));
+    assert.throws(() => readLocalSyncInbox(directory), /cannot be read/);
+  });
+});
+
+test("rejects an oversized local sync inbox before reading or parsing it", () => {
+  withInboxDir(directory => {
+    const inboxPath = path.join(directory, "sync-inbox.json");
+    fs.writeFileSync(inboxPath, "", "utf8");
+    fs.truncateSync(inboxPath, 50 * 1024 * 1024 + 1);
+    assert.throws(() => readLocalSyncInbox(directory), /safety limit/);
+  });
+});
