@@ -2,6 +2,14 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-24 — Restore HTTP integration: CI syntax finding and correction
+
+- Run #531 (`51529648431`) executed the complete local security + backup suite: 62 tests passed, 0 failed, 0 skipped.
+- TypeScript then caught a malformed replacement boundary in `server.ts` from the router extraction; all downstream build/installer steps were skipped. This is an implementation error, not a test failure.
+- Corrected the server catch block and moved the router mount to a clean statement boundary. No tests were weakened or removed.
+- Re-run CI pending; do not mark this HTTP batch complete until TypeScript, Web/API build, Windows installer and Electron SQLite smoke pass.
+- Current baseline before correction: `0ab4a43f1c7be076274479fd3f167c7835c64eb7` (automated version v1.1.259).
+
 ## 2026-12-24 — Backup/restore HTTP integration and persistence contract (CI pending)
 
 - Re-read the live handoff/work log, current main, restore routes, backup store, SQLite store, existing device-router HTTP test pattern, package scripts and Windows CI workflow.

@@ -2546,7 +2546,11 @@ app.post("/api/backups/trigger", (req, res) => {
       targetAccount: TARGET_BACKUP_ACCOUNT
     });
   } catch (err: any) {
-    res.status(500).json({ error: "Failed to trigger bac// Restore and download handlers are isolated for HTTP-level recovery contract tests.
+    res.status(500).json({ error: "Failed to trigger backup: " + err.message });
+  }
+});
+
+// Restore and download handlers are isolated for HTTP-level recovery contract tests.
 app.use("/api", createLocalBackupRouter({
   backupDirectory: BACKUP_DIR,
   readCurrentState: readDb,
@@ -2556,10 +2560,6 @@ app.use("/api", createLocalBackupRouter({
   generateBackupFileName,
   createSnapshot: createLocalBackupSnapshot
 }));
-
-oad: " + err.message });
-  }
-});
 
 // Reset database to sample data strictly for the installed business vertical (preserves installation business mode lock)
 app.post("/api/db/reset", (req, res) => {
