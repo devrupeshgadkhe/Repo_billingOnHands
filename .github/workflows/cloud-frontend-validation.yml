@@ -1,5 +1,5 @@
 name: Cloud Frontend Validation
-# Validate Cloud UI/API tests and both dedicated Cloud and Vercel deployment bundles on every shared server/build change.
+# Validate Cloud UI/API tests and both dedicated Cloud and Vercel deployment bundles on shared server/build and frontend UI changes.
 
 on:
   push:
@@ -11,6 +11,8 @@ on:
       - "src/cloud/**"
       - "src/server/cloud/**"
       - "src/server/**"
+      - "src/components/**"
+      - "src/App.tsx"
       - "src/types.ts"
       - "scripts/**"
       - "api/**"
