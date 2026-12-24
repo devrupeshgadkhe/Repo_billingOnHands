@@ -1462,7 +1462,7 @@ function scheduleAutoBackup(data: DatabaseState) {
   }, 1200); // 1.2s debounce on data mutation
 }
 
-function writeDb(data: DatabaseState) {
+function writeDb(data: DatabaseState, options: { suppressCloudOutbox?: boolean } = {}) {
   const persist = (state: DatabaseState) => {
     if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
     if (isSqliteLocalStorageEnabled()) getLocalSqliteStore().write(state);
@@ -1475,7 +1475,7 @@ function writeDb(data: DatabaseState) {
       // Cloud-plan writes are durably queued as entity-level mutations. If queue
       // persistence fails, restore the previous business state rather than report
       // a successful write that can never reach the other registered devices.
-      recordLocalWriteOutboxIfRemote(DB_DIR, previousData, data);
+      if (!options.suppressCloudOutbox) recordLocalWriteOutboxIfRemote(DB_DIR, previousData, data);
     } catch (outboxError) {
       try {
         persist(previousData);
@@ -2660,7 +2660,8 @@ app.post("/api/backups/trigger", requireLocalOwnerAdmin, (req, res) => {
 app.use("/api", createLocalBackupRouter({
   backupDirectory: BACKUP_DIR,
   readCurrentState: readDb,
-  writeState: writeDb,
+  // A restore is a replacement of local state, not a new business mutation to push back to Cloud.
+  writeState: (state) => writeDb(state, { suppressCloudOutbox: true }),
   readInstallLock,
   normalizeDatabaseState,
   generateBackupFileName,
