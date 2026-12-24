@@ -1,3 +1,22 @@
+# Latest continuation — 2026-12-24: Metadata-only inbound Cloud delta review (CI pending)
+
+- Repository: `devrupeshgadkhe/Repo_billingOnHands`; working branch: `safety/outbox-corruption-guard-20261224`, Draft PR #34. The branch is based on live `main` and keeps the already-verified local sync backup sidecar batch together with this related inbound-review safety layer. No scratch repository; Quotations untouched.
+- Baseline `main` HEAD before this batch: `3587791ae10f3af6df7d27075114386b54548f62` (`v1.1.299`). Draft PR #34 remains unmerged; do not merge without explicit approval because the linked Vercel project may trigger a Production deployment on main.
+- Re-audited the local inbox schema, pull validation, Cloud entity-version/closed-day guards, local Owner/Admin middleware, Settings UI and existing PostgreSQL RLS test before changing code.
+- Added a metadata-only Owner/Admin `GET /api/cloud-sync/inbox-review` endpoint with bounded pagination (1–100 entries), safe cursor validation, corrupt-inbox fail-closed behavior, and no write path. It omits payload values and hashes from the response.
+- Added shared entity review classification based on the Cloud sync service's existing entity policy: versioned master, closed-day guarded, or unclassified. Every entry is explicitly `reviewOnly: true` and `applyAllowed: false`; unclassified entities stay blocked from apply.
+- Settings now displays staged inbound entries with entity type/id, operation, version, timestamps and payload-field count only. It does not show customer/payment/stock payload values and has no apply/resolve action. Automatic merge remains disabled.
+- Added unit and HTTP route tests for classification, pagination, invalid cursors/limits, duplicate sequence rejection, Owner/Admin denial, payload minimization and byte-for-byte inbox immutability.
+- Extended the PostgreSQL sync RLS regression fixture to assert that entity-specific change-log metadata and payload are visible only to the authorized shop. This is test-only SQL; no schema DDL or production database changes.
+- Added the new tests to Cloud Frontend, Cloud Auth PostgreSQL and Windows Electron test commands. Windows Electron remains push-only; it is not expected to run on this draft PR branch.
+- Feature commits: `acfa6ebe420f8c845e4df2d17134663cbe4ce291` (entity policy classifier), `3b4311d859bd9a68dc94f64d23baaed972c90f28` (review model), `e272393f6fede7fee720d873c354e720aadcb250` (unit/HTTP tests), `d69f9ed4face34503eb953f33b8c99819748a056` (Owner/Admin API), `b4823055c8edb5ef9d2c3c5c9de947a0cef057c6` (Settings UI), `e455d4143c6411a93633b13b2da2c4497535da35` (Cloud Frontend CI), `86404a6662bffc0c11480d51ffd6a8fc8822dea9` (Cloud Auth CI), `973d6a93dd79fe5c586a7276a63279d5cf6b581b` (Windows test registration), `88fce4688f074d849d9c53f44ae87cf9993353dc` (PostgreSQL RLS regression).
+- CI status: newly triggered Cloud Frontend, Cloud Auth PostgreSQL and PostgreSQL Schema runs are pending at the time of this handoff note. Do not declare this batch complete until all relevant runs finish; inspect logs and correct failures without skipping or weakening tests.
+- Safety: no production DB/customer data, cloud schema/migrations, Supabase data, Vercel deployment, secrets, or LAN exposure changed. LAN remains loopback-only. No incoming entity is applied or removed; cursor and inbox are unchanged by review.
+- Readiness remains evidence-based and unchanged for now: Local 70%, Cloud 60%, LAN 0%, Production Operations 30%, Client Delivery 68%, Overall 53%. This review UI is not automatic multi-device merge or production acceptance.
+- Next: verify all CI runs, then design entity-specific apply/resolve only after invoice/payment/stock accounting invariants, replay protection, backup and rollback semantics have dedicated tests. Keep apply disabled until then.
+
+---
+
 # Latest continuation — 2026-12-24: Local backup/restore preserves Cloud Sync queues (CI verified)
 
 - Repository: `devrupeshgadkhe/Repo_billingOnHands`; work remains isolated to the existing draft PR #34 branch `safety/outbox-corruption-guard-20261224`, based on main `3587791ae10f3af6df7d27075114386b54548f62`. Do not merge or deploy to Production without explicit approval. Scratch repo unused; Quotations untouched.
