@@ -72,3 +72,13 @@
 - New tests: `src/server/localDatabaseProjection.test.ts`; Electron smoke covers limited-cashier response. No frontend contract change or DB migration; persisted JSON/SQLite state untouched.
 - Windows #565 (`51557321786`) failed TypeScript because `settings` was missing from permission module union; corrected in `3ed39cbd...`. Cloud #368 (`51557575993`) SUCCESS, all 15 steps. Windows #569 (`51557467199`) refreshed to latest source (version commit `c0553ed...` parent `3ed39cbd...`); tests, TypeScript, build and icons passed, packaging still in progress. Windows #570 (`51557575879`) pending. Batch not complete until Windows installer/Electron smoke/release pass.
 - No production data/deployment/secrets changes; LAN loopback-only; Quotations untouched.
+
+## Cloud Sync payload boundary and RLS tests (2026-12-24)
+
+- `npm run test:cloud` now includes `syncPayloadValidation.test.ts`, `cloudServer.test.ts`, and expanded `syncRoutes.test.ts`.
+- Bootstrap JSON is limited to 50 MB on the dedicated Cloud API; incremental push is limited to 2 MB; other Cloud API JSON remains limited to 1 MB. These are API parser limits, not a guarantee that Vercel ingress accepts 50 MB; chunked bootstrap remains required for larger Vercel transfers.
+- Bootstrap snapshots and mutation batches are structurally bounded by nesting depth, total nodes, array length, string length and object-key count. Mutation DTOs validate entity type, base version and ISO client timestamp.
+- PostgreSQL test `docs/sql/tests/009_selective_cloud_sync_tests.sql` now checks RLS visibility for registered devices, watermarks, inbox, change log and bootstrap snapshots across remote-shop, cross-shop and local-only contexts.
+- Latest verified Cloud run #396 (`51572535678`): 266 tests, 264 passed, 2 skipped, 0 failed; 9/9 browser E2E.
+- Latest PostgreSQL integration #580 (`51572535934`): PostgreSQL 15 and 16 SUCCESS. Schema validation #128 (`51572044413`): PostgreSQL 15 and 16 SUCCESS.
+- Latest Windows Electron run #600 (`51572535724`) was still packaging the installer at the time this section was written; verify its final outcome before declaring the whole batch complete.
