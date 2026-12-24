@@ -19,6 +19,7 @@ import {
   type SyncOperation,
   type SyncOutboxMutationInput
 } from "./syncService.ts";
+import { isValidSyncClientTimestamp, validateBootstrapSnapshot, validateSyncPushBody } from "./syncPayloadValidation.ts";
 
 const VALID_PLATFORMS = new Set(["desktop", "web", "mobile", "server"]);
 const VALID_OPERATIONS = new Set<SyncOperation>(["upsert", "post", "void", "adjust", "bootstrap"]);
@@ -66,7 +67,11 @@ export function createSyncRouter(pool: CloudPgPool) {
       const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
       const deviceName = typeof body.deviceName === "string" ? body.deviceName.trim() : "";
       const platformRaw = typeof body.platform === "string" ? body.platform.trim() : "desktop";
-      const appVersion = typeof body.appVersion === "string" ? body.appVersion.trim().slice(0, 40) : "";
+      const appVersion = typeof body.appVersion === "string" ? body.appVersion.trim() : "";
+      if (appVersion.length > 40) {
+        res.status(400).json({ error: "appVersion must be 40 characters or fewer." });
+        return;
+      }
 
       if (!CLIENT_ID_PATTERN.test(clientId)) {
         res.status(400).json({ error: "A valid clientId is required." });
@@ -132,6 +137,11 @@ export function createSyncRouter(pool: CloudPgPool) {
         res.status(400).json({ error: "A snapshot object containing store data is required." });
         return;
       }
+      const snapshotValidation = validateBootstrapSnapshot(body.snapshot);
+      if (snapshotValidation) {
+        res.status(400).json({ error: `Bootstrap snapshot ${snapshotValidation}.`, code: "INVALID_SNAPSHOT_SHAPE" });
+        return;
+      }
 
       const platformRaw = typeof body.platform === "string" ? body.platform.trim() : "desktop";
       if (!VALID_PLATFORMS.has(platformRaw)) {
@@ -139,10 +149,27 @@ export function createSyncRouter(pool: CloudPgPool) {
         return;
       }
 
-      const expectedCounts =
-        body.expectedCounts && typeof body.expectedCounts === "object" && !Array.isArray(body.expectedCounts)
-          ? (body.expectedCounts as Record<string, number>)
-          : undefined;
+      if (body.expectedCounts !== undefined && body.expectedCounts !== null &&
+          (typeof body.expectedCounts !== "object" || Array.isArray(body.expectedCounts))) {
+        res.status(400).json({ error: "expectedCounts must be an object of non-negative integer counts." });
+        return;
+      }
+      const expectedCounts = body.expectedCounts as Record<string, number> | undefined;
+      if (body.sourceChecksum !== undefined && body.sourceChecksum !== null &&
+          (typeof body.sourceChecksum !== "string" || !/^[a-f0-9]{64}$/i.test(body.sourceChecksum.trim()))) {
+        res.status(400).json({ error: "sourceChecksum must be a 64-character SHA-256 hex digest." });
+        return;
+      }
+      if (body.deviceName !== undefined &&
+          (typeof body.deviceName !== "string" || !body.deviceName.trim() || body.deviceName.trim().length > 100)) {
+        res.status(400).json({ error: "deviceName must contain 1 to 100 characters." });
+        return;
+      }
+      if (body.appVersion !== undefined &&
+          (typeof body.appVersion !== "string" || body.appVersion.trim().length > 40)) {
+        res.status(400).json({ error: "appVersion must be 40 characters or fewer." });
+        return;
+      }
 
       const userId = String(res.locals.cloudUserId);
       const result = await withAuthorizedRemoteSyncTransaction(
@@ -187,6 +214,11 @@ export function createSyncRouter(pool: CloudPgPool) {
         res.status(400).json({ error: "Sync push payload object is required." });
         return;
       }
+      const bodyValidation = validateSyncPushBody(body);
+      if (bodyValidation) {
+        res.status(400).json({ error: `Sync push payload ${bodyValidation}.`, code: "INVALID_SYNC_PAYLOAD" });
+        return;
+      }
 
       const clientId = typeof body.clientId === "string" ? body.clientId.trim() : "";
       const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
@@ -217,7 +249,8 @@ export function createSyncRouter(pool: CloudPgPool) {
           res.status(400).json({ error: `Mutation at index ${i} has an invalid mutationId.` });
           return;
         }
-        if (!entityType || entityType.length > 80 || !entityId || entityId.length > 120) {
+        if (!/^[a-z][a-z0-9_.-]{0,79}$/.test(entityType) ||
+            !entityId || entityId.length > 120 || /[\\u0000-\\u001f\\u007f]/.test(entityId)) {
           res.status(400).json({ error: `Mutation at index ${i} needs valid entityType and entityId.` });
           return;
         }
@@ -229,10 +262,14 @@ export function createSyncRouter(pool: CloudPgPool) {
           res.status(400).json({ error: `Mutation at index ${i} requires an object payload.` });
           return;
         }
-        const baseVersion =
-          m.baseVersion === undefined || m.baseVersion === null ? null : Number(m.baseVersion);
-        if (baseVersion !== null && (!Number.isInteger(baseVersion) || baseVersion < 0)) {
+        const baseVersion = m.baseVersion === undefined || m.baseVersion === null ? null : m.baseVersion;
+        if (baseVersion !== null && (typeof baseVersion !== "number" || !Number.isSafeInteger(baseVersion) || baseVersion < 0)) {
           res.status(400).json({ error: `Mutation at index ${i} has an invalid baseVersion.` });
+          return;
+        }
+        if (m.clientTimestamp !== undefined && m.clientTimestamp !== null &&
+            (typeof m.clientTimestamp !== "string" || !isValidSyncClientTimestamp(m.clientTimestamp))) {
+          res.status(400).json({ error: `Mutation at index ${i} has an invalid clientTimestamp.` });
           return;
         }
         mutations.push({
