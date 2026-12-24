@@ -2,7 +2,7 @@
 -- Run against a disposable database after 001..016.
 BEGIN;
 
-DO $$
+DO $sync_rls$$
 DECLARE
   v_local_tenant uuid := '10000000-0000-0000-0000-000000000001';
   v_remote_tenant uuid := '20000000-0000-0000-0000-000000000002';
@@ -46,7 +46,7 @@ BEGIN
   IF app_private.has_active_remote_subscription(v_remote_tenant) IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'Active remote subscriber must pass has_active_remote_subscription';
   END IF;
-END $;
+END $sync_rls$;
 
 -- Seed one watermark per tenant, then verify the actual runtime RLS policy.
 INSERT INTO public.sync_shop_watermarks(tenant_id, shop_id, next_seq)
@@ -59,7 +59,7 @@ SELECT set_config('app.user_id','50000000-0000-0000-0000-000000000005',true);
 SELECT set_config('app.tenant_id','20000000-0000-0000-0000-000000000002',true);
 SELECT set_config('app.shop_id','40000000-0000-0000-0000-000000000004',true);
 
-DO $
+DO $sync_rls$
 DECLARE
   visible_rows integer;
 BEGIN
@@ -88,7 +88,7 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
-END $;
+END $sync_rls$;
 
 RESET ROLE;
 ROLLBACK;
