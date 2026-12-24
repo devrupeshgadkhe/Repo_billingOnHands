@@ -584,9 +584,13 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - `88fce4688f074d849d9c53f44ae87cf9993353dc` — PostgreSQL RLS payload isolation assertion.
 
 **Tests / CI**
-- Added `src/server/localSyncInboxReview.test.ts`; tests have not yet been run locally.
-- Cloud Frontend Validation, Cloud Authentication PostgreSQL Integration and PostgreSQL Schema Draft Validation are expected from the PR changes; run IDs and results must be appended after they complete.
-- Windows Electron workflow is push-only and was intentionally not run from the draft branch because it auto-bumps versions/tags and publishes releases.
+- Cloud Frontend Validation #474 / run `51594897115`: SUCCESS on final branch HEAD `17026df6ccc28eb6ddcdbb3bd51658acf985c980`. TypeScript, local sync inbox/outbox safety (including all five new inbox-review tests), local backup/sidecar tests, Cloud API tests, local/cloud builds, Vercel and Cloud bundles, and browser E2E passed.
+- Cloud Authentication PostgreSQL Integration #657 / run `51594897196`: SUCCESS on PostgreSQL 15 and 16; both matrix jobs completed 32/32 steps, including SQL sync RLS tests, local sync tests, cloud auth integration, business browser E2E and desktop-to-cloud orchestration E2E.
+- PostgreSQL Schema Draft Validation #132 / run `51594897191`: SUCCESS on PostgreSQL 15 and 16, including the expanded entity-specific change-log payload isolation assertion.
+- Cloud Migration Foundation Validation #319 / run `51594897189`: SUCCESS; lint, foundation unit tests and production application/cloud API builds passed.
+- No failing tests on final HEAD. Earlier runs from intermediate rapid pushes were cancelled/superseded; no tests were skipped or weakened.
+- Windows Electron workflow remains push-only and was intentionally not run from the draft branch because it auto-bumps versions/tags and publishes releases. The new review tests are registered in its test command for the next approved main push.
+- Vercel preview deployment for this branch is READY with target `null` (preview only). Existing `repo-billing-on-hands` and `billing-on-hands-cloud-migration` checks remain rate-limited for 24 hours; no Production deployment occurred.
 
 **Safety**
 - No production DB/customer data, schema migration/DDL, Supabase data, Vercel deployment, secrets or LAN settings changed.
