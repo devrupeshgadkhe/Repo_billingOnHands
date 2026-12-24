@@ -62,12 +62,12 @@ function startTestServer(userDataDir: string, port: number): { proc: ChildProces
 function startMockCloudApiServer(port: number): Promise<{
   url: string;
   entitlement: { planTier: "local" | "remote" | "remote_enterprise"; subscriptionStatus: "active" | "cancelled" | "suspended"; eligibleForCloudSync: boolean };
-  received: { bootstrapCount: number; pushMutations: number };
+  received: { bootstrapCount: number; pushMutations: number; pullRequests: number };
   close: () => Promise<void>;
 }> {
   const app = express();
   app.use(express.json({ limit: "10mb" }));
-  const received = { bootstrapCount: 0, pushMutations: 0 };
+  const received = { bootstrapCount: 0, pushMutations: 0, pullRequests: 0 };
   const entitlement = {
     planTier: "remote" as "local" | "remote" | "remote_enterprise",
     subscriptionStatus: "active" as "active" | "cancelled" | "suspended",
@@ -113,6 +113,31 @@ function startMockCloudApiServer(port: number): Promise<{
         syncSeq: 2 + idx,
         errorCode: null
       }))
+    });
+  });
+
+  app.get("/api/v2/tenants/:tenantId/shops/:shopId/sync/pull", (req, res) => {
+    received.pullRequests++;
+    const afterSeq = Number(req.query.afterSeq || 0);
+    const change = {
+      syncSeq: 3,
+      mutationId: "remote-device-mutation-0003",
+      deviceId: "DEV-REMOTE-2",
+      entityType: "item",
+      entityId: "remote-item-3",
+      operation: "upsert",
+      version: 1,
+      payload: { id: "remote-item-3", name: "Remote staged item" },
+      occurredAt: "2026-12-24T10:00:00.000Z"
+    };
+    const changes = afterSeq < 3 ? [change] : [];
+    res.json({
+      tenantId: req.params.tenantId,
+      shopId: req.params.shopId,
+      afterSeq,
+      latestSeq: changes.length ? 3 : afterSeq,
+      hasMore: false,
+      changes
     });
   });
 
@@ -294,13 +319,26 @@ async function main() {
       bootstrapped: boolean;
       syncedCount: number;
       pendingRemaining: number;
+      pulledCount: number;
+      inboxPendingCount: number;
+      pullHasMore: boolean;
     };
     assert.equal(syncNowJson.success, true);
     assert.equal(syncNowJson.bootstrapped, true);
     assert.ok(syncNowJson.syncedCount >= 1);
     assert.equal(syncNowJson.pendingRemaining, 0);
+    assert.equal(syncNowJson.pulledCount, 1);
+    assert.equal(syncNowJson.inboxPendingCount, 1);
+    assert.equal(syncNowJson.pullHasMore, false);
     assert.equal(mockCloud.received.bootstrapCount, 1);
     assert.ok(mockCloud.received.pushMutations >= 1);
+    assert.equal(mockCloud.received.pullRequests, 1);
+    const syncStatus = await (await fetch(`${srv.url}/api/cloud-sync/status`)).json() as {
+      inboxPendingCount: number;
+      lastSyncedSeq: number;
+    };
+    assert.equal(syncStatus.inboxPendingCount, 1);
+    assert.equal(syncStatus.lastSyncedSeq, 3);
 
     // 5. Simulate provider downgrading customer in Cloud PostgreSQL -> authoritative refresh disables sync locally
     mockCloud.entitlement.planTier = "local";
