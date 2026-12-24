@@ -486,3 +486,10 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 **Follow-up hardening (same batch)**
 - Outbox reader now uses `lstat`, treats only `ENOENT` as an empty/nonexistent queue, and rejects symlink/non-regular files to avoid a linked file being treated as trusted local state.
 - Added symlink regression test. Commit: `6927a3c028ea63b835969b21a31b3e2f967ab0d7`; test: `85e84e55c93b6754e0644acca399a2bff69be207`.
+
+
+**CI completion**
+- Cloud Frontend Validation #444 / run `51588598691`: SUCCESS on source SHA `0292527163a4535e1467060e343bf2216efdf68d`. TypeScript, local queue safety tests, snapshot route tests, Cloud API tests, builds/bundles and browser E2E passed.
+- Cloud Authentication PostgreSQL Integration #627 / run `51588598726`: SUCCESS on PostgreSQL 15 and 16; schema/RLS/tenant isolation, sync concurrency, snapshot tests, cloud browser workflows, local desktop-to-cloud E2E, stock/catalog and auth integration passed.
+- New Vercel preview deployment `dpl_5UmGW5yhW1Uy5AMDHxXVwq3RqYLC` is READY at `https://billing-on-hands-cloud-lqb5dskkj-rpgadkhe123-2119.vercel.app`, target preview only. No production deployment.
+- Draft PR #34 remains open and unmerged. Main remains `3587791ae10f3af6df7d27075114386b54548f62`. Readiness percentages remain unchanged until safe merge.
