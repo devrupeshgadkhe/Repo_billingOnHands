@@ -66,9 +66,10 @@ export function createSyncRouter(pool: CloudPgPool) {
       const clientId = typeof body.clientId === "string" ? body.clientId.trim() : "";
       const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
       const deviceName = typeof body.deviceName === "string" ? body.deviceName.trim() : "";
-      const platformRaw = typeof body.platform === "string" ? body.platform.trim() : "desktop";
+      const platformRaw = body.platform === undefined ? "desktop" : typeof body.platform === "string" ? body.platform.trim() : "";
       const appVersion = typeof body.appVersion === "string" ? body.appVersion.trim() : "";
-      if (appVersion.length > 40) {
+      if (body.appVersion !== undefined && body.appVersion !== null &&
+          (typeof body.appVersion !== "string" || appVersion.length > 40)) {
         res.status(400).json({ error: "appVersion must be 40 characters or fewer." });
         return;
       }
@@ -143,7 +144,7 @@ export function createSyncRouter(pool: CloudPgPool) {
         return;
       }
 
-      const platformRaw = typeof body.platform === "string" ? body.platform.trim() : "desktop";
+      const platformRaw = body.platform === undefined ? "desktop" : typeof body.platform === "string" ? body.platform.trim() : "";
       if (!VALID_PLATFORMS.has(platformRaw)) {
         res.status(400).json({ error: "Unsupported device platform." });
         return;
@@ -165,7 +166,7 @@ export function createSyncRouter(pool: CloudPgPool) {
         res.status(400).json({ error: "deviceName must contain 1 to 100 characters." });
         return;
       }
-      if (body.appVersion !== undefined &&
+      if (body.appVersion !== undefined && body.appVersion !== null &&
           (typeof body.appVersion !== "string" || body.appVersion.trim().length > 40)) {
         res.status(400).json({ error: "appVersion must be 40 characters or fewer." });
         return;
