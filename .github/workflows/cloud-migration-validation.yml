@@ -18,6 +18,9 @@ on:
   pull_request:
     paths:
       - "src/server/cloud/**"
+      - "src/server/localSyncReadiness.ts"
+      - "src/server/localSyncOutbox.test.ts"
+      - "server.ts"
       - "package.json"
       - "package-lock.json"
       - "package.cloud.json"
