@@ -14,6 +14,8 @@ on:
       - "src/server/localApiAuth.test.ts"
       - "src/server/localSyncReadiness.ts"
       - "src/server/localSyncReadiness.test.ts"
+      - "src/server/localSyncInboxReview.ts"
+      - "src/server/localSyncInboxReview.test.ts"
       - "src/server/localSyncSnapshotRouter.test.ts"
       - "scripts/verify-enrollment-and-sync-e2e.ts"
       - "scripts/migrationHistory.ts"
@@ -152,7 +154,7 @@ jobs:
         run: npx tsx --test src/server/localApiAuth.test.ts
 
       - name: Run local-to-cloud sync cursor regression tests
-        run: npx tsx --test src/server/localSyncReadiness.test.ts
+        run: npx tsx --test src/server/localSyncReadiness.test.ts src/server/localSyncInboxReview.test.ts
 
       - name: Run authenticated cloud snapshot preview and restore cursor tests
         run: npx tsx --test src/server/localSyncSnapshotRouter.test.ts
