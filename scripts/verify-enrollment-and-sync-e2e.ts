@@ -380,7 +380,9 @@ async function main() {
       })
     });
     assert.equal(refreshRes.status, 200);
-    const refreshedStatus = await (await fetch(`${srv.url}/api/cloud-sync/status`)).json() as {
+    const refreshedStatus = await (await fetch(`${srv.url}/api/cloud-sync/status`, {
+      headers: ownerSessionHeaders
+    })).json() as {
       planTier: string;
       cloudSyncEnabled: boolean;
       subscriptionStatus: string;
