@@ -84,3 +84,6 @@ The two failures (#531/#532) were corrected; no tests were removed, weakened or 
 ## Safety boundary
 
 No production database/schema/customer data, Supabase migration, Vercel deployment, secret rotation or LAN exposure was changed as part of this assessment. JSON remains default; SQLite remains opt-in; LAN remains loopback-only. Quotations are complete and must not be restarted.
+
+
+> **Verification addendum (2026-12-24):** Local employee module/action authorization and the Owner/Admin gate for Munimji process writes are implemented in source `6696ed81b13fe24b5fce7b968bb99241c3801b50`. Cloud Frontend Run #364 (`51555130999`) passed all 15 steps. Windows Run #564 (`51555130940`) remains pending behind earlier Run #558 installer packaging. Do not raise readiness until latest Windows installer + Electron smoke passes and `/api/db` role-based data minimization is implemented and tested. Estimates remain Local 70%, Cloud 55%, LAN 0%, operations 30%, client delivery 63%, overall production 50%.
