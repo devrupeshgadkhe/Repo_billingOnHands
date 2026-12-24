@@ -173,6 +173,7 @@ async function main() {
     let enrolledTenantId = "";
     let enrolledShopId = "";
     let activationToken = "";
+    let ownerSessionHeaders: Record<string, string> = {};
 
     try {
       const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
@@ -208,7 +209,7 @@ async function main() {
       // Store owner token must NEVER unlock Developer Portal
       const storeSession = await page.evaluate(() => localStorage.getItem("billingonhand_session"));
       const parsedSession = JSON.parse(storeSession || "{}") as { token?: string };
-      const ownerSessionHeaders = { Authorization: `Bearer ${parsedSession.token || ""}` };
+      ownerSessionHeaders = { Authorization: `Bearer ${parsedSession.token || ""}` };
       const ownerBypassTry = await fetch(`${srv.url}/api/developer/customers`, {
         headers: { Authorization: `Bearer ${parsedSession.token || ""}` }
       });
