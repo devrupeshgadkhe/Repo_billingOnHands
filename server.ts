@@ -4923,7 +4923,7 @@ app.post("/api/munimji/test-keys", async (req, res) => {
 });
 
 // Process voice command or text command with multi-key and multi-model fallback
-app.post("/api/munimji/process", async (req, res) => {
+app.post("/api/munimji/process", requireLocalOwnerAdmin, async (req, res) => {
   try {
     const { text, audioBase64, mimeType, currentScreen, language, history } = req.body || {};
     if (!text && !audioBase64) {
