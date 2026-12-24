@@ -49,6 +49,7 @@ jobs:
         run: npm run lint
 
       - name: Cloud foundation unit tests
+        run: npx tsx --test src/server/localSyncOutbox.test.ts
         run: npm run test:cloud
 
       - name: Production application build
