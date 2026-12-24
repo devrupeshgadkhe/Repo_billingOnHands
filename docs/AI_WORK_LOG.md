@@ -1,5 +1,20 @@
 # AI Development Work Log
 
+## 2026-12-24 — Local API session authentication and privileged-operation authorization (Windows CI pending)
+
+- Added `src/server/localApiAuth.ts` and `.test.ts`: HttpOnly/SameSite=Strict local session cookie, cookie parser/clear, exact public-route allowlist and live-session gate. Added single-token revocation and cookie token extraction to `LocalSessionStore`.
+- Server-wide gate now protects local business API routes after install setup. QR table menu/order and health/version remain explicit public exceptions; login/setup/device-pairing and existing separately guarded user/device routes retain their dedicated flow.
+- Login now sets the cookie; existing localStorage bearer sessions are exchanged at startup; logout revokes the current token. Frontend no longer fetches full business data before authentication. Password hashes are redacted from `/api/db`.
+- Added owner/admin gates to backup export/list/config/trigger/download/restore, reset/hard-reset, business/vertical changes, settings, migration import, manual loyalty adjustment and Munimji writes. Public first-run setup refuses to replace existing data or replace existing owner credentials.
+- Electron smoke now tests anonymous 401s, employee 403s on owner-only actions, public-registration closure, password-hash redaction, first-run preservation and authenticated backup/restore. Windows workflow explicitly includes `localApiAuth.test.ts`.
+- Main implementation commits include `4a927301c5df7924a796508d753a5a53dbbbd5fe`, `783c2b097fdbb68252602295a6cc4efca7621b29`, `b82c72dcbbb44a8a042a00da1df8e88179f5126e`, `ec9b2f3476cdcf95f028080f3a7e025f3e58953b`, `bc55a6d103a230aaac9f731ececa17255790b856`, and latest smoke source `9d3285e9930b4fede7ef4b79059b711de1f8968`.
+- Cloud Frontend Run #360 (`51538697851`) SUCCESS, all 15 steps on source `9d3285e9930b4fede7ef4b79059b711de1f72179`.
+- Windows Run #555 (`51538339883`) refreshed to source `9d3285e...` (confirmed by auto-version commit `4cff021b053c8ffd5285167681d364e1bce9a116` parent). Local security tests, TypeScript, Web/API build and icons passed; Windows packaging remained in progress at last poll. Electron smoke/release not yet verified. Windows Run #557 (`51538698060`) pending on same source.
+- Auto-version commit `4cff021b053c8ffd5285167681d364e1bce9a116` sets v1.1.268; live main at last reconciliation was that SHA.
+- Readiness unchanged pending full Windows acceptance: Local 70%, Cloud 55%, LAN 0%, operations 30%, client delivery 63%, overall 50%. Fine-grained employee capability authorization remains next.
+- No production database/schema/customer data, Supabase/Vercel deployment, secret rotation or LAN exposure changed. JSON default, SQLite opt-in, LAN loopback-only. Quotations not touched.
+
+
 
 ## 2026-12-24 — SQLite all-mode serialization and installer data-retention acceptance (Windows CI pending)
 
