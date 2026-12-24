@@ -237,13 +237,20 @@ async function writeDiagnostics(page, failed) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: "add a test item" })
       });
+      const munimjiStatus = await fetch("/api/munimji/status");
+      const munimjiKeyTest = await fetch("/api/munimji/test-keys", { method: "POST" });
+      const aiSignature = await fetch("/api/ai/engine-signature");
+      const aiQuota = await fetch("/api/ai/quota-status");
+      const serverInfo = await fetch("/api/server-info");
       return {
         db: db.status, reset: reset.status, backup: backup.status, restore: restore.status,
         loyaltyAdjustment: loyaltyAdjustment.status, aiWrite: aiWrite.status,
-        munimjiProcess: munimjiProcess.status
+        munimjiProcess: munimjiProcess.status, munimjiStatus: munimjiStatus.status,
+        munimjiKeyTest: munimjiKeyTest.status, aiSignature: aiSignature.status,
+        aiQuota: aiQuota.status, serverInfo: serverInfo.status
       };
     });
-    assert.deepEqual(cashierAuthorization, { db: 200, reset: 403, backup: 403, restore: 403, loyaltyAdjustment: 403, aiWrite: 403, munimjiProcess: 403 },
+    assert.deepEqual(cashierAuthorization, { db: 200, reset: 403, backup: 403, restore: 403, loyaltyAdjustment: 403, aiWrite: 403, munimjiProcess: 403, munimjiStatus: 403, munimjiKeyTest: 403, aiSignature: 403, aiQuota: 403, serverInfo: 403 },
       "Employee sessions may access the local app but must not reset, export or restore store data.");
 
     const limitedBootstrap = await page.evaluate(async () => {
