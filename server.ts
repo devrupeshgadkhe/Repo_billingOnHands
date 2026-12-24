@@ -2320,6 +2320,16 @@ app.post("/api/install/setup", (req, res) => {
     }
 
     const existingDb = readDb();
+    if (computeHasExistingData(existingDb) && setupMode !== "keep_existing") {
+      return res.status(409).json({
+        error: "Existing business data must be preserved during first-run setup. Use an authenticated owner maintenance workflow for sample-data replacement or reset."
+      });
+    }
+    if ((existingDb.users || []).length > 0 && customUsername) {
+      return res.status(403).json({
+        error: "Existing owner credentials cannot be replaced during public first-run setup. Sign in and update the owner account from Access Control."
+      });
+    }
     let targetDb: DatabaseState;
 
     if (setupMode === "keep_existing" && computeHasExistingData(existingDb)) {
