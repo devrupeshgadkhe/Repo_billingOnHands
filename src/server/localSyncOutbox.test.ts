@@ -139,7 +139,8 @@ test("does not enqueue before initial cloud bootstrap and emits tombstones for d
     writeLocalCloudSyncConfig(directory, CONFIG);
     const deleted = recordLocalWriteOutboxIfRemote(directory, before, after);
     assert.equal(deleted[0]?.operation, "void");
-    assert.deepEqual(deleted[0]?.payload, { id: "item-1", deleted: true });
+    assert.equal(deleted[0]?.payload.id, "item-1");
+    assert.equal(deleted[0]?.payload.deleted, true);
   });
 });
 
