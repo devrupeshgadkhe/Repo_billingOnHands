@@ -394,3 +394,53 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Next: authenticated secondary-device snapshot download, local staging/restore with a pre-restore backup, and replay/conflict tests. Keep automatic live apply disabled until stock/accounting invariants are defined and tested.
 - Readiness unchanged: Local 70%, Cloud 55%, LAN 0%, Production Operations 30%, Client Delivery 63%, Overall 50%. Do not inflate readiness by +5% per commit; this batch is a verified safety guard, not complete multi-device restore capability.
 
+
+
+## 2026-12-24 — Authenticated secondary-device Cloud snapshot restore
+
+**Repository/branch:** `devrupeshgadkhe/Repo_billingOnHands` / `main`.
+
+**Baseline and findings**
+- Re-read current handoff/work log and inspected live main, commits, Cloud sync snapshot API, PostgreSQL RLS test, local sync client, local backup/restore API, SQLite persistence and Settings UI.
+- Existing snapshot GET endpoint and local safety-backup restore route were already present; they were reused, not rebuilt. Existing inbound delta staging remains review-only.
+- Existing bootstrap protection prevents a second device from overwriting a shop snapshot. This batch completes the next missing leg: secure snapshot preview and explicit local restore.
+
+**Implementation**
+- Added Owner/Admin-only `POST /api/cloud-sync/snapshot-preview` with cloud CSRF/login, registered device snapshot GET, checksum verification, exact entity-count reconciliation, migration UUID validation and positive safe cursor validation.
+- Preview does not mutate local DB. It fails closed if local operational records exist or local outbox has pending/conflict/rejected entries.
+- Settings UI displays checksum/cursor/entity counts and requires an explicit danger confirmation before restore.
+- Restore uses the existing `/api/db/restore` endpoint, which writes a pre-restore safety backup before replacing JSON/SQLite state. After successful restore, a separate cursor-commit endpoint verifies exact counts and the preview's checksum/cursor.
+- Cursor commit requires a fresh authenticated preview in server memory (15-minute expiry), exact metadata match, and consumes the preview after success. Arbitrary cursor advancement without a preview returns `SNAPSHOT_PREVIEW_REQUIRED`.
+- Added SQL RLS assertion for the remote shop's own snapshot metadata (checksum, payload, sequence). No schema DDL/migration changed.
+- Settings uses the app's confirmation dialog and reloads workspace after successful restore.
+
+**Commits**
+- `e74302ba9c9e6117dfe60c3a730fe2d56a574093` — authenticated cloud snapshot preview.
+- `0ddeecd4b903c54045dc6fb058fa236a72fafb4b` — Owner/Admin gate.
+- `f69d449391c9f7472b2436908201f2d98a1c5f49` — Settings UI preview/restore.
+- `2995cec849960d380c89aed6b7dd21b00fab918f` — snapshot route and validation tests.
+- `7d26e0a6b28e75d8f971d198c611943d05d22653` — Cloud Auth CI registration.
+- `b8aca880ffb075a5b154aef328db7e6a958c3de4` — SQL snapshot RLS metadata assertion.
+- `d15833d463761a0a47484cabb76237b704c8cd3b` — Cloud Frontend CI registration.
+- `6f3b845401136f948d4332870669e1017848761a` — fresh-preview cursor-commit guard.
+- `4903cbee4dbd696e8b19c8d5b555e9220048c661` — fresh-preview cursor-commit regression test.
+- `d950a59a94e73826315347136bac0597228b22e0` — confirmation dialog and reload UX.
+- Automated app version: `1.1.298`, version commit `56a1dd3cf6ae5a0a096a0473310260ff74f7a962`.
+
+**Tests and CI**
+- Cloud Frontend #439 / run `51586681883`: SUCCESS. TypeScript; snapshot tests 6/6; Cloud API 266 total (264 passed, 0 failed, 2 existing skipped); local/cloud builds; Vercel and dedicated Cloud bundles; browser E2E 9/9.
+- Cloud Authentication PostgreSQL #622 / run `51586660085`: SUCCESS on PostgreSQL 15 and 16. Both passed schema/migration runner, RLS, cloud API suite, local sync tests, snapshot preview/cursor tests 6/6, advisory-lock concurrency, browser business E2E 9/9, desktop-to-cloud orchestration E2E and real PostgreSQL auth integration.
+- PostgreSQL Schema Draft Validation #130 / run `51586232969`: SUCCESS on PostgreSQL 15 and 16, including the SQL snapshot metadata RLS assertion.
+- Windows Electron #646 / run `51586681910`: PENDING / no job started at last check. Previous #638 / `51583435219` was SUCCESS for v1.1.297; it does not validate this latest source SHA. Do not mark current Windows release verified until #646 completes.
+- Vercel checks remain failed on both projects with `build-rate-limit`; no production deploy was attempted.
+
+**Failures/cancellations**
+- Intermediate Cloud Frontend #436 and Cloud Auth #620 completed successfully before the cursor-preview hardening; later rapid commits cancelled superseded runs #437/#438/#621. Final code is verified by #439 and #622. No tests skipped or weakened to obtain green CI.
+- Windows #643–#645 were cancelled by subsequent pushes; latest Windows run is #646.
+
+**Safety**
+- No production DB/customer data or Supabase schema/data touched; no production deployment, secret or LAN changes. SQL change was test-only. LAN remains loopback-only. Quotations untouched.
+
+**Readiness / next**
+- Evidence-based estimate: Local 70%, Cloud 60%, LAN 0%, Production Operations 30%, Client Delivery 68%, Overall 53%. This is a bounded verified improvement, not an automatic +5% per push; automatic entity apply, conflict resolution, LAN and deployment remain unverified.
+- Next: entity-specific inbound delta review/apply with immutable invoice/payment/stock invariants, conflict UX, replay protection and backup/rollback tests. Keep live auto-merge disabled until the invariants pass.
