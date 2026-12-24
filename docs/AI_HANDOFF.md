@@ -13,6 +13,8 @@
   - `39426a862589c77420da0abb9e3a07dbd9906577` — Settings UI error visibility.
   - `791c306e4551fb7730c54f5a5bfd9b360fa4d5db` — correct control-character validation.
   - `c1c2aff123459911824fa9af9750f4441639fa98` — CI registration for local queue tests.
+  - `6927a3c028ea63b835969b21a31b3e2f967ab0d7` — use lstat and reject symlink/non-regular outbox files; only ENOENT is treated as an absent queue.
+  - `85e84e55c93b6754e0644acca399a2bff69be207` — symlinked-outbox regression test.
 - Tests are authored but not yet CI-verified. Do not claim success until PR workflow completes. No DB schema/migration, production data, Supabase, LAN, or production deployment changed. LAN remains loopback-only. Quotations untouched.
 - Readiness remains unchanged until CI passes: Local 70%, Cloud 60%, LAN 0%, Production Operations 30%, Client Delivery 68%, Overall 53%. This is a safety hardening candidate, not a verified delivery capability increase.
 - Next: create a draft PR solely to trigger full Cloud Frontend Validation without merging; inspect CI results and correct any failures. After verification, decide whether a merge is safe only after ensuring the new Git-linked Vercel project cannot deploy to production without explicit approval. Then continue entity-specific inbound delta review/apply with invoice/payment/stock invariants and conflict/replay/backup tests. Keep auto-apply disabled.
