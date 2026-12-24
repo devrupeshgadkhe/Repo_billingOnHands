@@ -1,8 +1,10 @@
 <!-- Current continuation source of truth: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. -->
-## 2026-12-24 — Cloud bundle CI correction
+## 2026-12-24 — Verified backup and Cloud CI checkpoint
 
-- Current main before correction: `e570574c4b455ac541e159a512fe5c8428311205`.
-- Cloud Frontend #344 (`51531792150`) passed TypeScript, Cloud API tests, local build, Vercel bundle build and Cloud API bundle build; final syntax check failed because Vite's Vercel build cleared `dist/cloud-server.cjs`.
-- Corrected step order: Vercel build first, Cloud API bundle second, then syntax-check both artifacts. Await rerun.
-- Windows #534 (`51531205245`) still in progress; #535 pending.
-- Readiness estimate remains 63% client delivery, 50% production. No production DB/data/deploy changes.
+- Current main: `17b3843a5064e087a7c1970745e58531026e0dfc`; branch protection disabled.
+- Run #534 (`51531205245`) SUCCESS, all 20 steps. Electron backup-file download/restore, safety snapshot contents, SQLite item/party persistence and restart smoke all passed. Release v1.1.262 published with Windows installer and latest.yml.
+- Cloud Frontend Run #345 (`51532034073`) SUCCESS, all 15 steps, including Cloud API tests, Vercel bundle build, dedicated Cloud API build, syntax checks and Cloud browser E2E.
+- Run #536 (`51532034115`) is IN PROGRESS on current main. #535 was cancelled when superseded.
+- Readiness estimates: 63% controlled client delivery (local + cloud), 50% overall production readiness; Local 70%, Cloud 55%, LAN 0%, operations 30%. See `docs/PRODUCTION_READINESS_AUDIT_2026-12-24.md`.
+- No production DB/data/deployment changes. JSON default, SQLite opt-in, LAN loopback-only. Quotations complete; do not restart.
+- Next: complete #536, then all-seven-mode SQLite and installer upgrade/rollback acceptance.

@@ -63,9 +63,9 @@ The local server explicitly rejects non-loopback binding. Device pairing primiti
 | #531 `51529648431` | `c9bc8464a41c94daaf1b753d92382bb8ddf303c9` | FAILURE | 62 tests passed; TypeScript found malformed server.ts insertion |
 | #532 `51529980061` | `931eba42f86445b2da9cbdcf314afbce80898830` | FAILURE | Local tests passed; TypeScript found two unsafe test-fixture casts |
 | #533 `51530217313` | `f0c6114180f911746f6b1ff7e7f18fcc083146ee` | SUCCESS | Full 20-step Windows release workflow |
-| #534 `51531205245` | `f00f7e594e54591799fd57704aeab1d367c18409` | IN PROGRESS | Expanded Electron backup-file download/restore + safety snapshot + SQLite restart smoke |
+| #534 `51531205245` | `f00f7e594e54591799fd57704aeab1d367c18409` | SUCCESS | All 20 steps; expanded Electron backup-file download/restore, safety snapshot, SQLite restart, installer and v1.1.262 release |
 
-The two failures (#531/#532) were corrected; no tests were removed, weakened or skipped. The new Electron acceptance commit is not considered complete until #534 finishes.
+The two failures (#531/#532) were corrected; no tests were removed, weakened or skipped. Run #536 (`51532034115`) is the latest full Windows workflow on current main and is still in progress.
 
 ## Release blockers / next priorities
 

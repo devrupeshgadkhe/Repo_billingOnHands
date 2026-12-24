@@ -2,6 +2,17 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-24 — Backup Electron acceptance and Cloud CI verified
+
+- Run #534 (`51531205245`) SUCCESS, all 20 steps. Expanded Electron smoke verified uploaded-JSON restore, real app-data backup download and file restore, safety snapshot contents, SQLite item/party persistence, restart durability, installer, metadata and GitHub Release upload.
+- Published release `v1.1.262`: `BillingOnHand-Setup-1.1.262.exe` (132,294,305 bytes) and `latest.yml` both uploaded.
+- Cloud Frontend Run #345 (`51532034073`) SUCCESS, all 15 steps: TypeScript, Cloud API tests, local build, Vercel serverless build, dedicated Cloud API build, syntax checks, Chromium and Cloud browser E2E.
+- Cloud Run #344 (`51531792150`) failed because the Vite build cleared the earlier `dist/cloud-server.cjs`; step order corrected in `9a9eda57029c76dc69d9411eca339f4ab1ca086c`, and #345 passed.
+- Current main `17b3843a5064e087a7c1970745e58531026e0dfc`; Windows Run #536 (`51532034115`) is running a full verification on current main. #535 was cancelled after a newer commit superseded it.
+- Readiness audit and parity matrix updated. Estimates remain Local 70%, Cloud 55%, LAN 0%, operations 30%, client delivery 63%, overall production readiness 50%.
+- No production DB/data, Supabase migration, Vercel deployment, secret rotation or LAN exposure. JSON default, SQLite opt-in, LAN loopback-only.
+- Next: after #536, expand Single-PC SQLite acceptance across all seven business modes and installer upgrade/rollback; keep SQLite opt-in.
+
 ## 2026-12-24 — Cloud bundle CI order correction
 
 - Cloud Frontend Run #344 (`51531792150`) passed TypeScript, Cloud API tests, local build, dedicated Cloud API build and Vercel serverless bundle build, then failed the final syntax-check step because `npm run vercel-build` (Vite build) cleared `dist/cloud-server.cjs` created by the preceding Cloud API build.
