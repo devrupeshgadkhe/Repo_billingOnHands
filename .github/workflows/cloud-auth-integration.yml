@@ -31,6 +31,8 @@ on:
       - "server.ts"
       - "src/server/installSetupPolicy.ts"
       - "src/server/installSetupPolicy.test.ts"
+      - "src/server/localApiAuth.ts"
+      - "src/server/localApiAuth.test.ts"
       - "src/server/localSyncReadiness.ts"
       - "src/server/localSyncReadiness.test.ts"
       - "scripts/verify-enrollment-and-sync-e2e.ts"
