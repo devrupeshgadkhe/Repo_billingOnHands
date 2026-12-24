@@ -17,7 +17,7 @@ Purpose: durable continuation state. Read this file and the latest entry in `doc
 
 ## Latest verified checkpoint — 2026-12-24
 
-- Current live `main` HEAD: `17b3843a5064e087a7c1970745e58531026e0dfc`. Branch protection is disabled (`protected:false`).
+- Current live `main` HEAD: `2a4b589f3d894ff4312fa7bb1ee4ba070f31c06e` (latest documentation-only reconciliation commit; application source remains validated by Runs #534 and #345). Branch protection is disabled (`protected:false`).
 - Backup HTTP router batch: `c9bc8464a41c94daaf1b753d92382bb8ddf303c9`, corrected in `931eba42f86445b2da9cbdcf314afbce80898830` and `f0c6114180f911746f6b1ff7e7f18fcc083146ee`. Runs #531 (`51529648431`) and #532 (`51529980061`) failed on an insertion boundary and two test-fixture casts; both defects were corrected without weakening tests.
 - Run #533 (`51530217313`) SUCCESS, all 20 steps: local security/backup tests, TypeScript, Web/API build, Windows installer, Electron SQLite smoke, latest.yml and GitHub Release upload.
 - Run #534 (`51531205245`) SUCCESS, all 20 steps, on `f00f7e594e54591799fd57704aeab1d367c18409`. Expanded Electron smoke passed: uploaded restore safety snapshot, actual app-data backup download, backup-file restore, snapshot contents, SQLite item/party persistence and full Electron restart. GitHub Release `v1.1.262` published with `BillingOnHand-Setup-1.1.262.exe` (132,294,305 bytes) and `latest.yml`.

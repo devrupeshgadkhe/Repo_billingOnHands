@@ -2,6 +2,12 @@
 
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
+## 2026-12-24 — Documentation-only HEAD reconciliation
+
+- Updated the handoff's live main SHA to the current docs-only commit `2a4b589f3d894ff4312fa7bb1ee4ba070f31c06e`.
+- This commit changes no application source or tests. Windows Run #536 (`51532034115`) remains in progress on the immediately preceding application/workflow source; Cloud Run #345 (`51532034073`) and Windows Run #534 (`51531205245`) are SUCCESS.
+- No new CI is required for this docs-only SHA correction; commit uses `[skip ci]`. No production data/deployment changes.
+
 ## 2026-12-24 — Backup Electron acceptance and Cloud CI verified
 
 - Run #534 (`51531205245`) SUCCESS, all 20 steps. Expanded Electron smoke verified uploaded-JSON restore, real app-data backup download and file restore, safety snapshot contents, SQLite item/party persistence, restart durability, installer, metadata and GitHub Release upload.
