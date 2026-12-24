@@ -79,7 +79,7 @@ test("pre-restore safety snapshot survives a failed write and restored SQLite st
       CREATE TRIGGER reject_backup_restore
       BEFORE UPDATE ON boh_local_state
       BEGIN
-        SELECT RAISE(ABORT, "simulated restore write failure");
+        SELECT RAISE(ABORT, 'simulated restore write failure');
       END;
     `);
     assert.throws(() => first.write(restored), /simulated restore write failure/);
