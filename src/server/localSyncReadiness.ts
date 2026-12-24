@@ -753,7 +753,7 @@ function buildEntityCollectionChanges(
     const current = after.get(id);
     if (previous && current && sha256Hex(previous) === sha256Hex(current)) continue;
     if (!current) {
-      const payload = { ...previous!, id, deleted: true };
+      const payload: Record<string, unknown> = { ...previous!, id, deleted: true };
       if (["liquor_purchase", "liquor_counter_sale", "liquor_wholesale_sale", "liquor_return"].includes(entityType)) {
         const date = [payload.businessDate, payload.saleDate, payload.receiptDate, payload.purchaseDate, payload.date]
           .find(value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value));
