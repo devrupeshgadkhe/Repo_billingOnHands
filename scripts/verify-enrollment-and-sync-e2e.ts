@@ -222,7 +222,12 @@ async function main() {
       // 3. Developer Portal at /dev (strictly Developer login, no Store Owner Login tab)
       await page.goto(`${srv.url}/dev`, { waitUntil: "domcontentloaded" });
       assert.ok(page.url().includes("/cloud.html?view=dev"), "/dev should redirect to /cloud.html?view=dev");
-      await page.getByText("Developer Portal & Mode Control").waitFor({ state: "visible", timeout: 10000 });
+      try {
+        await page.getByText("Developer Portal & Mode Control").waitFor({ state: "visible", timeout: 10000 });
+      } catch {
+        const pageText = (await page.locator("body").innerText()).slice(-1600);
+        throw new Error(`Developer Portal did not render. url=${page.url()}; page=${pageText}; browserErrors=${errors.join("; ")}`);
+      }
       assert.equal(await page.getByRole("button", { name: /Store Owner Login/i }).count(), 0);
 
       // Claim first-run Developer Super-Admin credentials
