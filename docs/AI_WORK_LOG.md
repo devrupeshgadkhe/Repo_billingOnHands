@@ -599,3 +599,58 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 
 **Next**
 - Poll all relevant CI, inspect any failure logs, fix regressions without weakening tests, and update this log/handoff with exact run IDs. Do not enable entity apply until invoice/payment/stock invariants, replay protection, and rollback tests are proven.
+
+
+## 2026-12-24 — Typed entity-level Cloud outbox and version acknowledgements
+
+**Repository/branch:** `devrupeshgadkhe/Repo_billingOnHands` / `safety/outbox-corruption-guard-20261224` (Draft PR #34; code tested at `8f86a283f18453b7e833aaaef746b55de13ecc37`). Live main remains `3587791ae10f3af6df7d27075114386b54548f62`.
+
+### Implementation
+- Replaced summary-only local outbox writes with diffs between previous and next `DatabaseState` for supported entity collections. Emits typed entity payloads for business profile/settings, master records and transactional records; excludes credentials and Quotations.
+- Added version-aware local outbox records. Cloud push response includes current/accepted entity version; duplicate retries resolve the persisted version through tenant/shop-scoped `sync_inbox` to `sync_change_log` join.
+- Local outbox retains authoritative `serverVersion`, computes subsequent `baseVersion`, sends one mutation per entity per request and blocks later same-entity entries after a conflict/rejection.
+- Deletion tombstones retain original fields and business dates so Liquor Shop closed-day checks are not bypassed.
+- Local write path rolls back previous database state if outbox persistence fails; restore path suppresses echo mutations.
+- Settings API/UI exposes pending outbox counts by entity.
+- No DDL migration needed; existing PostgreSQL version/change-log and tenant/shop RLS structures are reused.
+
+### Tests
+- Added `src/server/localSyncOutbox.test.ts` with coverage for typed diffs, Quotations exclusion, version chaining, one-per-entity batching, server version persistence, missing version fail-closed, conflict blocking, pre-bootstrap queue retention, tombstone dates and duplicate IDs.
+- Extended `src/server/cloud/syncRoutes.test.ts` for applied/deduplicated/conflict version responses.
+- Updated `src/server/cloud/syncConcurrency.test.ts` for the joined idempotency/version query.
+- Updated desktop-to-cloud orchestration E2E mock to return authoritative version.
+- Registered tests in Cloud Frontend, Cloud Auth PostgreSQL, Cloud Migration Foundation and Windows Electron workflows.
+
+### Final CI (code SHA `8f86a283f18453b7e833aaaef746b55de13ecc37`)
+- Cloud Frontend Validation #493 / `51602168057`: SUCCESS, 20/20.
+- Cloud Authentication PostgreSQL Integration #676 / `51602167897`: SUCCESS, PostgreSQL 15 and 16 each 32/32.
+- PostgreSQL Schema Draft Validation #151 / `51602168034`: SUCCESS, PostgreSQL 15 and 16 each 51/51.
+- Cloud Migration Foundation Validation #339 / `51602168052`: SUCCESS, 12/12.
+- Intermediate failures and corrections:
+  - TypeScript rejected the old two-argument outbox helper call in readiness E2E; updated it to the new previous/next state contract.
+  - Advisory-lock test matched the previous unjoined inbox query; updated it to assert the joined idempotency/version query still runs after locks.
+  - Tombstone fields initially lost the original payload and the test expected exact old shape; preserved payload/date metadata and asserted required fields.
+  - Initial outbox gating skipped pre-bootstrap changes and broke enrollment E2E; removed that gate so changes are queued and pushed after bootstrap.
+  - E2E mock omitted the new authoritative version field, causing sync-now to fail closed; updated mock response with version.
+  - Cloud Migration Foundation workflow initially had duplicate `run` keys; split into separate named steps and added the appropriate path filters.
+- All failures above are fixed; final CI runs all pass. No tests were skipped or weakened.
+
+### Commits
+- `6d8255136e25ea6eef00782eef5392a039b6c8c5` typed entity diff and version-aware local outbox.
+- `161618417ac79dae733f9d2eae47d4e3da334179` local write integration and rollback.
+- `71f8a6bf7b4fd6697dbdd932e9acd57f2423a218` one-per-entity push batching and version persistence.
+- `66a7fa6c359011bc2718b6a6feb3faac7f12c2d7` authoritative Cloud version acknowledgements.
+- `eda093f5b4dd64f2ce8f03e4bb93eddcad34a7f0` Cloud version acknowledgement tests.
+- `a7a655bcfc02e5c8539e08637dabd3636f2cc0df` local typed-outbox regression suite.
+- `db3920b15946b9ff6bd53eb348abeab5bf6cb3ef` entity-wise outbox status API.
+- `1df50db26644db444807114200796c2bbace8ced` Settings entity queue summary.
+- `2080fca5f6fc9d7eafaf685ffbbd6dadf1216389`, `8780f6c975122220ccb5e207923778717b8b63cf`, `ed1d9c5c8cc43063915480d7fa4418b95b435870`, `b0c42c036eccef4d4c45feb0d81927fa36c56a40`, `2d2ccad2eaa65e8730e29c0d7c2026fda73c868b`, `1181fa9df31b182297f3cf5681e059641ea0918b`, `8f86a283f18453b7e833aaaef746b55de13ecc37` — regression corrections and E2E updates.
+- Workflow registration/fixes: `d7749c7f98a854e230b4792b5f2c80b11dedd2f6`, `2c6b3485042c3200ecccb933439ad7d17c8396b3`, `8f8f632763439775a8e7a2c166f163e8cb86d9d1`, `0b302fcea158f752ca29f81059307263befa707a`, `f3b616617cea18d2a6086279f38bf996b387586a`, `689f776dccc0b9f8c9be7a6a54920acf0459f561`.
+
+### Safety and readiness
+- No production DB/customer data, migrations/DDL, Supabase, secrets, production deployment, DNS or LAN exposure changed. LAN remains loopback-only.
+- Backup restores do not enqueue new outbound deltas. Credentials excluded. Quotations untouched.
+- Readiness estimate updated based on verified capability: Local 70%, Cloud 65%, LAN 0%, Production Operations 30%, Client Delivery 70%, Overall 55%.
+
+### Next
+- Design entity-specific inbound apply/conflict resolution only after version reconciliation, replay protection, accounting/stock invariants and rollback tests are proven. Incoming changes remain review-only.
