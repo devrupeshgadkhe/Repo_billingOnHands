@@ -1,3 +1,16 @@
+## 2026-12-24 — Cloud Sync status and RLS verification (latest CI progress)
+
+- Frontend: Cloud workspace fetches selected shop sync status and displays plan eligibility, subscription, bootstrap migration state and latest sequence. Missing response fields are rendered safely. Cloud browser E2E explicitly mocks the status contract and asserts the sync status panel.
+- API: syncRoutes.test.ts asserts 403 for a tenant and a shop without active membership.
+- PostgreSQL: tests/009_selective_cloud_sync_tests.sql checks actual billing_app_runtime RLS for remote shop visibility, cross-shop isolation, local-only tenant isolation and denied local-only writes.
+- Source/UI commits: 61f80d9bed5a9ab8955cf380ad87f62dd55a38e1; fb3ee83e1ae518061bd319b2469d7be533edeff7. SQL test corrections: 65da1dae8be2925767a03ca24641ac6b7f2d40b1; b0e140be201f569f6153ed953fc46d8a961dc71e; b5d3b6268786bf6050e3beaf922fc1a0a3d62fcc.
+- Cloud #383 (51570184333) SUCCESS; 9/9 browser E2E passed.
+- PostgreSQL Schema Draft #127 (51570245718) SUCCESS; PG15/PG16 51 steps each.
+- Cloud Auth PostgreSQL #566 (51570245614) SUCCESS; PG15/PG16 28 steps each.
+- Windows Electron #587 (51570184454) IN PROGRESS: local security/SQLite/network tests, TypeScript and Web/API build passed; installer packaging, Electron smoke and release upload pending.
+- Failed intermediate runs #124/#563, #125/#564, #126/#565 were due SQL test quote syntax, then fixture ID collision; fixes are included in #127/#566. Cloud #382 failed on incomplete test mock response; defensive UI + explicit E2E mock fixed it in #383.
+- No production schema or data changed. LAN loopback-only. Quotations not modified.
+
 ## 2026-12-24 — Cloud Sync status visibility and runtime RLS verification (CI pending)
 
 - src/cloud/cloudApi.ts exports CloudSyncStatus and getSyncStatus(); src/cloud/CloudApp.tsx displays the selected shop's remote-plan eligibility, subscription state, bootstrap migration status and latest sequence. Request cleanup prevents stale tenant/shop responses from overwriting the current selection.

@@ -1,3 +1,28 @@
+## Latest verified progress — Cloud Sync status and RLS coverage (2026-12-24; Windows CI pending)
+
+- Reconciled live main and updated the previous Cloud Sync batch. Current main HEAD at this note: e6aa202e4335e4f97222a7c264d509a12bf24715 (automated v1.1.281 version commit). The last application source/UI commit is fb3ee83e1ae518061bd319b2469d7be533edeff7; the latest SQL test fixture commit is b5d3b6268786bf6050e3beaf922fc1a0a3d62fcc.
+- Cloud workspace frontend now calls the existing authorized GET sync-status endpoint for the selected tenant/shop and shows remote-plan eligibility, subscription status, bootstrap migration state and latest sequence. The view is read-only. The client safely handles incomplete/malformed status responses and clears stale requests on selection changes.
+- Backend API test coverage now verifies sync status denies unrelated tenant and unassigned shop contexts (403). Existing local-only entitlement and remote multi-device sync tests remain intact.
+- SQL test docs/sql/tests/009_selective_cloud_sync_tests.sql now verifies actual billing_app_runtime RLS on sync_shop_watermarks: remote shop sees only its own row, cross-shop and local-only contexts see no rows, and local-only writes are denied. Fixtures use unique synthetic IDs to avoid collision with the global RLS suite. No migration/schema DDL was changed or applied.
+- Relevant commits: 61f80d9bed5a9ab8955cf380ad87f62dd55a38e1 (frontend status/API negative tests/RLS test foundation); 65da1dae8be2925767a03ca24641ac6b7f2d40b1 (initial SQL quote repair); b0e140be201f569f6153ed953fc46d8a961dc71e (named dollar quote repair); fb3ee83e1ae518061bd319b2469d7be533edeff7 (UI defensive rendering and service-centre E2E sync-status fixture/assertions); b5d3b6268786bf6050e3beaf922fc1a0a3d62fcc (unique SQL fixtures).
+- CI verified:
+  - Cloud Frontend #383 (51570184333) SUCCESS: TypeScript, developer-session tests, Cloud API tests, local/cloud production builds, Vercel/API bundles, bundle checks and browser E2E. All 9 Cloud browser tests passed, including the service-centre flow with the new sync-status UI assertion.
+  - PostgreSQL Schema Draft Validation #127 (51570245718) SUCCESS: PostgreSQL 15 and 16 each passed all 51 steps.
+  - Cloud Authentication PostgreSQL #566 (51570245614) SUCCESS: PostgreSQL 15 and 16 each passed all 28 steps, including migration runner, RLS inventory, selective cloud sync entitlement/RLS test, Cloud API tests, sync cursor/concurrency tests and browser workflows.
+  - Windows Electron #587 (51570184454) IN PROGRESS on the latest branch head refreshed by the workflow. Local SQLite/network/security tests, TypeScript, Web/API build and icon validation passed; Windows installer packaging remains in progress. Do not mark the entire batch complete until #587 completes installer, Electron SQLite smoke and release upload.
+- CI failures during development were investigated and corrected, not hidden: #124/#563 failed due malformed anonymous SQL dollar quoting; #125/#564 failed due an extra delimiter character; #126/#565 failed due fixed fixture IDs colliding with the earlier global RLS suite. #127/#566 now pass. Cloud #382 failed because an existing E2E route mock returned an incomplete sync-status object and the new UI dereferenced missing fields; the UI now handles incomplete responses and the E2E mock explicitly returns the API contract; #383 passes 9/9. Windows #580 from the prior Developer Session batch was a version-push race, superseded by #585 SUCCESS.
+- No production DB/customer data, production migration, Supabase/Vercel deployment, secrets, release channel or local persisted data changed. LAN remains loopback-only; JSON remains default; SQLite opt-in. Quotations implementation was not changed; the existing quotation regression E2E was only run as part of the normal Cloud suite.
+- Next task after Windows CI: audit Cloud Sync mutation/bootstrap DTO allowlists, payload bounds and device revocation/expiry end-to-end. Do not infer that a read-only sync status panel means full desktop-to-cloud sync delivery is complete.
+
+## Production readiness checkpoint (unchanged; estimates, not test coverage percentages)
+
+- Local Single-PC / Electron: 70%
+- Cloud SaaS: 55%
+- LAN Host/Client: 0% (loopback-only)
+- Production operations: 30%
+- Client delivery readiness: 63%
+- Overall production readiness: 50%
+
 ## Latest batch — Cloud Sync entitlement visibility and runtime RLS verification (2026-12-24; CI pending)
 
 - Baseline after the Developer Portal session batch: main 15f2a7f7061eaa6ac4f226af54aa6d45347d24e2; its verification completed: Cloud #381 (51568009253) SUCCESS (17/17 steps) and Windows Electron #585 (51568022115) SUCCESS (20/20 steps, including installer, SQLite smoke and release upload). The latest auto-version checkpoint before this batch was 91ddb71c72f52f491f4cc07d3b68bda343a8e713 (v1.1.279).
