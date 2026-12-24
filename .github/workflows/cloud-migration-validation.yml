@@ -6,6 +6,9 @@ on:
       - cloud-migration-phase1
     paths:
       - "src/server/cloud/**"
+      - "src/server/localSyncReadiness.ts"
+      - "src/server/localSyncOutbox.test.ts"
+      - "server.ts"
       - "package.json"
       - "package-lock.json"
       - "package.cloud.json"
@@ -48,8 +51,10 @@ jobs:
       - name: TypeScript lint
         run: npm run lint
 
-      - name: Cloud foundation unit tests
+      - name: Local sync outbox regression tests
         run: npx tsx --test src/server/localSyncOutbox.test.ts
+
+      - name: Cloud foundation unit tests
         run: npm run test:cloud
 
       - name: Production application build
