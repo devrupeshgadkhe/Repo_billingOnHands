@@ -873,6 +873,7 @@ export function createLocalSyncReadinessRouter(
   const cloudFetch = options.fetchImpl || fetch;
   const requireAdministration: import("express").RequestHandler =
     options.requireAdministration || ((_req, res, _next) => res.status(403).json({ error: "Owner/admin access is required." }));
+  let verifiedSnapshotPreview: (Pick<CloudSnapshotEnvelope, "sourceChecksum" | "entityCounts" | "syncSeq"> & { createdAt: number }) | null = null;
 
   router.get("/status", (_req, res) => {
     const dbDir = getDbDir();
@@ -1321,6 +1322,12 @@ export function createLocalSyncReadinessRouter(
         throw new Error(error || `Cloud snapshot download failed (HTTP ${snapshotRes.status}).`);
       }
       const snapshot = validateCloudSnapshotEnvelope(snapshotJson);
+      verifiedSnapshotPreview = {
+        sourceChecksum: snapshot.sourceChecksum,
+        entityCounts: snapshot.entityCounts,
+        syncSeq: snapshot.syncSeq,
+        createdAt: Date.now()
+      };
       res.setHeader("Cache-Control", "no-store");
       res.json(snapshot);
     } catch (error) {
@@ -1351,6 +1358,24 @@ export function createLocalSyncReadinessRouter(
       res.status(400).json({ error: "Snapshot entity counts are required." });
       return;
     }
+    const preview = verifiedSnapshotPreview;
+    const previewIsCurrent = Boolean(
+      preview &&
+      Date.now() - preview.createdAt <= 15 * 60 * 1000 &&
+      preview.sourceChecksum === body.sourceChecksum.toLowerCase() &&
+      preview.syncSeq === body.syncSeq &&
+      Object.keys(preview.entityCounts).length === Object.keys(expectedCounts).length &&
+      Object.entries(preview.entityCounts).every(([key, count]) =>
+        (expectedCounts as Record<string, unknown>)[key] === count
+      )
+    );
+    if (!previewIsCurrent) {
+      res.status(409).json({
+        error: "A fresh authenticated cloud snapshot preview is required before committing the restore cursor.",
+        code: "SNAPSHOT_PREVIEW_REQUIRED"
+      });
+      return;
+    }
     const currentCounts = computeSnapshotEntityCounts(getDb() as unknown as Record<string, unknown>);
     const expected = expectedCounts as Record<string, unknown>;
     if (Object.keys(expected).length !== Object.keys(currentCounts).length ||
@@ -1370,6 +1395,7 @@ export function createLocalSyncReadinessRouter(
       lastSyncAttemptAt: new Date().toISOString(),
       lastSyncError: null
     });
+    verifiedSnapshotPreview = null;
     res.setHeader("Cache-Control", "no-store");
     res.json({ success: true, config: sanitizeConfigForClient(next) });
   });
