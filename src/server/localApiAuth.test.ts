@@ -110,7 +110,7 @@ test("developer control-plane routes require a local owner session and their own
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Test server did not bind.");
     const base = `http://127.0.0.1:${address.port}`;
-    const ownerCookie = { Cookie: `boh_local_session=${localOwnerToken}` };
+    const ownerCookie = { cookie: `boh_local_session=${localOwnerToken}` };
 
     assert.equal((await fetch(base + "/api/enrollment/status")).status, 401);
     assert.equal((await fetch(base + "/api/enrollment/status", { headers: ownerCookie })).status, 200);
