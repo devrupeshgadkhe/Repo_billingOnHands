@@ -18,3 +18,9 @@
 - Cloud Frontend Run #364 (`51555130999`) SUCCESS, all 15 steps on source `6696ed81b13fe24b5fce7b968bb99241c3801b50`. Windows Run #564 (`51555130940`) pending behind Run #558 (`51554913876`), which is still packaging an earlier commit; latest-head Windows verification is still pending.
 - Known limitation: `GET /api/db` still returns full business data to authenticated employees; password hashes remain redacted. Do not claim data minimization is complete.
 - No production/cloud data changes or migrations. LAN remains loopback-only; Quotations not touched.
+## 2026-12-24 — Local bootstrap data minimization (CI pending)
+- Latest source fix: `3ed39cbd1570d5b51d5cf44784077c9e537917f7`; latest application batch commit before fix: `86f39ec2c6dd42fd32fae0ab5bea12195a65e1d5`.
+- `/api/db` now applies per-module view-capability projection for non-owner employees. Owner/admin keep full state; employee user directory omitted; sales/purchase invoice data, transactions, and liquor sub-ledgers are filtered; liquor purchase costs/excise license and audit logs are restricted.
+- New tests: `src/server/localDatabaseProjection.test.ts`; Electron smoke covers limited-cashier response. No frontend contract change or DB migration; persisted JSON/SQLite state untouched.
+- Windows #565 (`51557321786`) failed TypeScript because `settings` was not in permission module union; corrected in `3ed39cbd...`. Latest Windows #570 (`51557575879`) and Cloud #368 (`51557575993`) pending. Do not declare complete until both latest-head runs finish.
+- No production data/deployment/secrets changes; LAN loopback-only; Quotations untouched.
