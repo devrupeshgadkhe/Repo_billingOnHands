@@ -128,6 +128,8 @@ export default function SettingsView({
     maxDevices?: number;
     entitlementSource?: string;
     outboxPendingCount: number;
+    inboxPendingCount?: number;
+    inboxTotalCount?: number;
     validation?: {
       ready: boolean;
       blockers: string[];
@@ -3408,7 +3410,7 @@ export default function SettingsView({
                     <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 leading-relaxed space-y-1">
                       <div>
                         {cloudSyncStatus.cloudSyncEnabled
-                          ? `Remote sync entitlement is active (${cloudSyncStatus.outboxPendingCount} queued local update(s), last synced seq: ${cloudSyncStatus.lastSyncedSeq ?? 0}).`
+                          ? `Remote sync entitlement is active (${cloudSyncStatus.outboxPendingCount} queued local update(s), ${cloudSyncStatus.inboxPendingCount ?? 0} incoming update(s) staged for review, cloud cursor: ${cloudSyncStatus.lastSyncedSeq ?? 0}).`
                           : "Your business runs on the Local Database Only tier. Zero operational records are stored on cloud servers unless your provider activates a Remote Cloud License."}
                       </div>
                       <div className="text-[10px] text-slate-500">
@@ -3594,7 +3596,7 @@ export default function SettingsView({
                                 setShowCloudPushAuth(false);
                                 await loadCloudSyncStatus();
                                 setCloudSyncMsg({
-                                  text: `Cloud sync finished: ${d.bootstrapped ? "initial bootstrap completed, " : ""}${d.syncedCount ?? 0} queued change(s) pushed.`
+                                  text: `Cloud sync finished: ${d.bootstrapped ? "initial bootstrap completed, " : ""}${d.syncedCount ?? 0} local change(s) pushed, ${d.pulledCount ?? 0} remote change(s) staged for review (${d.inboxPendingCount ?? 0} awaiting review).${d.pullHasMore ? " More remote changes remain; run sync again to continue." : ""}`
                                 });
                               } catch (err: any) {
                                 await loadCloudSyncStatus();
