@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Router } from "express";
@@ -1875,7 +1875,8 @@ export function createLocalSyncReadinessRouter(
       let rejectedCount = 0;
 
       if (pending.length > 0) {
-        const batch = pending.slice(0, 100);
+        // One mutation per entity per request; later edits cannot leapfrog a conflict.
+        const batch = selectLocalOutboxBatch(outbox, 100);
         const pushRes = await fetch(
           `${baseUrl}/api/v2/tenants/${config.tenantId}/shops/${config.shopId}/sync/push`,
           {
@@ -1904,26 +1905,19 @@ export function createLocalSyncReadinessRouter(
             status: "applied" | "conflict" | "rejected" | "deduplicated";
             syncSeq: number | null;
             errorCode: string | null;
+            version?: number | null;
           }>;
         };
         if (!pushRes.ok) {
           throw new Error(pushJson.error || `Outbox push failed (HTTP ${pushRes.status}).`);
         }
-        const resultById = new Map((pushJson.results || []).map(r => [r.mutationId, r]));
-        const updatedOutbox = outbox.map(entry => {
-          const r = resultById.get(entry.mutationId);
-          if (!r) return entry;
-          if (r.status === "applied" || r.status === "deduplicated") {
-            syncedCount++;
-            return { ...entry, status: "synced" as const, syncSeq: r.syncSeq, errorCode: null };
-          }
-          if (r.status === "conflict") {
-            conflictCount++;
-            return { ...entry, status: "conflict" as const, syncSeq: r.syncSeq, errorCode: r.errorCode };
-          }
-          rejectedCount++;
-          return { ...entry, status: "rejected" as const, syncSeq: r.syncSeq, errorCode: r.errorCode };
-        });
+        const results = pushJson.results || [];
+        for (const result of results) {
+          if (result.status === "applied" || result.status === "deduplicated") syncedCount++;
+          else if (result.status === "conflict") conflictCount++;
+          else rejectedCount++;
+        }
+        const updatedOutbox = applyLocalOutboxPushResults(outbox, results);
         writeLocalOutbox(dbDir, updatedOutbox);
       }
 
