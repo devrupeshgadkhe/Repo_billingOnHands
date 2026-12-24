@@ -210,6 +210,14 @@ async function main() {
       const storeSession = await page.evaluate(() => localStorage.getItem("billingonhand_session"));
       const parsedSession = JSON.parse(storeSession || "{}") as { token?: string };
       ownerSessionHeaders = { Authorization: `Bearer ${parsedSession.token || ""}` };
+      if (!parsedSession.token) throw new Error("The local owner session token was not persisted after login.");
+      await page.context().addCookies([{
+        name: "boh_local_session",
+        value: parsedSession.token,
+        url: srv.url,
+        httpOnly: true,
+        sameSite: "Strict"
+      }]);
       const ownerBypassTry = await fetch(`${srv.url}/api/developer/customers`, {
         headers: { Authorization: `Bearer ${parsedSession.token || ""}` }
       });
