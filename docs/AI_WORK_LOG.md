@@ -536,3 +536,9 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 
 **Next**
 - After verification, continue read-only entity-specific inbound delta review/validation; keep live apply disabled until invoice/payment/stock accounting invariants and replay/rollback tests are proven.
+
+
+**CI failure investigated and corrected**
+- Cloud Frontend #461 / `51590596325` failed at the oversized inbox test. The new reader raised a size-limit error inside a try/catch that converted it into a generic unreadable-file error. Moved lstat/size validation outside the read catch so the explicit safety-limit error is preserved.
+- Commit: `3db13e681ce862c8db4a3eb677ae9e04fbd83797`.
+- 22/23 local sync readiness tests passed in #461; the one failing assertion was corrected. All later sidecar backup tests were skipped by the workflow after this early failure. Cloud Auth #644 / `51590596237` was cancelled by subsequent pushes. Full rerun pending on latest head.
