@@ -1,3 +1,14 @@
+## Latest batch — Developer Portal session expiry and revocation (2026-12-24; CI pending)
+
+- Previous Cloud Sync / Developer bootstrap authorization batch verified: Cloud #376 (`51563865489`) SUCCESS and Windows Electron #579 (`51563865453`) SUCCESS on source `ac052672ad1892072a9b0bea22f767f211e031a1`; Windows installer, Electron SQLite smoke and release upload passed; Cloud browser E2E passed.
+- Root cause found in `cloudEnrollmentRouter.ts`: in-memory 12-hour session map was bypassed by stateless signed-token verification when the token was not in the map. This undermined revocation and allowed previously issued tokens to remain valid after a server restart.
+- Implemented process-bound `DeveloperSessionStore`, strict active-registry-only authorization, exact expiry enforcement, expired-record pruning, single-token revoke, and `POST /api/enrollment/logout`. Developer Portal UI Sign Out now invokes server revocation and clears in-memory state. A process restart intentionally invalidates all outstanding developer sessions.
+- Added `developerSessionStore.test.ts` covering active tokens, exact expiry boundary, one-token revocation, invalid issuance and pruning. Registered the test in Cloud and Windows workflows.
+- Commits: `061d0730f7bb3a6ba95ab68992a6513e42527336`, `8c6b9638b46685416eb0e382ecf6efd48429fef2`, `cc5ff91ba0081ed0e4b3d1a51f2f38a5cb297fb3`, `353146e78499efa43d0b26d30c3e82672c7f90fe`, `2e81c060cc86e5a6281b229b94f782299bfc1406`, `15f2a7f7061eaa6ac4f226af54aa6d45347d24e2`.
+- Latest main HEAD before docs reconciliation: `15f2a7f7061eaa6ac4f226af54aa6d45347d24e2`. Cloud #377 (`51568009253`) QUEUED; Windows #580 (`51568022115`) PENDING. These runs cover the current batch; no success claim until both complete. Intermediate runs cancelled by newer pushes are superseded, not failures.
+- No DB/schema migration or production DB/customer data change. No cloud deployment, secret or release-channel change. LAN loopback-only; JSON default, SQLite opt-in; Quotations untouched.
+- Next: complete CI, then audit Cloud Sync v2 tenant/shop authorization, migration 016/017 RLS and capability boundaries with integration tests. Production migrations remain approval-gated.
+
 ## Latest batch — cloud sync and developer bootstrap authorization (2026-12-24; CI pending)
 
 - Re-read this handoff/work log and reconciled live `main`: HEAD before this batch was `8108d768345fae2ab498f1beac8f044ab48951cd` (automated version-only v1.1.276 commit; its source parent is `d5142ba5cf8fe26708ed1883d3a1efd940b69318`). The previous diagnostics/LAN discovery batch is now CI-verified: Cloud #372 (`51559959094`) SUCCESS and Windows #574 (`51559959045`) SUCCESS, including installer, Electron SQLite smoke and release upload.
