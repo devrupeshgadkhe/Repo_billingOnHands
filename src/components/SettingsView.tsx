@@ -108,6 +108,7 @@ export default function SettingsView({
   const [detectedPrinters, setDetectedPrinters] = useState<Array<{ name: string; displayName?: string; isDefault?: boolean }>>([]);
   const [newStationName, setNewStationName] = useState("");
   const [lanInfo, setLanInfo] = useState<{ lanUrls: string[]; localUrl: string; allowLanWaiterAccess: boolean; isDesktopEnv: boolean } | null>(null);
+  const [cloudSyncStatusError, setCloudSyncStatusError] = useState<string | null>(null);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<{
     clientId: string;
     deviceId: string;
@@ -159,11 +160,20 @@ export default function SettingsView({
     if (!canManageCloudSync) return;
     try {
       const r = await fetch("/api/cloud-sync/status");
+      const d = await r.json().catch(() => ({}));
       if (r.ok) {
-        const d = await r.json();
+        setCloudSyncStatusError(null);
         setCloudSyncStatus(d);
+      } else {
+        setCloudSyncStatus(null);
+        setCloudSyncStatusError(
+          typeof d?.error === "string" ? d.error : "Cloud sync status is unavailable. Local sync queues must be checked before continuing."
+        );
       }
-    } catch {}
+    } catch {
+      setCloudSyncStatus(null);
+      setCloudSyncStatusError("Unable to read local cloud sync status. Do not restore or sync until the local queue can be verified.");
+    }
   };
 
   useEffect(() => {
@@ -3394,6 +3404,12 @@ export default function SettingsView({
                     {cloudSyncStatus?.cloudSyncEnabled ? "Remote Cloud Plan" : "Local Database Only"}
                   </span>
                 </div>
+
+                {cloudSyncStatusError && (
+                  <div role="alert" className="mb-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+                    {cloudSyncStatusError}
+                  </div>
+                )}
 
                 {cloudSyncStatus && (
                   <div className="space-y-3 text-xs">
