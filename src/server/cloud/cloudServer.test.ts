@@ -140,7 +140,7 @@ test("cloud sync endpoints have isolated request size limits", async () => {
 
     const bootstrap = await fetch(baseUrl + `/api/v2/tenants/${tenantId}/shops/${shopId}/sync/bootstrap`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "https://app.example.test", Cookie: "__Host-boh_csrf=" + "b".repeat(43), "X-CSRF-Token": "b".repeat(43) },
       body: JSON.stringify({ snapshot: { legacyNotes: "x".repeat(1_100_000) } })
     });
     assert.equal(bootstrap.status, 401, "a 1.1 MB bootstrap body must reach session authorization under the 50 MB endpoint limit");
