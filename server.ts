@@ -42,6 +42,7 @@ import { createLocalDeviceRouter } from "./src/server/localDeviceRouter.js";
 import { createLocalBackupSnapshot } from "./src/server/localBackupStore.js";
 import { createLocalBackupRouter } from "./src/server/localBackupRouter.js";
 import { createLocalApiAuthenticationGate, clearLocalSessionCookie, readLocalSessionCookie, setLocalSessionCookie } from "./src/server/localApiAuth.js";
+import { createLocalModulePermissionGate } from "./src/server/localModulePermissions.js";
 
 
 const app = express();
@@ -155,7 +156,7 @@ function requireLocalSession(req: express.Request, res: express.Response, next: 
   if (!sessionUser) return res.status(401).json({ error: "A valid local session is required." });
   const actor = readDb().users?.find((user) => user.username.toLowerCase() === sessionUser.username);
   if (!actor) return res.status(401).json({ error: "The local session no longer belongs to an active user." });
-  res.locals.localSessionUser = { ...actor, role: String(actor.role).toLowerCase(), ...(sessionUser.deviceId ? { deviceId: sessionUser.deviceId } : {}) };
+  res.locals.localSessionUser = { ...actor, role: String(actor.role).toLowerCase(), permissions: actor.permissions || getDefaultPermissionsFor(String(actor.role).toLowerCase()), ...(sessionUser.deviceId ? { deviceId: sessionUser.deviceId } : {}) };
   res.locals.localSessionToken = token;
   next();
 }
@@ -2465,6 +2466,11 @@ app.post("/api/install/setup", (req, res) => {
 // All business APIs require a live local session. Only QR ordering and health/version
 // remain public; first-run setup and authentication routes are registered above.
 app.use("/api", createLocalApiAuthenticationGate(requireLocalSession));
+// Enforce the employee module/action matrix on every mapped business API route.
+// Owner/admin remain unrestricted; unknown paths retain the session gate until explicitly classified.
+app.use("/api", createLocalModulePermissionGate((invoiceId) =>
+  readDb().invoices?.find((invoice) => invoice.id === invoiceId)?.type
+));
 
 // Get full Database State (with installation lock metadata enforced)
 app.get("/api/db", (req, res) => {
