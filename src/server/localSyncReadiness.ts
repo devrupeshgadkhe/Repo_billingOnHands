@@ -811,6 +811,7 @@ export function createLocalSyncReadinessRouter(
   options: LocalSyncReadinessOptions = {}
 ) {
   const router = Router();
+  let syncInProgress = false;
 
   const sanitizeConfigForClient = (config: LocalCloudSyncConfig) => {
     const { entitlementSig: _omitted, ...safeConfig } = config;
@@ -1216,6 +1217,15 @@ export function createLocalSyncReadinessRouter(
       return;
     }
 
+    if (syncInProgress) {
+      res.status(409).json({
+        error: "A cloud sync is already running on this local installation. Wait for it to finish before retrying.",
+        code: "SYNC_ALREADY_RUNNING"
+      });
+      return;
+    }
+    syncInProgress = true;
+
     const syncOrigin = new URL(baseUrl).origin;
     const cookieJar = new Map<string, string>();
     const attemptTime = new Date().toISOString();
@@ -1475,6 +1485,8 @@ export function createLocalSyncReadinessRouter(
         lastSyncError: msg
       });
       res.status(502).json({ error: msg });
+    } finally {
+      syncInProgress = false;
     }
   });
 
