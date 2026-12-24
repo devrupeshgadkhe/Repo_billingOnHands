@@ -153,10 +153,24 @@ test("requires local Owner/Admin authorization for snapshot preview", async () =
   }, { authorize: false });
 });
 
-test("commits restored cursor only when the local database matches verified snapshot counts", async () => {
+test("commits restored cursor only after a fresh authenticated preview and matching local entity counts", async () => {
   const snapshot = { business: { name: "Remote Shop" }, items: [{ id: "i1" }], parties: [], invoices: [] };
   const envelope = createEnvelope(snapshot);
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/api/auth/csrf")) return new Response(JSON.stringify({ csrfToken: "csrf-1" }), { status: 200 });
+    if (url.endsWith("/api/auth/login")) return new Response(JSON.stringify({ csrfToken: "csrf-2" }), { status: 200 });
+    if (url.includes("/sync/snapshot?")) return new Response(JSON.stringify(envelope), { status: 200 });
+    return new Response(JSON.stringify({ error: "Unexpected cloud request." }), { status: 500 });
+  };
   await withRouter(async (baseUrl, directory, state) => {
+    const preview = await fetch(`${baseUrl}/snapshot-preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "owner@example.test", password: "test-password" })
+    });
+    assert.equal(preview.status, 200);
+
     const mismatch = await fetch(`${baseUrl}/snapshot-restore-complete`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -176,5 +190,19 @@ test("commits restored cursor only when the local database matches verified snap
     assert.equal(config.lastSyncedSeq, 42);
     assert.equal(config.lastBootstrapChecksum, envelope.sourceChecksum);
     assert.ok(config.lastBootstrapAt);
+  }, { fetchImpl });
+});
+
+test("cannot advance the cloud cursor without a fresh authenticated snapshot preview", async () => {
+  const snapshot = { business: { name: "Remote Shop" }, items: [], parties: [], invoices: [] };
+  const envelope = createEnvelope(snapshot);
+  await withRouter(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/snapshot-restore-complete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sourceChecksum: envelope.sourceChecksum, entityCounts: envelope.entityCounts, syncSeq: envelope.syncSeq })
+    });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "SNAPSHOT_PREVIEW_REQUIRED");
   });
 });
