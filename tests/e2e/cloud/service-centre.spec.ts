@@ -17,6 +17,7 @@ test("creates a flexible service job, posts its GST invoice and manages warranty
  await page.route("**/api/context/tenants/"+tenantId+"/shops",route=>route.fulfill({json:{shops:[{shop_id:shopId,shop_name:"Service E2E Shop",shop_code:"SC-E2E",business_type:"service_center",operation_mode:"retail",currency_code:"INR",shop_role:"shop_owner"}]}}));
  await page.route("**/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/**",async route=>{
   const path=new URL(route.request().url()).pathname,method=route.request().method();
+  if(path.endsWith("/sync/status")&&method==="GET")return route.fulfill({json:{clientId:"BOH-SERVICE-E2E",tenantId,shopId,planTier:"remote",cloudSyncEnabled:true,subscriptionStatus:"active",eligibleForCloudSync:true,migrationStatus:"completed",expiresAt:null,initialMigratedAt:"2026-12-24T00:00:00.000Z",latestSeq:12,lastBootstrapAt:"2026-12-24T00:00:00.000Z"}});
   if(path.endsWith("/items")&&method==="GET")return route.fulfill({json:{items:[{id:partId,name:"Replacement Display",baseUnit:"pcs",salePrice:"100.00",gstRate:"5.000",trackStock:true}]}});
   if(path.endsWith("/parties")&&method==="GET")return route.fulfill({json:{items:[{id:customerId,name:"Test Customer",partyType:"customer"}],total:1}});
   if(path.endsWith("/godowns")&&method==="GET")return route.fulfill({json:{items:[{id:godownId,name:"Main Store"}]}});
@@ -36,6 +37,9 @@ test("creates a flexible service job, posts its GST invoice and manages warranty
  });
  await page.goto("/cloud.html");
  await expect(page.getByRole("heading",{name:"Service E2E Shop"})).toBeVisible();
+ await expect(page.getByText("Cloud Sync · Remote sync eligible")).toBeVisible();
+ await expect(page.getByText(/Latest change sequence: 12/)).toBeVisible();
+ await expect(page.getByRole("navigation").getByRole("button",{name:"Service Centre"})).toBeVisible();
  await page.getByRole("navigation").getByRole("button",{name:"Service Centre"}).click();
  await page.getByRole("button",{name:/New job card/}).click();
  await page.getByLabel("Job card number").fill("SC-E2E-001");
