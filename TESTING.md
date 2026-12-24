@@ -1,9 +1,11 @@
 <!-- Current verification ledger: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. -->
-## 2026-12-24 — SQLite registered-mode acceptance; Windows CI pending
+## 2026-12-24 — Local API authentication and privileged-operation tests (Windows CI pending)
 
-- New test suite covers JSON import, write/reopen and record preservation for every mode in the live `BUSINESS_TYPES` registry (11 modes); also tests simulated app upgrade/rollback persistence and static installer data-retention configuration.
-- Windows Run #537 (`51533417331`) initially failed on JSON fixture shape; Cloud Run #346 (`51533417186`) initially failed TypeScript fixture typing. Both defects were corrected; no tests weakened or skipped.
-- Cloud Frontend Run #348 (`51533647426`) SUCCESS, all 15 steps: TypeScript, Cloud API tests, local/cloud builds, Vercel and Cloud API bundles, syntax checks and browser E2E.
-- Windows Run #538 (`51533544318`) passed SQLite/local security tests, TypeScript and Web/API build; installer packaging was still in progress at last poll. Windows Run #539 (`51533647244`) pending for corrected source. Full Windows/Electron acceptance remains unverified.
-- Prior Windows Run #536 (`51532034115`) SUCCESS, all 20 steps; prior Cloud Run #345 (`51532034073`) SUCCESS, all 15 steps.
-- No tests weakened/skipped. No production DB/data/deployment changes. SQLite opt-in, JSON default, LAN loopback-only.
+- Added local API auth tests for cookie parsing/attributes, exact public allowlist, unauthenticated business API denial and valid bearer/cookie session acceptance.
+- Added local session single-token revocation tests; added backup-router tests proving denied export/restore requests do not write active state.
+- Electron smoke covers first-run setup data-preservation guard; anonymous `/api/db`, backup, restore and reset return 401; public registration is closed after owner exists; employee sessions cannot reset/export/restore or execute manual loyalty/AI write operations; `/api/db` does not disclose password hashes; owner backup/restore path remains usable.
+- Windows workflow local security step explicitly includes `src/server/localApiAuth.test.ts`.
+- Cloud Frontend Run #360 (`51538697851`) SUCCESS, all 15 steps on source `9d3285e9930b4fede7ef4b79059b711de1f72179`: TypeScript, Cloud API tests, local/cloud builds, both bundles, syntax checks and browser E2E.
+- Windows Run #555 (`51538339883`) refreshed to latest source `9d3285e...`; local security tests, TypeScript, Web/API build and icon checks passed. Windows executable packaging still in progress; Electron smoke and release steps pending. Run #557 (`51538698060`) pending.
+- Superseded Windows runs #551–#554 and #556 cancelled by newer commits; no failing assertions were reported in the current runs.
+- No tests weakened/skipped. No production DB/data/deployment changes. LAN loopback-only; Quotations not touched.
