@@ -23,7 +23,7 @@ export function createLocalBackupRouter(deps: LocalBackupRouterDependencies): ex
   const router = express.Router();
   const createSnapshot = deps.createSnapshot || createLocalBackupSnapshot;
   const readSnapshot = deps.readSnapshot || readLocalBackupSnapshot;
-  const requireAdministration = deps.requireAdministration || ((_req, _res, next) => next());
+  const requireAdministration: express.RequestHandler = deps.requireAdministration || ((_req, _res, next) => next());
 
   router.get("/backups/download/:filename", requireAdministration, (req, res) => {
     const { filename } = req.params;
