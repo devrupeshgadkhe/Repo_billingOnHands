@@ -1,3 +1,13 @@
+## 2026-12-24 — Developer Portal session expiry and revocation (CI pending)
+
+- `src/server/developerSessionStore.test.ts` covers active-token resolution, expiry at the exact boundary, single-session revocation without affecting other sessions, invalid issuance and expired-session pruning.
+- `src/server/cloudEnrollmentRouter.ts` now requires a token to exist in the active process registry; stateless signature fallback was removed. `POST /api/enrollment/logout` revokes the supplied developer bearer token. A process restart invalidates all outstanding developer sessions.
+- `src/cloud/CloudEnrollment.tsx` Sign Out invokes the logout endpoint and clears local in-memory developer state.
+- CI registration: Cloud workflow step runs `npx tsx --test src/server/developerSessionStore.test.ts`; Windows Electron local security test list includes the same file.
+- Source commits: `061d0730f7bb3a6ba95ab68992a6513e42527336`, `8c6b9638b46685416eb0e382ecf6efd48429fef2`, `cc5ff91ba0081ed0e4b3d1a51f2f38a5cb297fb3`, `353146e78499efa43d0b26d30c3e82672c7f90fe`; CI commits: `2e81c060cc86e5a6281b229b94f782299bfc1406`, `15f2a7f7061eaa6ac4f226af54aa6d45347d24e2`.
+- Cloud #377 (`51568009253`) QUEUED on `2e81c060...`; Windows #580 (`51568022115`) PENDING on `15f2a7f...`. Wait for both before claiming verification. Prior batch Cloud #376 (`51563865489`) and Windows #579 (`51563865453`) SUCCESS.
+- No database migration, production DB/customer data, cloud deployment or secrets changed. LAN remains loopback-only. Quotations untouched.
+
 ## 2026-12-24 — Cloud Sync and Developer Portal employee authorization (CI pending)
 
 - Unit tests in `src/server/localModulePermissions.test.ts` assert all 9 local Cloud Sync routes and Developer Portal status/claim/unlock routes are Owner/Admin-only; Manager/Cashier denied even with Settings view/create/update.
