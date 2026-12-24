@@ -251,7 +251,7 @@ export function createSyncRouter(pool: CloudPgPool) {
           return;
         }
         if (!/^[a-z][a-z0-9_.-]{0,79}$/.test(entityType) ||
-            !entityId || entityId.length > 120 || /[\\u0000-\\u001f\\u007f]/.test(entityId)) {
+            !entityId || entityId.length > 120 || /[\u0000-\u001f\u007f]/.test(entityId)) {
           res.status(400).json({ error: `Mutation at index ${i} needs valid entityType and entityId.` });
           return;
         }
