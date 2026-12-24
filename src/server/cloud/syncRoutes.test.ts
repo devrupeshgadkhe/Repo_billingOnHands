@@ -774,3 +774,66 @@ test("privileged provisioning rejects local tier and transitions clientId subscr
   });
   assert.ok(executedSql.some(s => s.includes("UPDATE public.tenant_subscriptions")));
 });
+
+
+test("sync routes reject excessive bootstrap nesting and mutation payload structure", async () => {
+  const state = createInitialState();
+  await withTestSyncServer(state, async baseUrl => {
+    const snapshot: Record<string, unknown> = {};
+    let cursor = snapshot;
+    for (let index = 0; index < 45; index += 1) {
+      const child: Record<string, unknown> = {};
+      cursor.child = child;
+      cursor = child;
+    }
+    const bootstrapRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/bootstrap`, {
+      method: "POST",
+      headers: { ...cookieHeaders, "Idempotency-Key": "boot-deep-snapshot-0001" },
+      body: JSON.stringify({ clientId: CLIENT_ID, deviceId: "DEV-DEEP-SNAPSHOT", snapshot })
+    });
+    assert.equal(bootstrapRes.status, 400);
+    assert.equal((await bootstrapRes.json() as Record<string, unknown>).code, "INVALID_SNAPSHOT_SHAPE");
+    assert.equal(state.snapshots.length, 0);
+
+    const deepPayload: Record<string, unknown> = {};
+    let payloadCursor = deepPayload;
+    for (let index = 0; index < 28; index += 1) {
+      const child: Record<string, unknown> = {};
+      payloadCursor.child = child;
+      payloadCursor = child;
+    }
+    const pushRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/push`, {
+      method: "POST",
+      headers: cookieHeaders,
+      body: JSON.stringify({
+        clientId: CLIENT_ID,
+        deviceId: "DEV-BOUNDED-PUSH",
+        mutations: [{ mutationId: "mutation-deep-payload-0001", entityType: "item", entityId: "item-1", operation: "upsert", payload: deepPayload }]
+      })
+    });
+    assert.equal(pushRes.status, 400);
+    assert.equal((await pushRes.json() as Record<string, unknown>).code, "INVALID_SYNC_PAYLOAD");
+    assert.equal(state.inbox.size, 0);
+  });
+});
+
+test("sync push enforces strict mutation DTO fields before database writes", async () => {
+  const invalidMutations = [
+    { mutationId: "mutation-invalid-entity-0001", entityType: "ITEM", entityId: "item-1", operation: "upsert", payload: { name: "Item" } },
+    { mutationId: "mutation-invalid-version-0001", entityType: "item", entityId: "item-1", operation: "upsert", baseVersion: "2", payload: { name: "Item" } },
+    { mutationId: "mutation-invalid-time-0001", entityType: "item", entityId: "item-1", operation: "upsert", clientTimestamp: "yesterday", payload: { name: "Item" } }
+  ];
+  for (const mutation of invalidMutations) {
+    const state = createInitialState();
+    await withTestSyncServer(state, async baseUrl => {
+      const response = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/push`, {
+        method: "POST",
+        headers: cookieHeaders,
+        body: JSON.stringify({ clientId: CLIENT_ID, deviceId: "DEV-STRICT-DTO", mutations: [mutation] })
+      });
+      assert.equal(response.status, 400);
+      assert.equal(state.inbox.size, 0);
+      assert.equal(state.changeLog.length, 0);
+    });
+  }
+});
