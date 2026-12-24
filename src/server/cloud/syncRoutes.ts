@@ -158,7 +158,7 @@ export function createSyncRouter(pool: CloudPgPool) {
       const expectedCounts = body.expectedCounts as Record<string, number> | undefined;
       if (body.sourceChecksum !== undefined && body.sourceChecksum !== null &&
           (typeof body.sourceChecksum !== "string" || !/^[a-f0-9]{64}$/i.test(body.sourceChecksum.trim()))) {
-        res.status(400).json({ error: "sourceChecksum must be a 64-character SHA-256 hex digest." });
+        res.status(400).json({ error: "sourceChecksum must be a 64-character SHA-256 hex digest.", code: "INVALID_CHECKSUM" });
         return;
       }
       if (body.deviceName !== undefined &&
