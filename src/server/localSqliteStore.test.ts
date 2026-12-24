@@ -344,6 +344,7 @@ test("round-trips every currently supported business mode through JSON-to-SQLite
     const paths = fixture();
     const state = {
       business: { name: `SQLite ${mode.id} Acceptance`, businessType: mode.id, state: "Maharashtra" },
+      acceptanceMarker: "initial",
       items: [{ id: `${mode.id}-item`, name: "Mode item", stockQuantity: 19, salePrice: 125 }],
       parties: [{ id: `${mode.id}-party`, name: "Mode party", currentBalance: 45 }],
       invoices: [{ id: `${mode.id}-invoice`, totalAmount: 250, status: "paid" }],
@@ -363,7 +364,7 @@ test("round-trips every currently supported business mode through JSON-to-SQLite
     const first = openLocalSqliteStore({
       databasePath: paths.databasePath,
       legacyJsonPath: paths.legacyJsonPath,
-      initialState: { business: {}, items: [], parties: [], invoices: [], transactions: [] }
+      initialState: state
     });
     try {
       assert.equal(first.migration.migratedFromJson, true, `${mode.id}: JSON import should run exactly once`);
@@ -376,7 +377,7 @@ test("round-trips every currently supported business mode through JSON-to-SQLite
     const reopened = openLocalSqliteStore({
       databasePath: paths.databasePath,
       legacyJsonPath: paths.legacyJsonPath,
-      initialState: { business: {}, items: [], parties: [], invoices: [], transactions: [] }
+      initialState: state
     });
     try {
       const persisted = reopened.read() as typeof state & { acceptanceMarker: string };
@@ -401,7 +402,8 @@ test("preserves local data across simulated app upgrade and rollback; installer 
     items: [{ id: "upgrade-item", stockQuantity: 8 }],
     parties: [{ id: "upgrade-party", currentBalance: 50 }],
     invoices: [{ id: "upgrade-invoice", totalAmount: 500 }],
-    transactions: []
+    transactions: [],
+    upgradeMarker: "initial"
   };
   const firstInstall = openLocalSqliteStore({
     databasePath: paths.databasePath,
@@ -420,7 +422,7 @@ test("preserves local data across simulated app upgrade and rollback; installer 
   const upgradedApp = openLocalSqliteStore({
     databasePath: paths.databasePath,
     legacyJsonPath: paths.legacyJsonPath,
-    initialState: { business: {}, items: [], parties: [], invoices: [], transactions: [] }
+    initialState: beforeUpgrade
   });
   assert.equal((upgradedApp.read() as { upgradeMarker: string }).upgradeMarker, "written-by-newer-app");
   upgradedApp.close();
