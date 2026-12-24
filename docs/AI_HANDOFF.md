@@ -1,3 +1,29 @@
+# Latest continuation — 2026-12-24: Typed entity-level local Cloud outbox (CI verified)
+
+- Repository: `devrupeshgadkhe/Repo_billingOnHands`; branch `safety/outbox-corruption-guard-20261224`; Draft PR #34. This work extends the existing backup-sidecar and metadata-only inbound review batch; no scratch repo and no Quotations work.
+- Live `main` remains `3587791ae10f3af6df7d27075114386b54548f62`. The branch head tested by final CI is `8f86a283f18453b7e833aaaef746b55de13ecc37`. PR #34 remains open/Draft/unmerged because merging to main could trigger Production deployment; no merge without explicit approval.
+- Root cause addressed: local writes previously emitted only a `store_state_delta` summary/checksum, not the actual changed business entities. The local write path now diffs previous and next `DatabaseState` and writes entity-level outbox mutations.
+- Entity transport includes business profile/settings, items, parties, invoices, transactions, stock transfers, godowns, offers, delivery challans, restaurant tables, kitchen stock issues, service jobs and Liquor Shop products/suppliers/purchases/wholesale parties/rate cards/rate overrides/wholesale sales/counter sales/stock movements/returns/payments/daily closings/audit log records. User credentials are excluded. Quotations are deliberately excluded and unchanged.
+- New/deleted/updated rows become `post`/`void`/`upsert` or `adjust` mutations as appropriate. Deletion tombstones preserve original payload metadata, including liquor business dates so Cloud closed-day guards still run.
+- Cloud push responses now return authoritative entity versions. Idempotent retries recover the version through a tenant/shop-scoped join from `sync_inbox` to `sync_change_log`. Local outbox records persist that version and use it as the next `baseVersion`.
+- Push batches send only the earliest pending mutation per entity. Subsequent edits are version-chained and sent on later syncs; if a mutation conflicts/rejects, later pending edits for that entity are blocked rather than silently pushed against a stale version. Missing version acknowledgements fail closed and do not mark versioned master mutations synced.
+- Local writes persist the outbox alongside business state; if outbox persistence fails, the code attempts to restore the previous local business state and reports failure instead of silently losing the outbound mutation. Backup restore uses a suppression option so restored state is not echoed back as new cloud mutations.
+- Settings shows pending outbox counts grouped by entity. Incoming changes remain metadata-only/review-only; no automatic apply to invoices, payments, stock or other live business records has been enabled.
+- Database: no DDL or schema migration was necessary. Existing `sync_change_log.version`, tenant/shop RLS and `sync_inbox.sync_seq` are reused. No production database/customer data changed.
+- New tests: `src/server/localSyncOutbox.test.ts` (7 cases: typed diff, no quotation delta, version chaining, single-entity batching, authoritative acknowledgement, conflict blocking, pre-bootstrap queueing, tombstone closed-day metadata, duplicate-ID rejection). Existing local sync, inbox review, backup sidecar, cloud push, concurrency and PostgreSQL RLS suites also ran.
+- Final CI on code SHA `8f86a283f18453b7e833aaaef746b55de13ecc37`:
+  - Cloud Frontend Validation #493 / run `51602168057`: SUCCESS (20/20 steps).
+  - Cloud Authentication PostgreSQL Integration #676 / run `51602167897`: SUCCESS on PostgreSQL 15 and 16 (32/32 steps each), including local-to-cloud sync cursor tests and desktop-to-cloud orchestration E2E.
+  - PostgreSQL Schema Draft Validation #151 / run `51602168034`: SUCCESS on PostgreSQL 15 and 16 (51/51 steps each).
+  - Cloud Migration Foundation Validation #339 / run `51602168052`: SUCCESS (12/12 steps), including TypeScript, typed-outbox tests, cloud tests, production build and isolated Cloud API container build.
+- Intermediate CI failures were corrected, not bypassed: updated the advisory-lock test for the joined inbox/version query; fixed tombstone payload typing and assertions; retained pre-bootstrap deltas to preserve the existing enrollment E2E contract; updated the mock Cloud push response to include the required version acknowledgement; fixed the migration workflow step structure. Final SHA has no failing CI jobs.
+- Preview/production: the linked `billing-on-hands-cloud` preview is generated for the branch; existing `repo-billing-on-hands` and `billing-on-hands-cloud-migration` Vercel checks still report the 24-hour build rate limit. No Production deployment, domain/DNS, secrets or Supabase changes.
+- LAN remains loopback-only. No destructive migration, production data change or production deployment occurred.
+- Evidence-based readiness estimate: Local 70%, Cloud 65%, LAN 0%, Production Operations 30%, Client Delivery 70%, Overall 55%. Cloud +5 points reflects typed outbound entity transport and version acknowledgements; overall moves less because inbound apply/conflict resolution, LAN security and production operations remain incomplete. These are estimates, not acceptance test scores.
+- Next priority: entity-specific inbound apply/conflict resolution, starting with low-risk master data only after local/cloud version reconciliation, immutable invoice/payment/stock rules, replay protection, backup/rollback and multi-device E2E tests are proven. Keep all incoming changes review-only until then.
+
+---
+
 # Latest continuation — 2026-12-24: Metadata-only inbound Cloud delta review (CI pending)
 
 - Repository: `devrupeshgadkhe/Repo_billingOnHands`; working branch: `safety/outbox-corruption-guard-20261224`, Draft PR #34. The branch is based on live `main` and keeps the already-verified local sync backup sidecar batch together with this related inbound-review safety layer. No scratch repository; Quotations untouched.
