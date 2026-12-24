@@ -603,7 +603,21 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
           </span>
           <button
             type="button"
-            onClick={() => setDevToken("")}
+            onClick={async () => {
+              try {
+                await fetch("/api/enrollment/logout", {
+                  method: "POST",
+                  headers: { Authorization: `Bearer ${devToken}` }
+                });
+              } finally {
+                setDevToken("");
+                setDevActor("");
+                setCustomers([]);
+                setLocalInstance(null);
+                setLastIssuedToken("");
+                setMessage("Developer session signed out.");
+              }
+            }}
             className="px-3 py-1.5 bg-rose-900/60 hover:bg-rose-800 text-xs font-bold rounded-lg cursor-pointer"
           >
             Sign Out
