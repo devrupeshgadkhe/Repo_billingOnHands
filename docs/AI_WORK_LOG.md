@@ -1,5 +1,20 @@
 # AI Development Work Log
 
+
+## 2026-12-24 — SQLite all-mode serialization and installer data-retention acceptance (Windows CI pending)
+
+- Added mode-driven JSON→SQLite compatibility acceptance based on the live `BUSINESS_TYPES` registry (11 registered modes), including import, durable write/reopen, core records, optional Restaurant/Service Centre/Liquor payloads and preservation of the original JSON file.
+- Added simulated app upgrade/rollback persistence checks against the same SQLite user-data path and static NSIS checks that app data is retained and update uninstall only removes the install lock. This is not yet a real NSIS install/upgrade/rollback test.
+- Test commits: `9a4e34bd53557be31e8993d437f7bda7401e8968` (initial coverage), `428fc1b0df7b63a5b7b477c40657c730f3818f45` (fixture typing), `7d311d14a51651decba0ea67fc1ff0030c7ba38b` (omit absent optional payloads from serialized fixtures).
+- Initial failures were evidence-based: Run #537 (`51533417331`) exposed JSON omission of an explicit undefined property; Cloud Run #346 (`51533417186`) exposed two TypeScript fixture type errors. Corrected fixtures without weakening assertions.
+- Cloud Run #348 (`51533647426`) SUCCESS, all 15 steps, including Cloud API tests and browser E2E.
+- Windows Run #538 (`51533544318`) passed SQLite/local security tests, TypeScript, Web/API build and icon validation; installer packaging was still in progress at the latest poll. Windows Run #539 (`51533647244`) is pending for corrected latest source. Do not report full batch success until #539 completes.
+- CI auto-version commit: `d808d4604c5bd32456c32a653c18503a0f31bbdf` (v1.1.265). Live main at this checkpoint: `d808d4604c5bd32456c32a653c18503a0f31bbdf`.
+- Readiness unchanged: Local 70%, Cloud 55%, LAN 0%, operations 30%, client delivery 63%, overall production 50%. Full real installer rollback, all vertical business workflow E2E and customer-machine recovery remain open.
+- No production DB/data/deployment changes; SQLite remains opt-in, JSON default, LAN loopback-only. Quotations not touched.
+
+## 2026-12-24 — Previous backup/Electron and Cloud CI verification
+
 Append-only delta log for Billing On Hands. Read newest entry first, then `docs/AI_HANDOFF.md`. Do not duplicate old work: each entry records only new changes, verification and next checkpoint.
 
 ## 2026-12-24 — Documentation-only HEAD reconciliation
