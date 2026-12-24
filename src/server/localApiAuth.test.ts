@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import express, { type RequestHandler } from "express";
+import http from "node:http";
 import { LocalSessionStore, extractLocalSessionToken } from "./localSessionStore.ts";
 import {
   clearLocalSessionCookie,
@@ -110,17 +111,29 @@ test("developer control-plane routes require a local owner session and their own
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Test server did not bind.");
     const base = `http://127.0.0.1:${address.port}`;
-    const ownerCookie = { cookie: `boh_local_session=${localOwnerToken}` };
+    const ownerHeaders = { Authorization: `Bearer ${localOwnerToken}` };
 
     assert.equal((await fetch(base + "/api/enrollment/status")).status, 401);
-    assert.equal((await fetch(base + "/api/enrollment/status", { headers: ownerCookie })).status, 200);
+    assert.equal((await fetch(base + "/api/enrollment/status", { headers: ownerHeaders })).status, 200);
     assert.equal((await fetch(base + "/api/enrollment/claim-admin", { method: "POST" })).status, 401);
-    assert.equal((await fetch(base + "/api/enrollment/claim-admin", { method: "POST", headers: ownerCookie })).status, 201);
-    assert.equal((await fetch(base + "/api/enrollment/customers", { headers: ownerCookie })).status, 401);
-    assert.equal((await fetch(base + "/api/enrollment/customers", {
-      headers: { ...ownerCookie, Authorization: "Bearer developer-session" }
-    })).status, 200);
-    assert.equal((await fetch(base + "/api/developer/unlock", { method: "POST", headers: ownerCookie })).status, 200);
+    assert.equal((await fetch(base + "/api/enrollment/claim-admin", { method: "POST", headers: ownerHeaders })).status, 201);
+    assert.equal((await fetch(base + "/api/enrollment/customers", { headers: ownerHeaders })).status, 401);
+    const developerStatus = await new Promise<number>((resolve, reject) => {
+      const request = http.request(base + "/api/enrollment/customers", {
+        method: "GET",
+        headers: {
+          cookie: `boh_local_session=${localOwnerToken}`,
+          authorization: "Bearer developer-session"
+        }
+      }, response => {
+        response.resume();
+        resolve(response.statusCode || 0);
+      });
+      request.on("error", reject);
+      request.end();
+    });
+    assert.equal(developerStatus, 200);
+    assert.equal((await fetch(base + "/api/developer/unlock", { method: "POST", headers: ownerHeaders })).status, 200);
     assert.equal((await fetch(base + "/api/items")).status, 401);
     assert.equal((await fetch(base + "/api/enrollmentish")).status, 401);
   } finally {
