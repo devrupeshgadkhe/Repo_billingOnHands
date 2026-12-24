@@ -111,11 +111,11 @@ export function createCloudApplication(
   app.use((req, res, next) => {
     const pathname = req.path;
     if (req.method === "POST" &&
-        /^\\/api\\/v2\\/tenants\\/[^/]+\\/shops\\/[^/]+\\/sync\\/bootstrap$/.test(pathname)) {
+        /^\/api\/v2\/tenants\/[^/]+\/shops\/[^/]+\/sync\/bootstrap$/.test(pathname)) {
       return express.json({ limit: "50mb", strict: true })(req, res, next);
     }
     if (req.method === "POST" &&
-        /^\\/api\\/v2\\/tenants\\/[^/]+\\/shops\\/[^/]+\\/sync\\/push$/.test(pathname)) {
+        /^\/api\/v2\/tenants\/[^/]+\/shops\/[^/]+\/sync\/push$/.test(pathname)) {
       return express.json({ limit: "2mb", strict: true })(req, res, next);
     }
     return next();
