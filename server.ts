@@ -6647,6 +6647,7 @@ app.use(
   "/api/cloud-sync",
   createLocalSyncReadinessRouter(readDb, () => DB_DIR, {
     isDeveloperAuthorized,
+    requireAdministration: requireLocalOwnerAdmin,
     onLicenseApplied: (businessType) => {
       const currentLock = readInstallLock();
       if (!currentLock.businessModeLocked && VALID_BUSINESS_TYPES.includes(businessType as NonNullable<BusinessProfile["businessType"]>)) {
