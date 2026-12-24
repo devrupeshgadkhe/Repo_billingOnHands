@@ -557,3 +557,41 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Windows Electron workflow includes the new sidecar test file but was not run on the PR branch because its push workflow auto-mutates version/tags and publishes releases. No new Windows installer verification for this batch.
 - Final code SHA tested: `59c464e426b3604fdc5df3c0d7ecc17b685438cf`; handoff/work-log branch HEAD before this update: `e2b334b0ffc7e5ce238316df58834232db5f484a`.
 - No production DB/customer data, Supabase, SQL migrations, Vercel Production deployment, secrets, DNS or LAN changes. PR #34 remains draft/unmerged pending safe production-deployment gate review.
+
+
+## 2026-12-24 — Metadata-only inbound Cloud delta review (CI pending)
+
+**Repository/branch:** `devrupeshgadkhe/Repo_billingOnHands` / `safety/outbox-corruption-guard-20261224` (Draft PR #34, based on main `3587791ae10f3af6df7d27075114386b54548f62`).
+
+**Audit and implementation**
+- Re-read current handoff/work log, live main and CI, then inspected inbox validation/storage, cloud entity policy, local router authorization, Settings UI and PostgreSQL RLS tests.
+- Added `classifySyncEntityForReview` using the same versioned-master and closed-day guard entity sets used by Cloud sync.
+- Added metadata-only, paginated Owner/Admin `GET /api/cloud-sync/inbox-review`; validates cursor/limit, rejects duplicate sequences, fails closed on corrupt inbox, and excludes payload values/hash.
+- Added Settings UI for entity-specific staged change metadata. All entries show review-only / apply-disabled; no remote data is merged into live JSON or SQLite.
+- Added HTTP/unit tests for owner/admin denial, metadata minimization, unchanged inbox bytes, pagination, unclassified entity policy, invalid cursors/limits and duplicate sequence detection.
+- Extended PostgreSQL RLS tests for entity-specific change-log metadata and payload visibility. Test fixture only; no schema migration or DDL.
+- Registered new tests in Cloud Frontend, Cloud Auth PostgreSQL and Windows Electron workflows.
+
+**Commits**
+- `acfa6ebe420f8c845e4df2d17134663cbe4ce291` — Cloud entity review classifier.
+- `3b4311d859bd9a68dc94f64d23baaed972c90f28` — metadata-only review page model.
+- `e272393f6fede7fee720d873c354e720aadcb250` — unit and HTTP route tests.
+- `d69f9ed4face34503eb953f33b8c99819748a056` — Owner/Admin review API.
+- `b4823055c8edb5ef9d2c3c5c9de947a0cef057c6` — Settings review UI.
+- `e455d4143c6411a93633b13b2da2c4497535da35` — Cloud Frontend CI registration.
+- `86404a6662bffc0c11480d51ffd6a8fc8822dea9` — Cloud Auth CI registration.
+- `973d6a93dd79fe5c586a7276a63279d5cf6b581b` — Windows Electron test registration.
+- `88fce4688f074d849d9c53f44ae87cf9993353dc` — PostgreSQL RLS payload isolation assertion.
+
+**Tests / CI**
+- Added `src/server/localSyncInboxReview.test.ts`; tests have not yet been run locally.
+- Cloud Frontend Validation, Cloud Authentication PostgreSQL Integration and PostgreSQL Schema Draft Validation are expected from the PR changes; run IDs and results must be appended after they complete.
+- Windows Electron workflow is push-only and was intentionally not run from the draft branch because it auto-bumps versions/tags and publishes releases.
+
+**Safety**
+- No production DB/customer data, schema migration/DDL, Supabase data, Vercel deployment, secrets or LAN settings changed.
+- LAN remains loopback-only. Inbox entries and cursor are read-only; no apply/resolve API exists. Quotations untouched.
+- Readiness unchanged pending CI: Local 70%, Cloud 60%, LAN 0%, Production Operations 30%, Client Delivery 68%, Overall 53%.
+
+**Next**
+- Poll all relevant CI, inspect any failure logs, fix regressions without weakening tests, and update this log/handoff with exact run IDs. Do not enable entity apply until invoice/payment/stock invariants, replay protection, and rollback tests are proven.
