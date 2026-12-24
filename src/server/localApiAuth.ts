@@ -50,7 +50,13 @@ export function createLocalApiAuthenticationGate(requireSession: RequestHandler)
     const publicRead = req.method === "GET" && req.path === "/public/table-menu";
     const publicOrder = req.method === "POST" && req.path === "/public/table-order";
     const health = req.method === "GET" && (req.path === "/health" || req.path === "/version");
-    if (publicRead || publicOrder || health) return next();
+    // The developer control plane has its own one-time claim and in-memory
+    // developer-token authentication. Do not require a store-owner session
+    // here; each protected enrollment/developer handler enforces that token.
+    const developerControlPlane =
+      req.path === "/enrollment" || req.path.startsWith("/enrollment/") ||
+      req.path === "/developer" || req.path.startsWith("/developer/");
+    if (publicRead || publicOrder || health || developerControlPlane) return next();
     return requireSession(req, res, next);
   };
 }
