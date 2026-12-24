@@ -143,6 +143,29 @@ BEGIN
     PERFORM set_config('app.tenant_id','92000000-0000-0000-0000-000000000002',true);
     PERFORM set_config('app.shop_id','94000000-0000-0000-0000-000000000004',true);
   END LOOP;
+
+  -- Pull acknowledgements may advance only the active remote device cursor.
+  UPDATE public.client_sync_devices
+  SET last_pulled_seq = 7
+  WHERE tenant_id = '92000000-0000-0000-0000-000000000002'
+    AND shop_id = '94000000-0000-0000-0000-000000000004'
+    AND device_id = 'DEV-REMOTE-RLS';
+  GET DIAGNOSTICS visible_rows = ROW_COUNT;
+  IF visible_rows <> 1 THEN
+    RAISE EXCEPTION 'Active remote device must be able to persist its pull cursor, updated % rows', visible_rows;
+  END IF;
+
+  PERFORM set_config('app.tenant_id','91000000-0000-0000-0000-000000000001',true);
+  PERFORM set_config('app.shop_id','93000000-0000-0000-0000-000000000003',true);
+  UPDATE public.client_sync_devices
+  SET last_pulled_seq = 8
+  WHERE tenant_id = '91000000-0000-0000-0000-000000000001'
+    AND shop_id = '93000000-0000-0000-0000-000000000003'
+    AND device_id = 'DEV-LOCAL-RLS';
+  GET DIAGNOSTICS visible_rows = ROW_COUNT;
+  IF visible_rows <> 0 THEN
+    RAISE EXCEPTION 'Local-only device must not advance a cloud pull cursor, updated % rows', visible_rows;
+  END IF;
 END $sync_rls$;
 
 RESET ROLE;
