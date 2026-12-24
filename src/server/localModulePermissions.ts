@@ -64,17 +64,17 @@ export function resolveLocalPermissionRequirement(
   }
 
   const ownerAdminOnly = [
-    /^\\/ai\\/engine-signature$/,
-    /^\\/ai\\/quota-status$/,
-    /^\\/scanner\\/status$/,
-    /^\\/munimji\\/status$/,
-    /^\\/munimji\\/test-keys$/,
-    /^\\/server-info$/
+    /^\/ai\/engine-signature$/,
+    /^\/ai\/quota-status$/,
+    /^\/scanner\/status$/,
+    /^\/munimji\/status$/,
+    /^\/munimji\/test-keys$/,
+    /^\/server-info$/
   ].some((pattern) => pattern.test(normalized));
 
-  if (/^\\/ai\\/parse-invoice$/.test(normalized) || /^\\/scanner\\/parse-bill$/.test(normalized)) {
+  if (/^\/ai\/parse-invoice$/.test(normalized) || /^\/scanner\/parse-bill$/.test(normalized)) {
     module = "purchases";
-  } else if (/^\\/ai\\/parse-items-list$/.test(normalized)) {
+  } else if (/^\/ai\/parse-items-list$/.test(normalized)) {
     module = "items";
   }
 
