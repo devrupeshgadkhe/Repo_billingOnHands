@@ -542,3 +542,9 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Cloud Frontend #461 / `51590596325` failed at the oversized inbox test. The new reader raised a size-limit error inside a try/catch that converted it into a generic unreadable-file error. Moved lstat/size validation outside the read catch so the explicit safety-limit error is preserved.
 - Commit: `3db13e681ce862c8db4a3eb677ae9e04fbd83797`.
 - 22/23 local sync readiness tests passed in #461; the one failing assertion was corrected. All later sidecar backup tests were skipped by the workflow after this early failure. Cloud Auth #644 / `51590596237` was cancelled by subsequent pushes. Full rerun pending on latest head.
+
+
+**Second CI correction**
+- Cloud Frontend #464 / `51590820308` passed the oversized-file test but failed the symlink test because `lstat` correctly reports the path as a non-regular file; the test expected the generic read-error wording.
+- Corrected only the assertion to expect the explicit `not a regular file` error. Commit: `59c464e426b3604fdc5df3c0d7ecc17b685438cf`.
+- Again 22/23 tests in the local sync readiness step passed; all other tests in the job before this step passed. Re-run on latest PR head; do not skip the regression test.
