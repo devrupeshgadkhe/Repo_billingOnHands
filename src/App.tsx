@@ -1140,7 +1140,7 @@ export default function App() {
             <div className="w-full flex flex-col gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => fetchState(false)}
+                onClick={() => installStatus && session ? fetchState(false) : window.location.reload()}
                 className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs rounded-xl shadow transition cursor-pointer flex items-center justify-center gap-2"
               >
                 <RefreshCw className="w-4 h-4" />
