@@ -47,6 +47,7 @@ export default function App() {
     return "dashboard";
   });
   const [dbState, setDbState] = useState<DatabaseState | null>(null);
+  const [installStatus, setInstallStatus] = useState<{ businessModeLocked: boolean; businessType?: string; hasExistingData: boolean } | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [invoiceToEdit, setInvoiceToEdit] = useState<Invoice | null>(null);
@@ -249,6 +250,14 @@ export default function App() {
     setLoadError(null);
     try {
       const res = await fetch("/api/db", { cache: "no-store" });
+      if (res.status === 401) {
+        localStorage.removeItem("billingonhand_session");
+        localStorage.removeItem("vyapaar_session");
+        setSession(null);
+        setDbState(null);
+        setLoadError("Your local session has expired. Please sign in again.");
+        return;
+      }
       if (!res.ok) throw new Error(`Server status ${res.status}: Failed to read database`);
       const data: DatabaseState = await res.json();
       if (!data || typeof data !== "object") {
@@ -277,20 +286,63 @@ export default function App() {
   };
 
   useEffect(() => {
-    const saved = localStorage.getItem("billingonhand_session") || localStorage.getItem("vyapaar_session");
-    if (saved) {
+    let active = true;
+    const bootstrap = async () => {
       try {
-        const parsedSess = JSON.parse(saved);
-        setSession(parsedSess);
-        if (parsedSess?.role === "waiter" || (parsedSess?.permissions?.dashboard?.view === false && parsedSess?.permissions?.tables?.view !== false)) {
-          setActiveTab(prev => (prev === "dashboard" ? "tables" : prev));
+        const statusResponse = await fetch("/api/install-status", { cache: "no-store" });
+        if (!statusResponse.ok) throw new Error("Could not verify installation status.");
+        const status = await statusResponse.json();
+        if (!active) return;
+        setInstallStatus(status);
+
+        // First-run setup is a deliberately limited public flow. Do not load
+        // the customer's full database until an owner has configured the store.
+        if (status.businessModeLocked !== true) {
+          setIsLoading(false);
+          return;
         }
-      } catch (err) {
+
+        const saved = localStorage.getItem("billingonhand_session") || localStorage.getItem("vyapaar_session");
+        if (saved) {
+          try {
+            const parsedSess = JSON.parse(saved);
+            if (typeof parsedSess?.token === "string" && parsedSess.token) {
+              const authResponse = await fetch("/api/auth/session", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${parsedSess.token}` },
+                cache: "no-store"
+              });
+              if (authResponse.ok) {
+                const authenticated = await authResponse.json();
+                if (!active) return;
+                localStorage.setItem("billingonhand_session", JSON.stringify(authenticated));
+                localStorage.setItem("vyapaar_session", JSON.stringify(authenticated));
+                setSession(authenticated);
+                if (authenticated?.role === "waiter" || (authenticated?.permissions?.dashboard?.view === false && authenticated?.permissions?.tables?.view !== false)) {
+                  setActiveTab(prev => (prev === "dashboard" ? "tables" : prev));
+                }
+                await fetchState(false);
+                return;
+              }
+            }
+          } catch {
+            // Invalid legacy session is cleared below; the login screen remains available.
+          }
+        }
         localStorage.removeItem("billingonhand_session");
         localStorage.removeItem("vyapaar_session");
+        if (active) {
+          setSession(null);
+          setIsLoading(false);
+        }
+      } catch (error) {
+        if (!active) return;
+        setLoadError(error instanceof Error ? error.message : "Could not initialize local authentication.");
+        setIsLoading(false);
       }
-    }
-    fetchState();
+    };
+    void bootstrap();
+    return () => { active = false; };
   }, []);
 
   // Ensure every business mode stays strictly inside its permitted navigation tabs
@@ -1068,7 +1120,7 @@ export default function App() {
   }, [dbState]);
 
   // Loading phase rendering
-  if (isLoading || !dbState) {
+  if (isLoading || !installStatus || (!dbState && !!session)) {
     return (
       <div id="v-app-loader" className="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-6 text-slate-300">
         <div className="max-w-md w-full bg-slate-800/80 border border-slate-700/80 rounded-2xl p-6 shadow-2xl flex flex-col items-center text-center space-y-4">
@@ -1123,31 +1175,43 @@ export default function App() {
     return <CustomerTableOrderView tableId={tableQuery || undefined} />;
   }
 
-  // First-time installation business mode selection & permanent lock
-  if (dbState.installStatus && dbState.installStatus.businessModeLocked === false) {
+  // First-time installation business mode selection & permanent lock.
+  if (installStatus.businessModeLocked === false) {
     return (
       <InstallSetupView
-        existingBusiness={dbState.business}
-        hasExistingData={dbState.installStatus.hasExistingData}
+        hasExistingData={installStatus.hasExistingData}
         onSetupComplete={async () => {
-          await fetchState(false);
+          setIsLoading(true);
+          const response = await fetch("/api/install-status", { cache: "no-store" });
+          if (!response.ok) throw new Error("Could not refresh installation status.");
+          setInstallStatus(await response.json());
+          setDbState(null);
+          setSession(null);
+          localStorage.removeItem("billingonhand_session");
+          localStorage.removeItem("vyapaar_session");
+          setIsLoading(false);
         }}
       />
     );
   }
 
-  // Authentication gate
+  // Authentication gate: no business state is requested until a live session exists.
   if (!session) {
     return (
       <LoginView
         onLoginSuccess={(sess) => {
           setSession(sess);
+          void fetchState(false);
           if (sess?.role === "waiter" || (sess?.permissions?.dashboard?.view === false && sess?.permissions?.tables?.view !== false)) {
             setActiveTab("tables");
           }
         }}
       />
     );
+  }
+
+  if (!dbState) {
+    return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Loading secured store data…</div>;
   }
 
   // Find related contact for printable receipt
@@ -1209,11 +1273,15 @@ export default function App() {
               <button
                 id="header-logout-btn"
                 onClick={() => {
+                  void fetch("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => undefined);
                   localStorage.removeItem("billingonhand_session");
                   localStorage.removeItem("vyapaar_session");
                   try { sessionStorage.removeItem("billingonhand_active_tab"); } catch {}
                   setActiveTab("dashboard");
                   setSession(null);
+                  setDbState(null);
+                  setLoadError(null);
+                  setIsLoading(false);
                 }}
                 className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
                 title="Logout"
