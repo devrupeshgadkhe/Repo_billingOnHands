@@ -309,3 +309,46 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 **Safety**
 - No schema migration/DDL changes or production DB operations. SQL fixtures run only in CI test databases.
 - No production Vercel/Supabase deployment or secret changes. LAN remains loopback-only. Quotations were not touched.
+
+
+## 2026-12-24 — Desktop-to-Cloud inbound delta staging, first-run setup and auth E2E
+
+**Repository/branch:** `devrupeshgadkhe/Repo_billingOnHands` / `main`.
+
+**Implementation**
+- Added bounded remote pull validation, durable local inbox, payload hashing/idempotency, sequence collision detection, corrupt-inbox fail-closed handling, atomic file replacement, bounded pull paging, cursor persistence after inbox write, and per-installation sync overlap protection.
+- Added Settings UI inbox pending count and sync result reporting.
+- Added local PostgreSQL RLS tests for remote device pull cursor updates and local-only device denial.
+- Added first-run policy permitting custom credentials to replace only the single documented temporary owner on a pristine blank store.
+- Fixed local-session token selection so a local owner cookie is still validated when Authorization carries a separate developer bearer token. The developer portal remains owner-session gated and requires its own developer token.
+- Added owner-session + developer-token boundary tests and wired the full desktop-to-cloud E2E into Cloud Authentication PostgreSQL CI.
+
+**Key commits**
+- `19ed2a3f9b7103e46b2b719236bd0893e23d5e59` — inbound sync inbox/pull foundation.
+- `74f23e7a029847fc792c912db6c876011ba3398b` — inbox unit tests.
+- `e1a10c47da89752dc83426d3a7bf93f26f0694e9` — frontend inbox status.
+- `58631ca321d1c5fdbd3f87251428a728a19dcd4e` — SQL RLS pull cursor coverage.
+- `018e3c3277fbd51837abe548078dd41d5bbf7cc8` — strict inbox read validation.
+- `d6f9cb54d664ca94a60989e16dae48f8a8631795` — pull page size/byte bounds.
+- `9f6c24ce70842b5fa9d1cd4e1fd2b67e69aa9446` — sync overlap lock.
+- `d38dde4eed71e4e78a27013d619a936dc8704172` — first-run temporary owner policy.
+- `514a391b74deeb149f1f450f57f00d5862e786c8` — owner cookie precedence with developer bearer.
+- `66dbfcc5b85449039d3628e86f742d000207d876` — final E2E enrollment fixture.
+- `2e4814376fc0eebb3b6e2afcf6728e0215922ed5` — auto version bump v1.1.295.
+
+**CI**
+- Cloud Frontend #611 / `51579327843`: SUCCESS.
+- Cloud Authentication PostgreSQL #611 / `51579328064`: SUCCESS on PostgreSQL 15 and 16. Both ran and passed the new local desktop-to-cloud E2E, sync cursor tests, owner setup policy, developer auth boundary, RLS, concurrency and business workflow tests.
+- Windows Electron #633 / `51579328049`: still IN PROGRESS at Windows executable packaging when logged. All earlier setup, SQLite/network policy, TypeScript, web/backend build and icon steps passed; smoke, latest.yml and release upload pending.
+- Intermediate E2E failures were corrected without skipping tests: temporary default owner replacement was too strict for a pristine blank database; developer portal E2E lacked owner-session cookie context; local session cookie was being masked by a different developer Authorization bearer; the test used stale email/password enrollment selectors and a network-idle wait. Final PG15/16 E2E runs passed.
+
+**Safety**
+- No migration DDL applied or production DB/customer data changed.
+- No production deployment or secret changes.
+- LAN remains loopback-only. Quotations untouched.
+- Inbound remote payloads are staged only; no automatic live billing-state merge.
+
+**Next**
+- Complete Windows #633.
+- Then implement new-device snapshot bootstrap/download and safe entity-specific inbound apply/conflict resolution. Include sidecar backup/restore and device expiry policy.
+
