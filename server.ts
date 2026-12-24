@@ -43,6 +43,8 @@ import { createLocalBackupSnapshot } from "./src/server/localBackupStore.js";
 import { createLocalBackupRouter } from "./src/server/localBackupRouter.js";
 import { createLocalApiAuthenticationGate, clearLocalSessionCookie, readLocalSessionCookie, setLocalSessionCookie } from "./src/server/localApiAuth.js";
 import { createLocalModulePermissionGate } from "./src/server/localModulePermissions.js";
+import { projectLocalDatabaseStateForActor } from "./src/server/localDatabaseProjection.js";
+import type { LocalPermissionActor } from "./src/server/localModulePermissions.js";
 
 
 const app = express();
@@ -2481,12 +2483,18 @@ app.get("/api/db", (req, res) => {
     data.business.businessType = lock.businessType;
   }
   const hasExistingData = computeHasExistingData(data);
-  // Password hashes (including legacy plaintext values) are never sent in the
-  // full state payload; account administration uses the separately protected DTO.
-  data.users = (data.users || []).map(sanitizeUserForDirectory);
+  const actor = res.locals.localSessionUser as LocalPermissionActor;
+  // Employees receive only collections allowed by their persisted module view
+  // capabilities. Owner/admin retain the complete bootstrap state.
+  const responseData = projectLocalDatabaseStateForActor(data, actor);
+  if (actor.role === "owner" || actor.role === "admin") {
+    // Password hashes (including legacy plaintext values) are never sent;
+    // account administration uses this sanitized directory DTO.
+    responseData.users = (data.users || []).map(sanitizeUserForDirectory);
+  }
   res.setHeader("Cache-Control", "no-store");
   res.json({
-    ...data,
+    ...responseData,
     installStatus: {
       ...lock,
       hasExistingData
