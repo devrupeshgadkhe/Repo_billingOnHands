@@ -550,15 +550,15 @@ function validateLocalOutboxEntries(value: unknown): LocalOutboxEntry[] {
 
 export function readLocalOutbox(dbDir: string): LocalOutboxEntry[] {
   const outboxPath = resolveWithinDir(dbDir, "sync-outbox.json");
-  if (!fs.existsSync(outboxPath)) return [];
   let raw: string;
   try {
-    const stats = fs.statSync(outboxPath);
+    const stats = fs.lstatSync(outboxPath);
     if (!stats.isFile() || stats.size > MAX_LOCAL_SYNC_OUTBOX_BYTES) {
-      throw new Error("Local cloud sync outbox exceeds its safety limit.");
+      throw new Error("Local cloud sync outbox is not a regular file or exceeds its safety limit.");
     }
     raw = fs.readFileSync(outboxPath, "utf8");
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return [];
     throw new Error("Local cloud sync outbox cannot be read; cloud sync and snapshot restore are blocked.");
   }
   let parsed: unknown;
