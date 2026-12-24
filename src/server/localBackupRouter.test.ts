@@ -163,4 +163,42 @@ describe("local backup HTTP routes", () => {
     assert.match(response.headers.get("content-disposition") || "", /attachment/);
     assert.deepEqual((await response.json()).items, incomingState.items);
   });
+  it("requires privileged authorization before backup export or restore and never writes on denial", async () => {
+    const source = createLocalBackupSnapshot(backupDirectory, "Privileged_Shop.json", incomingState);
+    const deniedApp = express();
+    deniedApp.use(express.json());
+    deniedApp.use("/api", createLocalBackupRouter({
+      backupDirectory,
+      readCurrentState: () => activeState,
+      writeState: (state) => { writeCount++; activeState = state; },
+      readInstallLock: () => ({ businessModeLocked: true, businessType: "grocery" }),
+      normalizeDatabaseState: (state) => structuredClone(state) as unknown as DatabaseState,
+      generateBackupFileName: () => "denied-safety.json",
+      requireAdministration: (_req, res, _next) => { res.status(403).json({ error: "Owner/admin required." }); }
+    }));
+    const deniedServer = deniedApp.listen(0, "127.0.0.1");
+    await new Promise<void>((resolve, reject) => {
+      deniedServer.once("listening", resolve);
+      deniedServer.once("error", reject);
+    });
+    const address = deniedServer.address();
+    if (!address || typeof address === "string") throw new Error("Denied test server did not bind.");
+    try {
+      const base = `http://127.0.0.1:${address.port}/api`;
+      const download = await fetch(`${base}/backups/download/${source.fileName}`);
+      const restore = await fetch(`${base}/backups/restore/${source.fileName}`, { method: "POST" });
+      const uploadRestore = await fetch(`${base}/db/restore`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(incomingState)
+      });
+      assert.equal(download.status, 403);
+      assert.equal(restore.status, 403);
+      assert.equal(uploadRestore.status, 403);
+      assert.equal(writeCount, 0);
+      assert.deepEqual(activeState.items, initialState.items);
+    } finally {
+      await new Promise<void>((resolve, reject) => deniedServer.close(error => error ? reject(error) : resolve()));
+    }
+  });
 });
