@@ -10,3 +10,11 @@
 - No production DB/data/deployment changes. JSON default, SQLite opt-in, LAN loopback-only. Quotations complete; do not restart.
 - Next: finish latest Windows installer + Electron smoke; then granular server-side employee capability authorization and role-based data minimization.
 
+
+## Current verification checkpoint — local module capability batch (2026-12-24)
+- Latest source commit: `6696ed81b13fe24b5fce7b968bb99241c3801b50`; current `main` HEAD before documentation commits is the same SHA.
+- Added module/action authorization for local business routes and protected Munimji process writes with Owner/Admin.
+- Tests added: `src/server/localModulePermissions.test.ts`; Electron smoke now checks employee denial for `/api/munimji/process`.
+- Windows Run #564 (`51555130940`) and Cloud Run #364 (`51555130999`) are pending. Earlier runs on intermediate SHAs are superseded; wait for the latest-head runs.
+- Known limitation: `GET /api/db` still returns full business data to authenticated employees; password hashes remain redacted. Do not claim data minimization is complete.
+- No production/cloud data changes or migrations. LAN remains loopback-only; Quotations not touched.
