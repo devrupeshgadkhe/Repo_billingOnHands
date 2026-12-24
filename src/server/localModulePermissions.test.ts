@@ -45,6 +45,36 @@ test("marks AI diagnostics, Munimji key diagnostics and LAN discovery as owner/a
   assert.equal(hasLocalModulePermission({ role: "cashier", permissions: { settings: { view: true } } }, requirement), false);
 });
 
+test("all cloud-sync endpoints and developer bootstrap credentials are owner/admin-only", () => {
+  const protectedRoutes: Array<[string, string]> = [
+    ["GET", "/cloud-sync/status"],
+    ["POST", "/cloud-sync/validate"],
+    ["POST", "/cloud-sync/subscription"],
+    ["POST", "/cloud-sync/activate-license"],
+    ["POST", "/cloud-sync/refresh-entitlement"],
+    ["GET", "/cloud-sync/outbox"],
+    ["POST", "/cloud-sync/test-connection"],
+    ["POST", "/cloud-sync/sync-now"],
+    ["POST", "/cloud-sync/bootstrap-package"],
+    ["GET", "/enrollment/status"],
+    ["POST", "/enrollment/claim-admin"],
+    ["POST", "/enrollment/unlock"],
+    ["GET", "/developer/status"],
+    ["POST", "/developer/claim-admin"],
+    ["POST", "/developer/unlock"]
+  ];
+
+  for (const [method, path] of protectedRoutes) {
+    const requirement = resolveLocalPermissionRequirement(method, path);
+    assert.ok(requirement, `Expected explicit protection for ${method} ${path}`);
+    assert.equal(requirement.ownerAdminOnly, true, `${method} ${path} must be owner/admin-only`);
+    assert.equal(hasLocalModulePermission({ role: "owner", permissions: {} }, requirement), true);
+    assert.equal(hasLocalModulePermission({ role: "admin", permissions: {} }, requirement), true);
+    assert.equal(hasLocalModulePermission({ role: "manager", permissions: { settings: { view: true, create: true, update: true } } }, requirement), false);
+    assert.equal(hasLocalModulePermission({ role: "cashier", permissions: { settings: { view: true, create: true, update: true } } }, requirement), false);
+  }
+});
+
 test("invoice capabilities follow sale or purchase type, including delete lookup", () => {
   assert.deepEqual(resolveLocalPermissionRequirement("POST", "/invoices", { type: "purchase_return" }), { module: "purchases", action: "create" });
   assert.deepEqual(resolveLocalPermissionRequirement("POST", "/invoices", { type: "sale" }), { module: "sales", action: "create" });
