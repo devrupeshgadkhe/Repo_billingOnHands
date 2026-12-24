@@ -10,6 +10,8 @@ on:
       - "server.ts"
       - "src/server/installSetupPolicy.ts"
       - "src/server/installSetupPolicy.test.ts"
+      - "src/server/localApiAuth.ts"
+      - "src/server/localApiAuth.test.ts"
       - "src/server/localSyncReadiness.ts"
       - "src/server/localSyncReadiness.test.ts"
       - "scripts/verify-enrollment-and-sync-e2e.ts"
@@ -142,6 +144,9 @@ jobs:
 
       - name: Run first-run owner credential replacement policy tests
         run: npx tsx --test src/server/installSetupPolicy.test.ts
+
+      - name: Run developer control-plane authentication boundary tests
+        run: npx tsx --test src/server/localApiAuth.test.ts
 
       - name: Run local-to-cloud sync cursor regression tests
         run: npx tsx --test src/server/localSyncReadiness.test.ts
