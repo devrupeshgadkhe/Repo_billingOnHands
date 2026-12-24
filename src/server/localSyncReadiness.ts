@@ -66,6 +66,8 @@ export interface LocalOutboxEntry {
   status: "pending" | "synced" | "conflict" | "rejected";
   syncSeq: number | null;
   errorCode: string | null;
+  /** Last authoritative entity version returned by Cloud after a successful push. */
+  serverVersion?: number | null;
 }
 
 export interface CloudMigrationValidationResult {
@@ -545,7 +547,8 @@ function validateLocalOutboxEntries(value: unknown): LocalOutboxEntry[] {
       typeof row.clientTimestamp !== "string" || !Number.isFinite(Date.parse(row.clientTimestamp)) ||
       !["pending", "synced", "conflict", "rejected"].includes(String(row.status)) ||
       !validSyncSeq ||
-      !(row.errorCode === null || (typeof row.errorCode === "string" && row.errorCode.length <= 100))
+      !(row.errorCode === null || (typeof row.errorCode === "string" && row.errorCode.length <= 100)) ||
+      !(row.serverVersion === undefined || row.serverVersion === null || (Number.isSafeInteger(row.serverVersion) && Number(row.serverVersion) >= 0))
     ) {
       throw new Error("Local cloud sync outbox contains an invalid entry.");
     }
@@ -704,51 +707,197 @@ export function stageCloudSyncPullBatch(
  * Only records outbox mutations when this client has an active Remote Cloud Plan.
  * Local-only tenants keep zero sync outbox backlog and zero cloud state.
  */
+const TRANSACTIONAL_SYNC_ENTITY_TYPES = new Set([
+  "invoice", "misc_transaction", "stock_transfer", "delivery_challan", "kitchen_stock_issue",
+  "liquor_purchase", "liquor_counter_sale", "liquor_wholesale_sale", "liquor_return",
+  "liquor_payment", "liquor_stock_movement", "liquor_daily_closing"
+]);
+const VERSIONED_OUTBOX_ENTITY_TYPES = new Set([
+  "business_profile", "settings", "item", "party", "restaurant_table",
+  "restaurant_order", "service_job", "liquor_product", "liquor_rate_card"
+]);
+
+interface LocalSyncEntityChange {
+  entityType: string;
+  entityId: string;
+  operation: LocalOutboxEntry["operation"];
+  payload: Record<string, unknown>;
+}
+
+function entityRows(value: unknown, label: string): Map<string, Record<string, unknown>> {
+  if (value == null) return new Map();
+  if (!Array.isArray(value)) throw new Error(`Local ${label} collection is invalid; cloud sync was not queued.`);
+  const result = new Map<string, Record<string, unknown>>();
+  for (const candidate of value) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      throw new Error(`Local ${label} contains an invalid record; cloud sync was not queued.`);
+    }
+    const row = candidate as Record<string, unknown>;
+    const id = typeof row.id === "string" ? row.id.trim() : "";
+    if (!id || id.length > 120 || /[\u0000-\u001f\u007f]/.test(id) || result.has(id)) {
+      throw new Error(`Local ${label} contains a missing, invalid or duplicate ID; cloud sync was not queued.`);
+    }
+    result.set(id, row);
+  }
+  return result;
+}
+
+function buildEntityCollectionChanges(
+  entityType: string, beforeValue: unknown, afterValue: unknown,
+  output: LocalSyncEntityChange[], label: string
+): void {
+  const before = entityRows(beforeValue, label);
+  const after = entityRows(afterValue, label);
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const previous = before.get(id);
+    const current = after.get(id);
+    if (previous && current && sha256Hex(previous) === sha256Hex(current)) continue;
+    if (!current) {
+      output.push({ entityType, entityId: id, operation: "void", payload: { id, deleted: true } });
+      continue;
+    }
+    const operation: LocalOutboxEntry["operation"] = TRANSACTIONAL_SYNC_ENTITY_TYPES.has(entityType)
+      ? previous ? "adjust" : "post"
+      : "upsert";
+    const payload = JSON.parse(JSON.stringify(current)) as Record<string, unknown>;
+    if (["liquor_purchase", "liquor_counter_sale", "liquor_wholesale_sale", "liquor_return"].includes(entityType)) {
+      const date = [payload.businessDate, payload.saleDate, payload.receiptDate, payload.purchaseDate, payload.date]
+        .find(value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value));
+      if (typeof date === "string" && payload.businessDate === undefined) payload.businessDate = date;
+    }
+    output.push({ entityType, entityId: id, operation, payload });
+  }
+}
+
+function buildLocalSyncEntityChanges(previous: DatabaseState, next: DatabaseState, shopId: string): LocalSyncEntityChange[] {
+  const changes: LocalSyncEntityChange[] = [];
+  if (sha256Hex(previous.business) !== sha256Hex(next.business)) {
+    changes.push({ entityType: "business_profile", entityId: shopId, operation: "upsert",
+      payload: JSON.parse(JSON.stringify(next.business)) as Record<string, unknown> });
+  }
+  const collections: Array<[string, unknown, unknown, string]> = [
+    ["item", previous.items, next.items, "items"],
+    ["party", previous.parties, next.parties, "parties"],
+    ["invoice", previous.invoices, next.invoices, "invoices"],
+    ["godown", previous.godowns, next.godowns, "godowns"],
+    ["stock_transfer", previous.stockTransfers, next.stockTransfers, "stock transfers"],
+    ["offer_scheme", previous.offers, next.offers, "offers"],
+    ["delivery_challan", previous.challans, next.challans, "delivery challans"],
+    ["misc_transaction", previous.transactions, next.transactions, "transactions"],
+    ["restaurant_table", previous.tables, next.tables, "restaurant tables"],
+    ["kitchen_stock_issue", previous.kitchenConsumptions, next.kitchenConsumptions, "kitchen stock issues"],
+    ["service_job", previous.serviceJobs, next.serviceJobs, "service jobs"]
+  ];
+  for (const [type, before, after, label] of collections) buildEntityCollectionChanges(type, before, after, changes, label);
+  const beforeLiquor = (previous.liquorShop ?? {}) as Partial<NonNullable<DatabaseState["liquorShop"]>>;
+  const nextLiquor = (next.liquorShop ?? {}) as Partial<NonNullable<DatabaseState["liquorShop"]>>;
+  if (sha256Hex(beforeLiquor.settings ?? null) !== sha256Hex(nextLiquor.settings ?? null) && nextLiquor.settings) {
+    changes.push({ entityType: "settings", entityId: shopId, operation: "upsert",
+      payload: JSON.parse(JSON.stringify(nextLiquor.settings)) as Record<string, unknown> });
+  }
+  const liquorCollections: Array<[string, unknown, unknown, string]> = [
+    ["liquor_product", beforeLiquor.products, nextLiquor.products, "liquor products"],
+    ["liquor_supplier", beforeLiquor.suppliers, nextLiquor.suppliers, "liquor suppliers"],
+    ["liquor_purchase", beforeLiquor.purchases, nextLiquor.purchases, "liquor purchases"],
+    ["liquor_wholesale_party", beforeLiquor.wholesaleParties, nextLiquor.wholesaleParties, "liquor wholesale parties"],
+    ["liquor_rate_card", beforeLiquor.rateCards, nextLiquor.rateCards, "liquor rate cards"],
+    ["liquor_rate_override", beforeLiquor.rateOverrides, nextLiquor.rateOverrides, "liquor rate overrides"],
+    ["liquor_wholesale_sale", beforeLiquor.wholesaleSales, nextLiquor.wholesaleSales, "liquor wholesale sales"],
+    ["liquor_counter_sale", beforeLiquor.counterSales, nextLiquor.counterSales, "liquor counter sales"],
+    ["liquor_stock_movement", beforeLiquor.stockMovements, nextLiquor.stockMovements, "liquor stock movements"],
+    ["liquor_return", beforeLiquor.returns, nextLiquor.returns, "liquor returns"],
+    ["liquor_payment", beforeLiquor.payments, nextLiquor.payments, "liquor payments"],
+    ["liquor_daily_closing", beforeLiquor.dailyClosings, nextLiquor.dailyClosings, "liquor daily closings"],
+    ["liquor_audit_log", beforeLiquor.auditLogs, nextLiquor.auditLogs, "liquor audit logs"]
+  ];
+  for (const [type, before, after, label] of liquorCollections) buildEntityCollectionChanges(type, before, after, changes, label);
+  return changes;
+}
+
+export function selectLocalOutboxBatch(entries: readonly LocalOutboxEntry[], limit = 100): LocalOutboxEntry[] {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error("Cloud sync outbox batch limit must be between 1 and 100.");
+  const seen = new Set<string>();
+  const selected: LocalOutboxEntry[] = [];
+  for (const entry of entries) {
+    if (entry.status !== "pending") continue;
+    const key = `${entry.entityType}:\u0000${entry.entityId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    selected.push(entry);
+    if (selected.length >= limit) break;
+  }
+  return selected;
+}
+
+export function applyLocalOutboxPushResults(
+  entries: readonly LocalOutboxEntry[],
+  results: readonly { mutationId: string; status: "applied" | "deduplicated" | "conflict" | "rejected"; syncSeq: number | null; errorCode: string | null; version?: number | null }[]
+): LocalOutboxEntry[] {
+  const resultById = new Map(results.map(result => [result.mutationId, result]));
+  const next = entries.map(entry => ({ ...entry }));
+  for (let i = 0; i < next.length; i++) {
+    const entry = next[i]!;
+    const result = resultById.get(entry.mutationId);
+    if (!result) continue;
+    if ((result.status === "applied" || result.status === "deduplicated") &&
+        VERSIONED_OUTBOX_ENTITY_TYPES.has(entry.entityType) &&
+        (!Number.isSafeInteger(result.version) || Number(result.version) < 1)) {
+      throw new Error(`Cloud did not return an authoritative entity version for ${entry.entityType}/${entry.entityId}; the outbox was not acknowledged locally.`);
+    }
+    if (result.status === "applied" || result.status === "deduplicated") {
+      next[i] = { ...entry, status: "synced", syncSeq: result.syncSeq, errorCode: null,
+        serverVersion: Number.isSafeInteger(result.version) ? Number(result.version) : null };
+      continue;
+    }
+    next[i] = { ...entry, status: result.status, syncSeq: result.syncSeq, errorCode: result.errorCode,
+      serverVersion: Number.isSafeInteger(result.version) ? Number(result.version) : null };
+    for (let j = i + 1; j < next.length; j++) {
+      const later = next[j]!;
+      if (later.entityType === entry.entityType && later.entityId === entry.entityId && later.status === "pending") {
+        next[j] = { ...later, status: "conflict", errorCode: "BLOCKED_BY_PREVIOUS_CONFLICT" };
+      }
+    }
+  }
+  return next;
+}
+
 export function recordLocalWriteOutboxIfRemote(
-  dbDir: string,
-  db: DatabaseState
-): LocalOutboxEntry | null {
+  dbDir: string, previousDb: DatabaseState, nextDb: DatabaseState
+): LocalOutboxEntry[] {
   const config = readLocalCloudSyncConfig(dbDir);
-  if (!config.cloudSyncEnabled || config.planTier === "local") {
-    return null;
-  }
-
-  const counts = computeSnapshotEntityCounts(db as unknown as Record<string, unknown>);
-  const snapshotDigest = sha256Hex({ business: db.business, counts });
+  if (!config.cloudSyncEnabled || config.planTier === "local" || !config.lastBootstrapAt) return [];
   const existing = readLocalOutbox(dbDir);
-  const last = existing[existing.length - 1];
-  if (last && last.status === "pending" && last.payloadHash === snapshotDigest) {
-    return null;
+  const changes = buildLocalSyncEntityChanges(previousDb, nextDb, config.shopId || config.clientId);
+  if (changes.length === 0) return [];
+  const appended: LocalOutboxEntry[] = [];
+  const now = new Date().toISOString();
+  for (const change of changes) {
+    const related = existing.filter(entry => entry.entityType === change.entityType && entry.entityId === change.entityId);
+    const latest = related[related.length - 1];
+    const unresolved = latest && (latest.status === "conflict" || latest.status === "rejected");
+    const baseVersion = VERSIONED_OUTBOX_ENTITY_TYPES.has(change.entityType)
+      ? unresolved ? latest?.serverVersion ?? latest?.baseVersion ?? 0
+        : latest?.status === "pending" ? (latest.baseVersion ?? 0) + 1
+          : latest?.serverVersion ?? 0
+      : null;
+    const entry: LocalOutboxEntry = {
+      mutationId: randomUUID().replace(/-/g, ""), clientId: config.clientId, deviceId: config.deviceId,
+      entityType: change.entityType, entityId: change.entityId, operation: change.operation, baseVersion,
+      payload: change.payload,
+      payloadHash: sha256Hex({ entityType: change.entityType, entityId: change.entityId, operation: change.operation, payload: change.payload }),
+      clientTimestamp: now, status: unresolved ? "conflict" : "pending", syncSeq: null,
+      errorCode: unresolved ? "PREVIOUS_MUTATION_UNRESOLVED" : null, serverVersion: latest?.serverVersion ?? null
+    };
+    existing.push(entry);
+    appended.push(entry);
   }
-
-  const entry: LocalOutboxEntry = {
-    mutationId: randomUUID().replace(/-/g, ""),
-    clientId: config.clientId,
-    deviceId: config.deviceId,
-    entityType: "store_state_delta",
-    entityId: config.shopId || config.clientId,
-    operation: "upsert",
-    baseVersion: null,
-    payload: {
-      businessName: db.business?.name || "",
-      businessType: db.business?.businessType || "general",
-      entityCounts: counts,
-      checksum: createHash("sha256").update(JSON.stringify(db)).digest("hex")
-    },
-    payloadHash: snapshotDigest,
-    clientTimestamp: new Date().toISOString(),
-    status: "pending",
-    syncSeq: null,
-    errorCode: null
-  };
-
-  existing.push(entry);
-  // Keep bounded history of synced entries while preserving all pending/conflict records
-  const bounded = existing.filter((item, idx) =>
-    item.status !== "synced" || idx >= existing.length - 200
-  );
-  writeLocalOutbox(dbDir, bounded);
-  return entry;
+  const recentSynced = new Set(existing.filter(entry => entry.status === "synced").slice(-200));
+  const latestSynced = new Map<string, LocalOutboxEntry>();
+  for (const entry of existing) if (entry.status === "synced") latestSynced.set(`${entry.entityType}:\u0000${entry.entityId}`, entry);
+  const retained = existing.filter(entry => entry.status !== "synced" || recentSynced.has(entry) ||
+    latestSynced.get(`${entry.entityType}:\u0000${entry.entityId}`) === entry);
+  writeLocalOutbox(dbDir, retained);
+  return appended;
 }
 
 export function validateDatabaseForCloudMigration(db: DatabaseState): CloudMigrationValidationResult {
