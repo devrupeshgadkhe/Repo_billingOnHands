@@ -273,3 +273,13 @@ test("fails closed when an outbox entry has an unknown status or invalid identit
     assert.throws(() => readLocalOutbox(directory), /invalid entry/);
   });
 });
+
+
+test("rejects a symlink in place of the local sync outbox file", () => {
+  withInboxDir(directory => {
+    const target = path.join(directory, "outbox-target.json");
+    fs.writeFileSync(target, "[]", "utf8");
+    fs.symlinkSync(target, path.join(directory, "sync-outbox.json"));
+    assert.throws(() => readLocalOutbox(directory), /cannot be read/);
+  });
+});
