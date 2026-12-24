@@ -1,3 +1,11 @@
+## 2026-12-24 — Employee access controls for AI diagnostics and LAN discovery (CI pending)
+
+- `src/server/localModulePermissions.test.ts`: AI invoice scanner routes require `purchases.create`; catalog parser requires `items.create`; AI diagnostics, Munimji key-pool status/testing and LAN discovery are Owner/Admin-only. Manager/Cashier must be denied even with ordinary Settings permissions.
+- Electron smoke: employee session must receive HTTP 403 for `/api/munimji/status`, `/api/munimji/test-keys`, `/api/ai/engine-signature`, `/api/ai/quota-status`, and `/api/server-info`.
+- Latest application source: `d5142ba5cf8fe26708ed1883d3a1efd940b69318`. Windows #574 (`51559959045`) PENDING; Cloud #372 (`51559959094`) QUEUED. Do not declare this batch verified until both complete.
+- Prior projection batch verified: Cloud #368 (`51557575993`) SUCCESS; Windows #569 (`51557467199`) and #570 (`51557575879`) SUCCESS, including installer, Electron SQLite smoke and release upload.
+- No schema migration needed; API authorization only. No production data/deployment changes. LAN loopback-only; Quotations untouched.
+
 <!-- Current verification ledger: docs/AI_HANDOFF.md and docs/AI_WORK_LOG.md. -->
 ## 2026-12-24 — Local API authentication and privileged-operation tests (Windows CI pending)
 
