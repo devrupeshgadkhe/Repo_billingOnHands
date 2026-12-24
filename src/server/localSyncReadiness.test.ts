@@ -7,6 +7,8 @@ import {
   resolveBootstrapSyncCursor,
   validateCloudSyncPullBatch,
   readLocalSyncInbox,
+  readLocalOutbox,
+  writeLocalOutbox,
   stageCloudSyncPullBatch
 } from "./localSyncReadiness.ts";
 
@@ -218,4 +220,56 @@ test("rejects pull pages whose serialized payload exceeds the 20 MB safety bound
   });
   assert.equal(result.valid, false);
   assert.equal(result.errorCode, "PULL_BATCH_TOO_LARGE");
+});
+
+
+const validOutboxEntry = () => ({
+  mutationId: "mutation-outbox-test-0001",
+  clientId: "BOH-TESTCLIENT01",
+  deviceId: "DEV-DEVICE1",
+  entityType: "store_state_delta",
+  entityId: "shop-1",
+  operation: "upsert" as const,
+  baseVersion: null,
+  payload: { businessName: "Test shop" },
+  payloadHash: "a".repeat(64),
+  clientTimestamp: "2026-12-24T10:00:00.000Z",
+  status: "pending" as const,
+  syncSeq: null,
+  errorCode: null
+});
+
+test("reads and atomically writes a valid local sync outbox", () => {
+  withInboxDir(directory => {
+    const entry = validOutboxEntry();
+    writeLocalOutbox(directory, [entry]);
+    assert.deepEqual(readLocalOutbox(directory), [entry]);
+  });
+});
+
+test("fails closed when the local sync outbox JSON is corrupt", () => {
+  withInboxDir(directory => {
+    fs.writeFileSync(path.join(directory, "sync-outbox.json"), "{broken", "utf8");
+    assert.throws(() => readLocalOutbox(directory), /corrupt/);
+  });
+});
+
+test("fails closed when the local sync outbox has a non-array structure", () => {
+  withInboxDir(directory => {
+    fs.writeFileSync(path.join(directory, "sync-outbox.json"), JSON.stringify({ pending: [] }), "utf8");
+    assert.throws(() => readLocalOutbox(directory), /invalid structure/);
+  });
+});
+
+test("fails closed when an outbox entry has an unknown status or invalid identity", () => {
+  withInboxDir(directory => {
+    fs.writeFileSync(path.join(directory, "sync-outbox.json"), JSON.stringify([
+      { ...validOutboxEntry(), status: "mystery" }
+    ]), "utf8");
+    assert.throws(() => readLocalOutbox(directory), /invalid entry/);
+    fs.writeFileSync(path.join(directory, "sync-outbox.json"), JSON.stringify([
+      { ...validOutboxEntry(), deviceId: "bad device id" }
+    ]), "utf8");
+    assert.throws(() => readLocalOutbox(directory), /invalid entry/);
+  });
 });
