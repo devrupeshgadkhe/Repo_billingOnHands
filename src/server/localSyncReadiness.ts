@@ -1345,9 +1345,15 @@ export function createLocalSyncReadinessRouter(
         );
         const bootJson = await bootRes.json().catch(() => ({})) as {
           error?: string;
+          code?: string;
           bootstrap?: { syncSeq?: number };
         };
         if (!bootRes.ok) {
+          if (bootJson.code === "SHOP_ALREADY_BOOTSTRAPPED") {
+            throw new Error(
+              "This shop already has cloud data. This device's local database was not uploaded. Download and restore the existing cloud snapshot before syncing from this device."
+            );
+          }
           throw new Error(bootJson.error || `Cloud bootstrap failed (HTTP ${bootRes.status}).`);
         }
         bootstrapped = true;
