@@ -227,7 +227,14 @@ async function main() {
       await page.locator("#dev-claim-username").fill("super_dev");
       await page.locator("#dev-claim-password").fill("EnrollSecret77");
       await page.locator("#dev-claim-submit").click();
-      await page.getByText("Customer Enrollment, Licensing & Mode Control").waitFor({ state: "visible", timeout: 10000 });
+      const claimedPortalHeading = page.getByText("Customer Enrollment, Licensing & Mode Control");
+      try {
+        await claimedPortalHeading.waitFor({ state: "visible", timeout: 10000 });
+      } catch {
+        const pageText = (await page.locator("body").innerText()).slice(-1600);
+        const enrollmentStatus = await (await fetch(`${srv.url}/api/enrollment/status`)).json().catch(() => ({}));
+        throw new Error(`Developer claim did not unlock the portal. status=${JSON.stringify(enrollmentStatus)}; page=${pageText}`);
+      }
 
       // Verify store owner password fails against Developer /unlock
       const ownerLoginToDev = await fetch(`${srv.url}/api/developer/unlock`, {
