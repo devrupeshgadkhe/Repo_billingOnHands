@@ -574,7 +574,7 @@ export function writeLocalSyncInbox(dbDir: string, entries: LocalSyncInboxEntry[
   }
   fs.mkdirSync(dbDir, { recursive: true, mode: 0o700 });
   const inboxPath = resolveWithinDir(dbDir, "sync-inbox.json");
-  const temporaryPath = `${inboxPath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  const temporaryPath = `${inboxPath}.${process.pid}.${randomUUID().replace(/-/g, "")}.tmp`;
   try {
     fs.writeFileSync(temporaryPath, serialized, { encoding: "utf8", mode: 0o600 });
     fs.renameSync(temporaryPath, inboxPath);
