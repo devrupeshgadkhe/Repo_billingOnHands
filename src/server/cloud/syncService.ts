@@ -63,6 +63,15 @@ const CLOSED_DAY_GUARDED_ENTITIES = new Set([
   "liquor_return"
 ]);
 
+export type SyncEntityReviewCategory = "versioned_master" | "closed_day_guarded" | "unclassified";
+
+/** Classifies an inbound change for human review only; it never authorizes applying it. */
+export function classifySyncEntityForReview(entityType: string): SyncEntityReviewCategory {
+  if (MUTABLE_VERSIONED_ENTITIES.has(entityType)) return "versioned_master";
+  if (CLOSED_DAY_GUARDED_ENTITIES.has(entityType)) return "closed_day_guarded";
+  return "unclassified";
+}
+
 export function sha256Hex(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
