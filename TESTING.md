@@ -1,3 +1,13 @@
+## 2026-12-24 — Cloud Sync status visibility and runtime RLS verification (CI pending)
+
+- src/cloud/cloudApi.ts exports CloudSyncStatus and getSyncStatus(); src/cloud/CloudApp.tsx displays the selected shop's remote-plan eligibility, subscription state, bootstrap migration status and latest sequence. Request cleanup prevents stale tenant/shop responses from overwriting the current selection.
+- src/server/cloud/syncRoutes.test.ts adds negative API assertions: sync status is denied for an unrelated tenant and an unassigned shop.
+- docs/sql/tests/009_selective_cloud_sync_tests.sql now exercises the actual runtime RLS policy on sync_shop_watermarks: remote shop sees only its own row, cross-shop and local-only contexts see no rows, and local-only writes are denied.
+- Source commit: 61f80d9bed5a9ab8955cf380ad87f62dd55a38e1. SQL test quoting correction: 65da1dae8be2925767a03ca24641ac6b7f2d40b1.
+- Initial PostgreSQL runs #124 (51569629628) and #563 (51569629615) failed because of malformed dollar-quote terminators in the new test. Corrected using named dollar quotes; reruns #125 (51569815306) and #564 (51569815268) are queued.
+- Cloud #382 (51569629602) is running browser E2E after TypeScript/build/bundle checks passed. Windows #586 (51569629618) is packaging the installer after local security/SQLite/network tests, TypeScript and Web/API build passed.
+- Do not mark complete until all four current runs pass. No production migration or deployment; the SQL test runs only against disposable PostgreSQL CI databases.
+
 ## 2026-12-24 — Developer Portal session expiry and revocation (CI pending)
 
 - `src/server/developerSessionStore.test.ts` covers active-token resolution, expiry at the exact boundary, single-session revocation without affecting other sessions, invalid issuance and expired-session pruning.
