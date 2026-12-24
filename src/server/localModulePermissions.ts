@@ -69,7 +69,13 @@ export function resolveLocalPermissionRequirement(
     /^\/scanner\/status$/,
     /^\/munimji\/status$/,
     /^\/munimji\/test-keys$/,
-    /^\/server-info$/
+    /^\/server-info$/,
+    // Cloud sync can read the complete outbox/bootstrap payload or mutate
+    // entitlement and remote state. Restrict every local sync control to Owner/Admin.
+    /^\/cloud-sync(?:\/|$)/,
+    // Developer bootstrap and credential checks must not be claimable or
+    // brute-forced from an ordinary employee account.
+    /^\/(?:enrollment|developer)\/(?:status|claim-admin|unlock)$/
   ].some((pattern) => pattern.test(normalized));
 
   if (/^\/ai\/parse-invoice$/.test(normalized) || /^\/scanner\/parse-bill$/.test(normalized)) {
