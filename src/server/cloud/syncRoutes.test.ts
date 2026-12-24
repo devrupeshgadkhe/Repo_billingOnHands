@@ -162,6 +162,7 @@ class MockSyncPool implements CloudPgPool {
           };
         }
         if (q.startsWith("DELETE FROM public.idempotency_keys")) {
+          state.idempotency.delete(String(values[2]));
           return { rows: [], rowCount: 0 };
         }
         if (q.startsWith("INSERT INTO public.idempotency_keys")) {
@@ -238,6 +239,13 @@ class MockSyncPool implements CloudPgPool {
             });
           }
           return { rows: [], rowCount: 1 };
+        }
+        if (q.startsWith("SELECT migration_run_id FROM public.shop_sync_snapshots")) {
+          const existing = state.snapshots[0];
+          return {
+            rows: existing ? [{ migration_run_id: "50000000-0000-0000-0000-000000000001" } as unknown as Row] : [],
+            rowCount: existing ? 1 : 0
+          };
         }
         if (q.startsWith("INSERT INTO public.shop_sync_snapshots")) {
           state.snapshots.push({ clientId: values[3], syncSeq: values[9] });
@@ -477,6 +485,28 @@ test("remote subscriber performs idempotent bootstrap, delta push with conflict/
     });
     assert.equal(retryRes.status, 201);
     assert.equal(state.snapshots.length, 1);
+
+    // A second registered device must not replace the established shop snapshot.
+    const secondDeviceRegistration = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/devices/register`, {
+      method: "POST",
+      headers: cookieHeaders,
+      body: JSON.stringify({ clientId: CLIENT_ID, deviceId: "DEV-COUNTER-2", deviceName: "Counter 2" })
+    });
+    assert.equal(secondDeviceRegistration.status, 200);
+    const secondBootstrapRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/bootstrap`, {
+      method: "POST",
+      headers: { ...cookieHeaders, "Idempotency-Key": "boot-secondary-device-0001" },
+      body: JSON.stringify({
+        clientId: CLIENT_ID,
+        deviceId: "DEV-COUNTER-2",
+        snapshot: { business: { name: "Empty secondary database" }, items: [], parties: [], invoices: [] }
+      })
+    });
+    assert.equal(secondBootstrapRes.status, 409);
+    assert.equal((await secondBootstrapRes.json() as Record<string, unknown>).code, "SHOP_ALREADY_BOOTSTRAPPED");
+    assert.equal(state.snapshots.length, 1);
+    assert.equal(state.changeLog.length, 1);
+    assert.equal(state.idempotency.has("boot-secondary-device-0001"), false);
 
     // 3. Unregistered devices cannot bypass the licensed device-registration limit.
     const unregisteredPushRes = await fetch(`${baseUrl}/api/v2/tenants/${TENANT_ID}/shops/${SHOP_ID}/sync/push`, {
