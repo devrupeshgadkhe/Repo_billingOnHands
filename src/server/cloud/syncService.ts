@@ -431,7 +431,27 @@ export async function executeBootstrapInTransaction(
     return { status: 409, body: { error: "Idempotency key is already used or in progress." } };
   }
 
-
+  // A different device must never replace an established shop snapshot with
+  // its own (possibly empty) local database. Keep the idempotency retry above
+  // replayable, but release this rejected request's reservation.
+  const existingSnapshot = await client.query<{ migration_run_id: string }>(
+    "SELECT migration_run_id FROM public.shop_sync_snapshots " +
+      "WHERE tenant_id = $1 AND shop_id = $2 LIMIT 1 FOR UPDATE",
+    [context.tenantId, context.shopId]
+  );
+  if (existingSnapshot.rows[0]) {
+    await client.query(
+      "DELETE FROM public.idempotency_keys WHERE tenant_id = $1 AND shop_id = $2 AND idempotency_key = $3",
+      [context.tenantId, context.shopId, context.idempotencyKey]
+    );
+    return {
+      status: 409,
+      body: {
+        error: "This shop already has a cloud snapshot. Download and restore the existing snapshot on this device; a second bootstrap upload is blocked.",
+        code: "SHOP_ALREADY_BOOTSTRAPPED"
+      }
+    };
+  }
 
   const runInsert = await client.query<{ id: string }>(
     "INSERT INTO public.migration_runs (tenant_id, shop_id, source_system, status, source_backup_reference, started_at, summary) " +
