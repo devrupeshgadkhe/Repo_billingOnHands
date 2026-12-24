@@ -154,7 +154,13 @@ function revokeUserSessions(username: string): void {
 // User-directory and role changes are privileged operations. UI visibility is not
 // an authorization boundary: the server re-resolves the actor from the live DB.
 function requireLocalSession(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const token = extractLocalSessionToken(req.get("Authorization"), req.get("X-Auth-Token"), readLocalSessionCookie(req.get("Cookie")));
+  const cookieOrExplicitLocalToken = extractLocalSessionToken(
+    req.get("X-Local-Session"),
+    null,
+    readLocalSessionCookie(req.get("Cookie"))
+  );
+  const token = cookieOrExplicitLocalToken ||
+    extractLocalSessionToken(req.get("Authorization"), req.get("X-Auth-Token"), null);
   const sessionUser = verifySessionToken(token);
   if (!sessionUser) return res.status(401).json({ error: "A valid local session is required." });
   const actor = readDb().users?.find((user) => user.username.toLowerCase() === sessionUser.username);
