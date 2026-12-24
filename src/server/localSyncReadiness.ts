@@ -532,7 +532,7 @@ function validateLocalOutboxEntries(value: unknown): LocalOutboxEntry[] {
       typeof row.deviceId !== "string" || !DEVICE_ID_PATTERN.test(row.deviceId) ||
       typeof row.entityType !== "string" || !/^[a-z][a-z0-9_.-]{0,79}$/.test(row.entityType) ||
       typeof row.entityId !== "string" || !row.entityId.trim() || row.entityId.length > 120 ||
-      /[\\u0000-\\u001f\\u007f]/.test(row.entityId) ||
+      /[\u0000-\u001f\u007f]/.test(row.entityId) ||
       !["upsert", "post", "void", "adjust", "bootstrap"].includes(String(row.operation)) ||
       !(row.baseVersion === null || (Number.isSafeInteger(row.baseVersion) && Number(row.baseVersion) >= 0)) ||
       !row.payload || typeof row.payload !== "object" || Array.isArray(row.payload) ||
