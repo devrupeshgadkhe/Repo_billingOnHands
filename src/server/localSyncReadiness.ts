@@ -126,6 +126,8 @@ export interface LocalSyncInboxEntry extends CloudSyncPullChange {
 const MAX_PULL_PAGE_BYTES = 20 * 1024 * 1024;
 const MAX_LOCAL_SYNC_INBOX_ENTRIES = 5000;
 const MAX_LOCAL_SYNC_INBOX_BYTES = 50 * 1024 * 1024;
+const MAX_LOCAL_SYNC_OUTBOX_ENTRIES = 5000;
+const MAX_LOCAL_SYNC_OUTBOX_BYTES = 25 * 1024 * 1024;
 
 
 /**
@@ -513,23 +515,76 @@ export function applyEntitlementToLocalConfig(
   });
 }
 
+function validateLocalOutboxEntries(value: unknown): LocalOutboxEntry[] {
+  if (!Array.isArray(value) || value.length > MAX_LOCAL_SYNC_OUTBOX_ENTRIES) {
+    throw new Error("Local cloud sync outbox has an invalid structure or exceeds its safety limit.");
+  }
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error("Local cloud sync outbox contains an invalid entry.");
+    }
+    const row = entry as Record<string, unknown>;
+    const validSyncSeq = row.syncSeq === null ||
+      (Number.isSafeInteger(row.syncSeq) && Number(row.syncSeq) >= 1);
+    if (
+      typeof row.mutationId !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(row.mutationId) ||
+      typeof row.clientId !== "string" || !CLIENT_ID_PATTERN.test(row.clientId) ||
+      typeof row.deviceId !== "string" || !DEVICE_ID_PATTERN.test(row.deviceId) ||
+      typeof row.entityType !== "string" || !/^[a-z][a-z0-9_.-]{0,79}$/.test(row.entityType) ||
+      typeof row.entityId !== "string" || !row.entityId.trim() || row.entityId.length > 120 ||
+      /[\\u0000-\\u001f\\u007f]/.test(row.entityId) ||
+      !["upsert", "post", "void", "adjust", "bootstrap"].includes(String(row.operation)) ||
+      !(row.baseVersion === null || (Number.isSafeInteger(row.baseVersion) && Number(row.baseVersion) >= 0)) ||
+      !row.payload || typeof row.payload !== "object" || Array.isArray(row.payload) ||
+      typeof row.payloadHash !== "string" || !/^[a-f0-9]{64}$/i.test(row.payloadHash) ||
+      typeof row.clientTimestamp !== "string" || !Number.isFinite(Date.parse(row.clientTimestamp)) ||
+      !["pending", "synced", "conflict", "rejected"].includes(String(row.status)) ||
+      !validSyncSeq ||
+      !(row.errorCode === null || (typeof row.errorCode === "string" && row.errorCode.length <= 100))
+    ) {
+      throw new Error("Local cloud sync outbox contains an invalid entry.");
+    }
+  }
+  return value as LocalOutboxEntry[];
+}
+
 export function readLocalOutbox(dbDir: string): LocalOutboxEntry[] {
   const outboxPath = resolveWithinDir(dbDir, "sync-outbox.json");
+  if (!fs.existsSync(outboxPath)) return [];
+  let raw: string;
   try {
-    if (!fs.existsSync(outboxPath)) return [];
-    const parsed = JSON.parse(fs.readFileSync(outboxPath, "utf8"));
-    return Array.isArray(parsed) ? (parsed as LocalOutboxEntry[]) : [];
+    const stats = fs.statSync(outboxPath);
+    if (!stats.isFile() || stats.size > MAX_LOCAL_SYNC_OUTBOX_BYTES) {
+      throw new Error("Local cloud sync outbox exceeds its safety limit.");
+    }
+    raw = fs.readFileSync(outboxPath, "utf8");
   } catch {
-    return [];
+    throw new Error("Local cloud sync outbox cannot be read; cloud sync and snapshot restore are blocked.");
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("Local cloud sync outbox is corrupt; cloud sync and snapshot restore are blocked.");
+  }
+  return validateLocalOutboxEntries(parsed);
 }
 
 export function writeLocalOutbox(dbDir: string, entries: LocalOutboxEntry[]): void {
-  if (!fs.existsSync(dbDir)) {
-    fs.mkdirSync(dbDir, { recursive: true });
+  const validated = validateLocalOutboxEntries(entries);
+  const serialized = JSON.stringify(validated, null, 2);
+  if (Buffer.byteLength(serialized, "utf8") > MAX_LOCAL_SYNC_OUTBOX_BYTES) {
+    throw new Error("Local cloud sync outbox reached its 25 MB safety limit.");
   }
+  fs.mkdirSync(dbDir, { recursive: true, mode: 0o700 });
   const outboxPath = resolveWithinDir(dbDir, "sync-outbox.json");
-  fs.writeFileSync(outboxPath, JSON.stringify(entries, null, 2), "utf8");
+  const temporaryPath = `${outboxPath}.${process.pid}.${randomUUID().replace(/-/g, "")}.tmp`;
+  try {
+    fs.writeFileSync(temporaryPath, serialized, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(temporaryPath, outboxPath);
+  } finally {
+    if (fs.existsSync(temporaryPath)) fs.rmSync(temporaryPath, { force: true });
+  }
 }
 
 /**
@@ -878,8 +933,26 @@ export function createLocalSyncReadinessRouter(
   router.get("/status", (_req, res) => {
     const dbDir = getDbDir();
     const config = readLocalCloudSyncConfig(dbDir);
-    const outbox = readLocalOutbox(dbDir);
-    const inbox = readLocalSyncInbox(dbDir);
+    let outbox: LocalOutboxEntry[];
+    let inbox: LocalSyncInboxEntry[];
+    try {
+      outbox = readLocalOutbox(dbDir);
+    } catch {
+      res.status(503).json({
+        error: "Local cloud sync outbox is corrupt or unreadable. Sync and snapshot restore are blocked until it is repaired.",
+        code: "SYNC_OUTBOX_CORRUPT"
+      });
+      return;
+    }
+    try {
+      inbox = readLocalSyncInbox(dbDir);
+    } catch {
+      res.status(503).json({
+        error: "Local cloud sync inbox is corrupt or unreadable. Sync status is unavailable until it is repaired.",
+        code: "SYNC_INBOX_CORRUPT"
+      });
+      return;
+    }
     const validation = validateDatabaseForCloudMigration(getDb());
     res.json({
       ...sanitizeConfigForClient(config),
@@ -1263,7 +1336,17 @@ export function createLocalSyncReadinessRouter(
       });
       return;
     }
-    if (readLocalOutbox(dbDir).some(entry => entry.status === "pending" || entry.status === "conflict" || entry.status === "rejected")) {
+    let localOutbox: LocalOutboxEntry[];
+    try {
+      localOutbox = readLocalOutbox(dbDir);
+    } catch {
+      res.status(409).json({
+        error: "The local cloud sync outbox is corrupt or unreadable. Snapshot restore is blocked to protect unsent local changes.",
+        code: "LOCAL_OUTBOX_CORRUPT"
+      });
+      return;
+    }
+    if (localOutbox.some(entry => entry.status === "pending" || entry.status === "conflict" || entry.status === "rejected")) {
       res.status(409).json({
         error: "This device has unsent or conflicted local changes. Resolve or back them up before restoring a cloud snapshot.",
         code: "LOCAL_OUTBOX_NOT_EMPTY"
