@@ -1,3 +1,5 @@
+> **Latest verification addendum (2026-12-24):** This addendum supersedes older run-state statements below where they conflict. Cloud Frontend Validation #348 (`51533647426`) passed all 15 steps on source commit `7d311d14a51651decba0ea67fc1ff0030c7ba38b`. New SQLite storage tests now exercise JSON import/write/reopen for all 11 modes currently registered in `BUSINESS_TYPES`, plus simulated app data persistence across upgrade/rollback and static NSIS retention checks. Windows Run #538 (`51533544318`) had passed SQLite/local security tests, TypeScript, Web/API build and icon validation but remained in Windows packaging at last poll; Run #539 (`51533647244`) was pending for corrected latest source. Therefore readiness scores are intentionally unchanged: Local 70%, Cloud 55%, LAN 0%, operations 30%, controlled client delivery 63%, overall 50%. This test batch is not full vertical E2E or an actual installer rollback drill. Recheck live Actions before treating Windows acceptance as complete.
+
 # Production and Client Delivery Readiness — 2026-12-24
 
 Repository: `devrupeshgadkhe/Repo_billingOnHands`  
