@@ -1,3 +1,14 @@
+## Latest batch — cloud sync and developer bootstrap authorization (2026-12-24; CI pending)
+
+- Re-read this handoff/work log and reconciled live `main`: HEAD before this batch was `8108d768345fae2ab498f1beac8f044ab48951cd` (automated version-only v1.1.276 commit; its source parent is `d5142ba5cf8fe26708ed1883d3a1efd940b69318`). The previous diagnostics/LAN discovery batch is now CI-verified: Cloud #372 (`51559959094`) SUCCESS and Windows #574 (`51559959045`) SUCCESS, including installer, Electron SQLite smoke and release upload.
+- Audited the 9 local Cloud Sync routes and 8 Developer Enrollment routes. Found employee sessions could read the full sync outbox/bootstrap package, call sync/activation/subscription operations, inspect developer status, attempt first-run developer-admin claim and brute-force developer unlock. Customer registry read/write and local-instance apply already require a developer token; those checks were retained.
+- Extended `src/server/localModulePermissions.ts`: every `/cloud-sync/*` endpoint and `/enrollment|developer/(status|claim-admin|unlock)` now has an explicit Owner/Admin-only policy. This is enforced after live local session auth and before the mounted router; ordinary Settings permissions cannot override it.
+- Added route policy tests covering all 9 Cloud Sync endpoints and both Developer Portal mount prefixes for Owner/Admin allow and Manager/Cashier denial. Extended Electron smoke to assert employee HTTP 403 for Cloud Sync status/outbox/bootstrap/sync/license operations and Developer status/claim/unlock.
+- No frontend changes required: existing owner/admin app access uses the same APIs. No database migration or persistent data shape change; no production DB/customer data, deployment, secrets or LAN binding changed. LAN remains loopback-only; JSON default/SQLite opt-in; Quotations untouched.
+- Source commits: policy `fc4c70060b46897a9946bdc9ea70c6a25f5a1046`; unit tests `a38aad3a268866601eb798719a54d22e73b5fd4e`; Electron smoke `bd5c80d73081f51e54fe79b6bb98e3d91dbfd90f`.
+- Latest source CI: Windows #577 (`51563645678`) PENDING. Cloud workflow run has not yet appeared in the commit run listing; workflow trigger includes `src/server/**`, so check for it after push propagation. Do not mark complete until Cloud build/E2E and Windows installer/Electron smoke/release pass. No known failing tests in this batch so far.
+- Next: finish CI, then audit the cloud sync v2 tenant/shop endpoints and developer authorization/session expiry/revocation separately. Keep production DB untouched; no production deployment without approval.
+
 ## 2026-12-24 — Employee access controls for AI diagnostics and LAN discovery (CI pending)
 
 - Audited 83 direct `/api` route registrations in `server.ts` and inspected mounted Liquor, Local Device, Cloud Enrollment and Local Sync routers. Found session-only unclassified AI diagnostics/key-pool status, key testing, AI parsing and LAN server-discovery endpoints.
