@@ -1,3 +1,37 @@
+# Latest continuation — 2026-12-24: Verified secondary-device Cloud snapshot restore
+
+- Repository: `devrupeshgadkhe/Repo_billingOnHands`; branch `main` only. Scratch repository unused. Quotations untouched.
+- Latest application source SHA: `d950a59a94e73826315347136bac0597228b22e0`. App version remains `1.1.298` (automated version commit `56a1dd3cf6ae5a0a096a0473310260ff74f7a962`). The source SHA is the latest non-version application/UI/test change; latest commits after it are not expected.
+- Read and re-audited the existing cloud snapshot GET endpoint, snapshot table/RLS, local backup restore route, SQLite/JSON persistence and inbound inbox. No duplicate snapshot endpoint or restore engine was created.
+- Added Owner/Admin-only `POST /api/cloud-sync/snapshot-preview`: memory-only cloud login, registered-device snapshot download, strict response shape, SHA-256 verification, exact entity-count reconciliation, migration UUID and positive safe cursor validation. It does not write local business data.
+- Preview is refused if this device has operational records or pending/conflicted/rejected outbox entries. This is intentionally fail-closed; do not auto-merge local customer data.
+- Settings UI shows the verified entity counts/checksum and requires explicit DialogContext confirmation. It then calls the existing `/api/db/restore` endpoint, which creates a complete pre-restore safety backup before writing JSON/SQLite state, then commits the cursor only after exact entity-count reconciliation. Workspace reloads after success.
+- Cursor commit now requires a fresh authenticated snapshot preview held in process memory for at most 15 minutes, with exact checksum/count/cursor match. It cannot be advanced by an arbitrary Owner/Admin POST without a fresh preview; successful commit consumes the preview.
+- SQL RLS regression coverage now explicitly asserts that only the authorized remote shop can read its own snapshot checksum/payload/cursor metadata. No schema migration/DDL changed.
+- Important commits:
+  - `e74302ba9c9e6117dfe60c3a730fe2d56a574093` — authenticated, verified cloud snapshot preview.
+  - `0ddeecd4b903c54045dc6fb058fa236a72fafb4b` — require local Owner/Admin.
+  - `f69d449391c9f7472b2436908201f2d98a1c5f49` — Settings preview + explicit restore UI.
+  - `2995cec849960d380c89aed6b7dd21b00fab918f` — route/checksum/count/authorization tests.
+  - `7d26e0a6b28e75d8f971d198c611943d05d22653` — PostgreSQL CI test registration.
+  - `b8aca880ffb075a5b154aef328db7e6a958c3de4` — snapshot RLS metadata assertion.
+  - `d15833d463761a0a47484cabb76237b704c8cd3b` — frontend CI test registration.
+  - `6f3b845401136f948d4332870669e1017848761a` — require fresh verified preview before cursor advancement.
+  - `4903cbee4dbd696e8b19c8d5b555e9220048c661` — regression test for cursor replay/preview requirement.
+  - `d950a59a94e73826315347136bac0597228b22e0` — app confirmation dialog + workspace reload.
+- CI:
+  - Cloud Frontend Validation #439, run `51586681883`: SUCCESS. TypeScript, new snapshot route tests (6/6), Cloud API suite (266 total; 264 passed, 0 failed, 2 pre-existing skipped), local + Cloud build, Vercel bundle, Cloud API bundle, and browser E2E (9/9).
+  - Cloud Authentication PostgreSQL Integration #622, run `51586660085`: SUCCESS on PostgreSQL 15 and 16. Both matrices passed schema runner, RLS/tenant isolation, cloud API tests, local sync tests, new snapshot preview/cursor tests (6/6), sync advisory-lock concurrency, browser business workflows (9/9), local desktop-to-cloud orchestration E2E, and real PostgreSQL auth integration.
+  - PostgreSQL Schema Draft Validation #130, run `51586232969`: SUCCESS on PostgreSQL 15 and 16, including updated snapshot RLS metadata assertion.
+  - Previous Windows Electron #638 / run `51583435219`: SUCCESS (installer, SQLite smoke, latest.yml, release upload). Latest Windows Electron #646 / run `51586681910`: PENDING with no job started at latest check. Do not claim the current source SHA has a new Windows installer until #646 completes.
+  - Earlier frontend/auth/schema runs were cancelled by subsequent rapid pushes and superseded by #439/#622/#130. No failing tests were skipped or weakened.
+  - Vercel status checks still FAIL for `repo-billing-on-hands` and `billing-on-hands-cloud-migration` with `build-rate-limit`. No production deploy was attempted.
+- Safety: no production DB/customer data, Supabase schema/data, Vercel deployment, secrets, or LAN settings changed. Only SQL test documentation was changed. LAN remains loopback-only.
+- Readiness estimate updated after verified capability: Local 70%, Cloud 60%, LAN 0%, Production Operations 30%, Client Delivery 68%, Overall 53%. This reflects a real but bounded secondary-device restore capability; it does not imply automatic inbound entity merge, full conflict resolution, LAN readiness or production deployment readiness. Do not add a flat 5% for every commit.
+- Next highest-priority task: entity-specific inbound delta review/apply with immutable invoice/payment/stock invariants, conflict resolution UX, duplicate/replay protection and backup/rollback tests. Keep automatic live merge disabled until these pass.
+
+---
+
 # Latest continuation — 2026-12-24: Safe single-shop bootstrap guard
 
 - Work only in `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. Quotations were not changed; no scratch repository.
