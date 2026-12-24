@@ -60,6 +60,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: TypeScript validation
         run: npm run lint
+      - name: Developer session expiry and revocation tests
+        run: npx tsx --test src/server/developerSessionStore.test.ts
       - name: Cloud API unit and integration-safe tests
         run: npm run test:cloud
       - name: Production build (local and cloud entries)
