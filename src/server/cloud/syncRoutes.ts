@@ -263,10 +263,13 @@ export function createSyncRouter(pool: CloudPgPool) {
           res.status(400).json({ error: `Mutation at index ${i} requires an object payload.` });
           return;
         }
-        const baseVersion = m.baseVersion === undefined || m.baseVersion === null ? null : m.baseVersion;
-        if (baseVersion !== null && (typeof baseVersion !== "number" || !Number.isSafeInteger(baseVersion) || baseVersion < 0)) {
-          res.status(400).json({ error: `Mutation at index ${i} has an invalid baseVersion.` });
-          return;
+        let baseVersion: number | null = null;
+        if (m.baseVersion !== undefined && m.baseVersion !== null) {
+          if (typeof m.baseVersion !== "number" || !Number.isSafeInteger(m.baseVersion) || m.baseVersion < 0) {
+            res.status(400).json({ error: `Mutation at index ${i} has an invalid baseVersion.` });
+            return;
+          }
+          baseVersion = m.baseVersion;
         }
         if (m.clientTimestamp !== undefined && m.clientTimestamp !== null &&
             (typeof m.clientTimestamp !== "string" || !isValidSyncClientTimestamp(m.clientTimestamp))) {
