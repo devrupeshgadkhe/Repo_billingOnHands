@@ -1,4 +1,4 @@
-> **Live-state supersession (2026-12-25):** This file's original audit is historical and its old branch/commit/database-not-provisioned claims are no longer current. The live source of truth is [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md), plus the latest `AI_HANDOFF.md` and `AI_WORK_LOG.md`. Current main HEAD is `d9839306c1adc82d75c031ffbe3117be402c1ea7`; Supabase migrations 001–027 are applied; Vercel deployment is READY but `/health/ready` is HTTP 503 `runtime_role_unverified`.
+> **Live-state supersession (2026-12-25):** This file's original audit is historical and its old branch/commit/database-not-provisioned claims are no longer current. The live source of truth is [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md), plus the latest `AI_HANDOFF.md` and `AI_WORK_LOG.md`. Latest Production application source SHA is `d9839306c1adc82d75c031ffbe3117be402c1ea7` (subsequent `main` commits update documentation only); Supabase migrations 001–027 are applied; Vercel deployment is READY but `/health/ready` is HTTP 503 `runtime_role_unverified`.
 
 # Billing On Hands — Project Implementation Status
 
