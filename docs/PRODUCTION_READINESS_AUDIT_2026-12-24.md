@@ -90,3 +90,16 @@ No production database/schema/customer data, Supabase migration, Vercel deployme
 
 
 > **Local bootstrap minimization addendum (2026-12-24):** `GET /api/db` now projects employee-visible data by module view permissions, omits user directory for employees, filters sale/purchase and liquor sub-ledgers, redacts liquor purchase costs and excise license details, and withholds audit logs. Owner/admin retain the full state with password hashes redacted. New unit and Electron smoke tests were added. Initial Windows #565 (`51557321786`) exposed a TypeScript union omission (`settings`); corrected in `3ed39cbd1570d5b51d5cf44784077c9e537917f7`. Cloud #368 (`51557575993`) SUCCESS all 15 steps. Windows #569 (`51557467199`) has passed local tests, TypeScript, build and icons after refreshing to source `3ed39cbd...`; installer packaging and Electron smoke/release remain pending. Windows #570 (`51557575879`) is pending. Readiness scores remain unchanged until Windows packaging/smoke/release passes. No database migration or persisted data changes were made.
+
+
+---
+
+# Live environment addendum — 2026-12-25
+
+- Main HEAD: `d9839306c1adc82d75c031ffbe3117be402c1ea7`.
+- Supabase project `eopbuxayflecxeusvhyi`, PostgreSQL 17.12, migrations 001–027 applied; last verified 74 public tables, all RLS enabled+forced, 71 policies, 27 migration rows, 0 application rows.
+- Vercel Production deployment `dpl_HXXzCWnWmJxUWWcyNT24GuU2dGF8` is READY, but `/health/ready` returned 503 `runtime_role_unverified`. Production Cloud database readiness is therefore not accepted.
+- Vercel env keys exist, but secret values have not been decrypted or verified. The `billing_app_login` catalog metadata appears least-privilege, but runtime authentication/identity is unverified.
+- PostgreSQL Schema #153 / `51774647413`, Windows Electron #647 / `51774647357`, and Cloud Auth PostgreSQL #678 / `51774642867` are SUCCESS. These CI results do not prove production DB readiness.
+- Do not reuse the older readiness percentages as a newly measured score. Reassess after actual production DB readiness, Cloud authentication/tenant isolation, local recovery, LAN and operational drills are independently verified.
+- Full evidence and next steps: [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md).
