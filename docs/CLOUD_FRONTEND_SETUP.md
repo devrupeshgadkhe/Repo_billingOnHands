@@ -22,7 +22,7 @@ The cloud frontend currently includes:
 - CI validation for TypeScript, the production multi-page build, Playwright Chromium browser flows for cloud session restoration, Wine Shop product editing and formal Sale Return, plus general-mode product/party create-edit/stock/invoice/payment/report workflows.
 - Separate `Dockerfile.cloud` and minimal `package.cloud.json` for the Cloud API container, database-backed `/health/ready` endpoint and container healthcheck. See `docs/PRODUCTION_OPERATIONS_RUNBOOK.md` for environment, rollout, backup, restore and rollback requirements.
 
-These are connected cloud workflows, not placeholders. They have not yet been proven against a provisioned production-like database or browser-based end-to-end tests.
+These are connected cloud workflows, not placeholders. The active Supabase database is provisioned, but these workflows have not yet been accepted against it: the Production runtime readiness check currently returns HTTP 503 `runtime_role_unverified`. Browser E2E coverage is also incomplete; see the current status and blockers below.
 
 ## Build and access
 
@@ -64,7 +64,7 @@ For this repository's dedicated Cloud API, `src/server/cloud/cloudServerConfig.t
 - Formal Sale Return and Purchase Return documents are now available in the Wine Shop cloud UI. They link to original wholesale invoices or supplier receipts, enforce remaining-quantity limits, update stock, post party-ledger reversals and retain audit/idempotency records. Stock Events are limited to breakage, wastage and stock adjustments.
 - Complete non-liquor document modules beyond invoices (quotations, delivery challans, restaurant table/KOT orders, service requests, transfers, expenses, credit/debit notes and mode-specific screens). Shared non-liquor Product/Party/Stock and sales/purchase invoice/payment workflows are now connected.
 - Expand browser E2E coverage beyond the current session-restoration, Wine Shop product edit/return, and general-mode product/party/stock smoke flows to purchase, rate cards, wholesale/counter sales, stock reconciliation, closing/reversal, reports, permissions and tenant/shop isolation.
-- Complete production-like PostgreSQL acceptance testing after the database is provisioned; CI compilation and migration/schema validation are not a substitute for live acceptance.
+- Complete production-like PostgreSQL acceptance testing against the active Supabase project after the Vercel runtime connection/role verification is fixed; CI compilation and disposable-database migration/schema validation are not a substitute for live acceptance.
 - Review Maharashtra excise and tax rules against the actual licence category with a qualified domain professional. The system stores configurable tax/TCS metadata and does not infer statutory rates.
 - Review deployment topology, backups, monitoring, secrets and disaster recovery.
 
