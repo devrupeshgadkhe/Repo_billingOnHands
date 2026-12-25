@@ -1,3 +1,5 @@
+> **Current-state override (2026-12-25):** This document contains historical project architecture/feature notes. For live repository head, Supabase project/migration state, Vercel deployment, CI results and blockers, read [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md). That file and the latest `AI_HANDOFF.md` section supersede any older “100% complete”, branch, database-not-provisioned, or deployment-not-configured statements below. Do not treat this document's historical status claims as live verification.
+
 # 📘 Billing On Hand - Project State, Architecture & Development Context
 
 > **File Purpose:** This document is the single source of truth for the codebase history, current development state, completed phases, architectural rules, and upcoming roadmap. Any AI assistant or developer picking up this project in Google AI Studio or local IDE can read this file to gain 100% instant project context without any ramp-up delay.
