@@ -2,7 +2,7 @@
 
 **Read first:** `docs/CURRENT_ENVIRONMENT_STATUS.md`. It is the canonical live record for Supabase, Vercel, current main SHA, CI and runtime readiness. Older handoff entries are historical and must not override it.
 
-- Repository/branch: `devrupeshgadkhe/Repo_billingOnHands` / `main` only. Current HEAD: `d9839306c1adc82d75c031ffbe3117be402c1ea7`.
+- Repository/branch: `devrupeshgadkhe/Repo_billingOnHands` / `main` only. Application source/deployment SHA: `d9839306c1adc82d75c031ffbe3117be402c1ea7`; context-document commits have subsequently advanced `main`.
 - Active Supabase project: `Billing-On-Hands`, ref `eopbuxayflecxeusvhyi`, PostgreSQL 17.12, region `ap-south-1`. Migrations 001–027 applied; 74 public tables, all RLS enabled+forced; 71 policies; 27 migration-history rows; 0 application rows at last count.
 - Active Vercel project: `billing-on-hands-cloud`. Production redeployment `dpl_HXXzCWnWmJxUWWcyNT24GuU2dGF8` is READY on source `d983930...`.
 - Production env keys `CLOUD_DATABASE_URL`, `DATABASE_URL`, `BOH_STORAGE_MODE`, origin and proxy settings exist. Secret values were not decrypted; existence does not verify correctness.
