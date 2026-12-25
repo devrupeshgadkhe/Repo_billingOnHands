@@ -1,6 +1,6 @@
 # Supabase / Managed PostgreSQL Migration Safety
 
-**Status:** remediation in progress; validate on disposable PostgreSQL 15 and 16 before any managed-provider rollout.
+**Status (2026-12-25):** migrations 001–027 have been applied to the active Supabase PostgreSQL 17.12 project. CI now includes PostgreSQL 17 validation. Production runtime readiness remains unverified; see [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md).
 
 ## Defect corrected by this change
 
@@ -38,3 +38,12 @@ The PostgreSQL 15/16 workflow now invokes the actual `npm run db:migrate` runner
 - Real authentication/session HTTP flows using the runtime role.
 
 CI success is evidence against disposable PostgreSQL only. It does not prove the target Supabase project's privileges, data migration, backups, or production deployment. Before production use, take a verified backup and run this exact migration on a disposable project with the same provider/role model.
+
+
+## Active Supabase rollout checkpoint — 2026-12-25
+
+- Active project ref: `eopbuxayflecxeusvhyi`, PostgreSQL 17.12, region `ap-south-1`.
+- Repository migrations 001–027 were applied and 27 filenames were recorded in `boh_migrations.schema_migrations`.
+- Last verified: 74 public tables with RLS enabled+forced, 71 policies, 0 application rows; Supabase Issues had no warning/critical findings.
+- `billing_app_login` role-catalog metadata matches the intended least-privilege shape. This administrative metadata query is not equivalent to an actual login/connection test as that role.
+- Vercel Production `/health/ready` currently returns 503 `runtime_role_unverified`; do not call runtime connectivity verified until it returns 200. Keep passwords out of chat and repository docs.
