@@ -1,3 +1,19 @@
+# Latest continuation — 2026-12-25: Fresh Supabase PostgreSQL 17 foundation
+
+- Continue only in `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. Do not use the deleted/old Supabase projects or any scratch repository.
+- User deleted the previous Supabase project(s) and selected organization `dxrcrmfhiisxlilrlauq`. A new Free-tier project was created: `Billing-On-Hands`, project ref `eopbuxayflecxeusvhyi`, region `ap-south-1`, PostgreSQL `17.12`, status `ACTIVE_HEALTHY`. Use this as the only current Supabase target.
+- User supplied Transaction Pooler host: `aws-1-ap-south-1.pooler.supabase.com` (port 6543).
+- Applied repository SQL migrations `docs/sql/001` through `027` to the fresh project. The first attempt at migration 004 failed because the Supabase managed `postgres` role could not SET ROLE to `billing_rls_guard`. Created the reviewed non-login roles and granted `billing_rls_guard` membership to `postgres`; migration 004 then succeeded. Migrations 005–027 all succeeded.
+- Added `boh_migrations.schema_migrations` with the exact 27 repository filenames so the repository's `npm run db:migrate` runner will recognize the already-applied SQL and not attempt to recreate tables.
+- Verified: 74 public tables; all 74 have RLS enabled and forced; 71 public RLS policies; 27 repository migration-history rows; 0 application rows; Supabase Issues check returned no warning/critical findings.
+- Roles: `billing_migration_owner` NOLOGIN/NOBYPASSRLS; `billing_rls_guard` NOLOGIN/BYPASSRLS; `billing_app_runtime` NOLOGIN/NOBYPASSRLS. Added `billing_app_login` LOGIN, NOBYPASSRLS, member of `billing_app_runtime`. Its password is intentionally unset; do not request or expose a DB password in chat.
+- Vercel project remains `billing-on-hands-cloud` (project `prj_rOTD5XrKrcTrB3g7tRiVHy04ZOYk`, team `team_CQcoP8XxmknjPSewmdZXEGNG`). Existing production environment currently contains only the origin/proxy settings; no `DATABASE_URL` or `BOH_STORAGE_MODE` has been added. Do not switch production to cloud mode or redeploy until a secure password is set for `billing_app_login` and the encrypted Vercel `DATABASE_URL` is configured. Application code expects `DATABASE_URL` and `BOH_STORAGE_MODE=cloud`; migration runner separately accepts `CLOUD_DATABASE_URL`.
+- Connection URL shape (never include actual password in repo/docs): `postgresql://billing_app_login.eopbuxayflecxeusvhyi:<PASSWORD>@aws-1-ap-south-1.pooler.supabase.com:6543/postgres?sslmode=require`. `postgresTls.ts` enforces certificate verification. Use only this least-privilege login, never `postgres`, for application runtime.
+- Added PostgreSQL 17 to the matrices in `.github/workflows/cloud-auth-integration.yml` and `.github/workflows/postgres-schema-validation.yml`; commits: `e1f83e9ef2312698b0937b24b100430f94795a9f`, `e9f5bf33fec3eab77742bbfbf2b5c4edf0ebc82e`. Verify resulting Actions runs before claiming PG17 CI success.
+- Next: user sets a strong password for `billing_app_login` directly in Supabase SQL Editor (do not send it in chat), then adds encrypted `DATABASE_URL` and plain `BOH_STORAGE_MODE=cloud` to Vercel Production. Only then deploy/verify health, auth, tenant isolation, and CRUD. Production env/deployment has not yet been switched.
+
+---
+
 # Latest continuation — 2026-12-24: Verified secondary-device Cloud snapshot restore
 
 - Repository: `devrupeshgadkhe/Repo_billingOnHands`; branch `main` only. Scratch repository unused. Quotations untouched.
