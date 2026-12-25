@@ -51,14 +51,13 @@ The cloud API must be configured separately with:
 
 The API and frontend should be deployed on the same site (for example, sibling subdomains under one registrable domain) so the secure SameSite=Lax cookies are sent by browsers. Do not weaken cookie settings to make unrelated cross-site deployments work.
 
-## Database remains deferred
+## Current Supabase database and deployment status (2026-12-25)
 
-No Neon project, database, credentials, tenant, shop or user is provisioned by this frontend work. Once a Neon database is created later:
-1. Apply migrations `001` through `012` in order using an administrative migration role.
-2. Verify the runtime login is a non-superuser and has NOBYPASSRLS.
-3. Configure the cloud API environment variables and allowed frontend origin.
-4. Configure `VITE_CLOUD_API_BASE_URL`, build and deploy the cloud UI.
-5. Run the PostgreSQL 15/16 integration suite and cloud UI smoke tests before inviting users.
+The Cloud database is no longer deferred or a Neon target. The active managed database is Supabase project `Billing-On-Hands` (`eopbuxayflecxeusvhyi`), PostgreSQL 17.12 in `ap-south-1`. Repository migrations `docs/sql/001` through `027` have been applied; the migration history contains 27 entries. Last verified inventory: 74 public tables, all RLS enabled and forced, 71 policies, and 0 application rows.
+
+The Vercel Production project `billing-on-hands-cloud` has the required environment-variable keys, including `CLOUD_DATABASE_URL`; secret values are not read by routine audits. A Production deployment is READY, but its actual `GET /health/ready` check returned HTTP 503 `runtime_role_unverified`. Therefore database connectivity and the runtime role assertion are not yet accepted. See [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md) for exact IDs, CI evidence and next steps.
+
+For this repository's dedicated Cloud API, `src/server/cloud/cloudServerConfig.ts` reads `CLOUD_DATABASE_URL`, requires TLS, and the runtime must authenticate as the restricted `billing_app_login` member of `billing_app_runtime`. Do not use a superuser or migration/guard role. Never place real credentials in source or documentation.
 
 ## Production blockers still requiring completion
 
