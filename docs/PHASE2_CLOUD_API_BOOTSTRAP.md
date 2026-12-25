@@ -1,3 +1,5 @@
+> **Current implementation override (2026-12-25):** The initial Phase 2 bootstrap description below is historical. The Cloud API now includes additional business routers and workflows; do not use the old “no operational APIs mounted” or “no database provisioned” statements as current facts. Current Supabase/Vercel state and live blockers are in [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md). Active Supabase project `eopbuxayflecxeusvhyi` has migrations 001–027 applied; Production Vercel exists but Cloud readiness is currently HTTP 503 `runtime_role_unverified`.
+
 # Cloud API Bootstrap — Phase 2
 
 ## Scope
