@@ -461,3 +461,17 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Next: user sets a strong password for `billing_app_login` directly in Supabase SQL Editor (do not send it in chat), then adds encrypted `DATABASE_URL` and plain `BOH_STORAGE_MODE=cloud` to Vercel Production. Only then deploy/verify health, auth, tenant isolation, and CRUD. Production env/deployment has not yet been switched.
 
 ---
+
+---
+
+# 2026-12-25 — Supabase/Vercel runtime checkpoint and context correction
+
+- Repository: `devrupeshgadkhe/Repo_billingOnHands`; branch `main`; main HEAD `d9839306c1adc82d75c031ffbe3117be402c1ea7`.
+- Added `docs/CURRENT_ENVIRONMENT_STATUS.md` as the canonical current environment/verification record. It supersedes stale environment statements in earlier historical sections.
+- Active Supabase: project `Billing-On-Hands`, ref `eopbuxayflecxeusvhyi`, PostgreSQL 17.12, ap-south-1. Migrations 001–027 applied; last verified 74 public tables, all RLS enabled+forced, 71 policies, 27 migration rows, 0 application rows. Previous refs are obsolete.
+- Read-only catalog audit for `billing_app_login` shows LOGIN, NOBYPASSRLS, membership in `billing_app_runtime`, and no unexpected/privileged memberships, protected identity-table privileges, public table ownership or CREATE privileges. This audit ran through the administrative SQL connection and is not proof of the Vercel runtime's actual connection identity.
+- Vercel Production env key inventory shows `CLOUD_DATABASE_URL`, `DATABASE_URL`, `BOH_STORAGE_MODE`, `CLOUD_ALLOWED_ORIGINS`, and `CLOUD_TRUST_PROXY_HOPS` exist. Secret values were not decrypted/read.
+- Production deployment `dpl_HXXzCWnWmJxUWWcyNT24GuU2dGF8` reached READY on source `d983930...` and received the canonical production alias. However, `GET /health/ready` returned HTTP 503 `{"status":"not_ready","database":"runtime_role_unverified"}`. The Vercel handler maps any Cloud runtime role-check failure to this response; the underlying exception is not exposed. Cloud DB readiness is NOT verified.
+- CI: PostgreSQL Schema #153 / run `51774647413` SUCCESS on `e9f5bf33...`; Windows Electron #647 / run `51774647357` SUCCESS on `e9f5bf33...`; Cloud Authentication PostgreSQL #678 / run `51774642867` SUCCESS on `e1f83e9...`. These are not production DB readiness tests.
+- Next: privately validate/rotate the `CLOUD_DATABASE_URL` credential if required, confirm runtime authenticates as `billing_app_login`, re-test readiness 200, then test Cloud auth, tenant isolation and safe CRUD. Never request or store passwords in chat/docs. No customer data or destructive DB operation was performed in this checkpoint.
+- No application source changed in this documentation checkpoint. Do not claim Cloud SaaS go-live or tenant CRUD acceptance.
