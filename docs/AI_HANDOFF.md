@@ -1,3 +1,18 @@
+# Current verified continuation — 2026-12-25 (supersedes older environment notes below)
+
+**Read first:** `docs/CURRENT_ENVIRONMENT_STATUS.md`. It is the canonical live record for Supabase, Vercel, current main SHA, CI and runtime readiness. Older handoff entries are historical and must not override it.
+
+- Repository/branch: `devrupeshgadkhe/Repo_billingOnHands` / `main` only. Current HEAD: `d9839306c1adc82d75c031ffbe3117be402c1ea7`.
+- Active Supabase project: `Billing-On-Hands`, ref `eopbuxayflecxeusvhyi`, PostgreSQL 17.12, region `ap-south-1`. Migrations 001–027 applied; 74 public tables, all RLS enabled+forced; 71 policies; 27 migration-history rows; 0 application rows at last count.
+- Active Vercel project: `billing-on-hands-cloud`. Production redeployment `dpl_HXXzCWnWmJxUWWcyNT24GuU2dGF8` is READY on source `d983930...`.
+- Production env keys `CLOUD_DATABASE_URL`, `DATABASE_URL`, `BOH_STORAGE_MODE`, origin and proxy settings exist. Secret values were not decrypted; existence does not verify correctness.
+- IMPORTANT: canonical `GET /health/ready` returned HTTP 503 `runtime_role_unverified`. Do not claim Cloud DB connection/readiness. Role metadata for `billing_app_login` looks least-privilege in an administrative catalog query, but the Vercel runtime's actual login/password/role assertion has not been proven. Diagnose privately without asking for or storing passwords.
+- Latest CI: PostgreSQL Schema #153 / `51774647413` SUCCESS; Windows Electron #647 / `51774647357` SUCCESS; Cloud Auth PostgreSQL #678 / `51774642867` SUCCESS. See current environment status for exact SHAs and scope.
+- Immediate priority: resolve Vercel runtime DB connection/role verification, then verify readiness 200, Cloud auth, tenant isolation and safe CRUD. Do not change production data or weaken security.
+- Keep local JSON/Electron unchanged, SQLite opt-in, LAN loopback-only, no automatic inbound live merge, and no scratch repo. Quotations are complete; do not repeat quotation implementation.
+
+---
+
 # Latest continuation — 2026-12-25: Fresh Supabase PostgreSQL 17 foundation
 
 - Continue only in `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. Do not use the deleted/old Supabase projects or any scratch repository.
