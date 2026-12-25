@@ -1,3 +1,5 @@
+> **Current verification pointer (2026-12-25):** The feature matrix and version/date labels below are historical. Do not infer live readiness from this document alone. Quotations are complete and must not be reimplemented. Current environment, main SHA, latest CI, Supabase migration state, Vercel deployment and blockers are maintained in [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md).
+
 # 📊 Billing On Hand - फिचर प्रगती अहवाल व रोडमॅप (Feature Status & Roadmap)
 
 **दस्तऐवज निर्मिती दिनांक:** ३ ऑक्टोबर २०२६  
