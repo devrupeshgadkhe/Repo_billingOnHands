@@ -1,3 +1,5 @@
+> **Live environment note (2026-12-25):** The active database is Supabase PostgreSQL 17.12 project `eopbuxayflecxeusvhyi`; migrations 001–027 are already applied. Production Vercel deployment exists but `/health/ready` currently returns 503 `runtime_role_unverified`. This runbook's generic pre-production steps must be read with [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md); do not repeat migrations 001–027 on the active project. No production/customer data writes are authorized by this note.
+
 # Cloud API Production Operations Runbook
 
 This runbook applies only to the isolated Cloud API. The Electron/local JSON application is a separate runtime and is not packaged in `Dockerfile.cloud`.
@@ -29,7 +31,7 @@ Terminate public TLS at a trusted ingress/load balancer. Do not expose the datab
 ## Database rollout
 
 1. Create a new database and a separate least-privilege runtime login.
-2. Review and apply the SQL migration sequence in `docs/sql` using the administrative migration login, in numeric order through migration `012_liquor_formal_returns.sql`.
+2. For a new/disposable database only, review and apply the complete current migration sequence in `docs/sql` in numeric order (currently through migration 027). The active Supabase project already has migrations 001–027 recorded; do not reapply them there.
 3. Run `PostgreSQL Schema Draft Validation` and `Cloud Authentication PostgreSQL Integration` against the target PostgreSQL major version before allowing application traffic.
 4. Verify the runtime login can connect, is a member of `billing_app_runtime`, is not superuser and has no RLS bypass.
 5. Confirm the tenant/shop seed process uses approved onboarding credentials and never a shared superuser.
