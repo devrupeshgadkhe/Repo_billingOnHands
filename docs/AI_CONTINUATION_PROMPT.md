@@ -1,5 +1,23 @@
-# Reusable Billing On Hands Continuation Prompt
+# Billing On Hands — Continuation Rules
 
-Read `docs/AI_HANDOFF.md` and the newest `docs/AI_WORK_LOG.md` entry first. Then independently inspect the live GitHub state before coding.
+Before doing any work, read in this order:
+1. `docs/CURRENT_ENVIRONMENT_STATUS.md` (canonical live environment and verification state).
+2. The current top section of `docs/AI_HANDOFF.md`.
+3. The newest dated entry in `docs/AI_WORK_LOG.md`.
+4. The immediate pointer in `CURRENT_TASK.md`.
+5. Relevant implementation, architecture, security, migration and test docs; then independently inspect live GitHub `main`, current commits, Actions and Vercel/Supabase state.
 
-Continue ONLY in `devrupeshgadkhe/Repo_billingOnHands` on `main`; never use `Billing-On-Hands-2.0`. Treat live source, migrations, tests and latest CI as truth. Search existing implementation and commit history before every change; do not redo completed work. Quotations are already treated as completed—do not restart them. Select the highest-value genuinely unfinished task from the handoff, implement a substantial safe end-to-end batch, preserve existing behavior/tests, and commit directly to main. Do not make production DB/data changes, production deployments, destructive migrations or secret changes without my explicit approval. Keep LAN loopback-only until all security and multi-client tests pass; keep SQLite opt-in and JSON default until full acceptance passes. Run relevant tests and CI, inspect exact results, then update `docs/AI_HANDOFF.md`, append a concise dated entry to `docs/AI_WORK_LOG.md`, and update `CURRENT_TASK.md`/`TESTING.md` when applicable. Report exact commit SHA, workflow run IDs, passed/failed steps, remaining blockers and the next action. Never claim success without evidence; never repeat work just to produce activity.
+Work ONLY in `devrupeshgadkhe/Repo_billingOnHands` on `main`. Never use the scratch repository. Do not create unnecessary branches or PRs. Search existing code, migrations, tests and history before changing anything; do not rebuild completed functionality. Quotations are complete—do not repeat them.
+
+Make safe, substantial end-to-end progress. Preserve current local JSON/Electron behavior, SQLite opt-in, tenant isolation, RLS, accounting/stock invariants and all tests. Do not weaken/skip tests. Keep LAN loopback-only and automatic inbound live merge disabled until their security/invariant requirements are satisfied.
+
+Production safety: no customer-data writes, destructive migrations, secret changes, production deploy/promotion or other irreversible operation without explicit approval. Never ask for or place passwords/tokens in chat or repository files. Secret key presence is not proof of correct value. A READY deployment is not proof of database readiness. Require `GET /health/ready` HTTP 200 and verified Cloud auth/tenant isolation before claiming Cloud production readiness.
+
+After each real implementation batch:
+- Run the relevant unit, integration, build, security and E2E checks; inspect exact workflow runs and logs.
+- Update `docs/CURRENT_ENVIRONMENT_STATUS.md` when live environment facts change.
+- Update `docs/AI_HANDOFF.md` with a concise current actionable handoff.
+- Append a dated evidence-based entry to `docs/AI_WORK_LOG.md` (never rewrite history).
+- Update relevant setup/runbook/architecture/roadmap/security/readiness docs in the same batch so no active document contradicts verified reality.
+- Update `CURRENT_TASK.md` to point to the single highest-priority unfinished task.
+- Record exact SHAs, workflow IDs, deployment IDs, tests, blockers and next action. Do not claim success without direct evidence.
