@@ -12,7 +12,7 @@ The cloud bootstrap currently mounts:
 - GET /api/context/tenants — authenticated user's active tenant memberships
 - GET /api/context/tenants/:tenantId/shops — active shops for which the user has explicit active shop membership
 
-No operational billing, stock, restaurant or liquor APIs are mounted yet.
+At the original Phase 2 bootstrap checkpoint, no operational billing, stock, restaurant or liquor APIs were mounted. This is a historical scope note; inspect the current Cloud routers and `docs/CLOUD_FRONTEND_SETUP.md` for the implemented API surface.
 
 ## Required environment
 
@@ -45,4 +45,4 @@ These commands are separate from npm run dev, npm run build, Electron packaging 
 
 ## Current limitations
 
-This is a cloud-only bootstrap and authenticated context-discovery stage, not a production-ready cloud migration. No Neon project, database, secret, public deployment or operational business API has been provisioned. Local persistence and Electron continue to work as before.
+This is a cloud-only bootstrap and authenticated context-discovery stage, not a production-ready cloud migration. At the original Phase 2 bootstrap checkpoint, no managed database or production deployment had been provisioned. This statement is historical and is superseded by `docs/CURRENT_ENVIRONMENT_STATUS.md`: Supabase migrations 001–027 are now applied and a Vercel Production deployment exists, but runtime readiness remains HTTP 503 `runtime_role_unverified`.
