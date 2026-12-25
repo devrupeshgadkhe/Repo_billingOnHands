@@ -466,7 +466,7 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 
 # 2026-12-25 — Supabase/Vercel runtime checkpoint and context correction
 
-- Repository: `devrupeshgadkhe/Repo_billingOnHands`; branch `main`; main HEAD `d9839306c1adc82d75c031ffbe3117be402c1ea7`.
+- Repository: `devrupeshgadkhe/Repo_billingOnHands`; branch `main`; application source/deployment SHA `d9839306c1adc82d75c031ffbe3117be402c1ea7` (subsequent `main` commits are context-document updates).
 - Added `docs/CURRENT_ENVIRONMENT_STATUS.md` as the canonical current environment/verification record. It supersedes stale environment statements in earlier historical sections.
 - Active Supabase: project `Billing-On-Hands`, ref `eopbuxayflecxeusvhyi`, PostgreSQL 17.12, ap-south-1. Migrations 001–027 applied; last verified 74 public tables, all RLS enabled+forced, 71 policies, 27 migration rows, 0 application rows. Previous refs are obsolete.
 - Read-only catalog audit for `billing_app_login` shows LOGIN, NOBYPASSRLS, membership in `billing_app_runtime`, and no unexpected/privileged memberships, protected identity-table privileges, public table ownership or CREATE privileges. This audit ran through the administrative SQL connection and is not proof of the Vercel runtime's actual connection identity.
