@@ -3,7 +3,8 @@
 **Last verified:** 2026-12-25  
 **Repository:** `devrupeshgadkhe/Repo_billingOnHands`  
 **Branch:** `main`  
-**Current main HEAD:** `d9839306c1adc82d75c031ffbe3117be402c1ea7`  
+**Application source SHA used by the latest Production deployment:** `d9839306c1adc82d75c031ffbe3117be402c1ea7`  
+**Note:** Subsequent commits on `main` update context documents only; fetch the live `main` ref for the current documentation HEAD.  
 **Rule:** This file records the latest live environment facts. Historical sections in older documents must not override it.
 
 ## Active Supabase PostgreSQL project
