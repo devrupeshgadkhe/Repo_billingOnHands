@@ -200,7 +200,7 @@ export function createLiquorRouter(deps: LiquorRouterDeps) {
           return {
             id, name, kind, ratePercent,
             productTypes: productTypes.map((v: string) => v.trim()).filter(Boolean),
-            appliesTo: [...new Set(appliesTo)] as LiquorSettings["taxRules"][number]["appliesTo"],
+            appliesTo: [...new Set(appliesTo)] as typeof state.settings.taxRules[number]["appliesTo"],
             effectiveFrom: raw.effectiveFrom,
             ...(raw.effectiveTo ? { effectiveTo: raw.effectiveTo } : {}),
             enabled: raw.enabled === true,
@@ -809,7 +809,8 @@ export function createLiquorRouter(deps: LiquorRouterDeps) {
         otherExpenses: b.otherExpenses,
         additionalCharges: b.additionalCharges,
         allocationBasis: b.allocationBasis,
-        tcsIncludedInLandedCost: b.tcsIncludedInLandedCost
+        tcsIncludedInLandedCost: b.tcsIncludedInLandedCost,
+        purchaseDate
       });
 
       const paymentMode = ["cash", "upi", "bank", "card", "credit"].includes(String(b.paymentMode))
