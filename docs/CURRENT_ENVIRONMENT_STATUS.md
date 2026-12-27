@@ -63,3 +63,13 @@
 - Cloud Authentication PostgreSQL Integration run `52098703310`: SUCCESS on PostgreSQL 15, 16 and 17.
 - Windows Electron run `52098703325`: PENDING at the time of this note. Electron packaging/release for this source is not yet verified.
 - This batch made no Supabase production migration and no customer-data writes. The latest known Production deployment SHA and `/health/ready` status above remain unchanged; do not infer production deployment or Cloud DB readiness from GitHub CI.
+
+
+## Repository CI update — 2026-12-27 (not a production deployment verification)
+
+- Latest observed main HEAD: `9fd74a53a0e6dec1067a60584fa5950ac190cc42` (automated v1.1.306, `[skip ci]`). The tax-purchase source SHA remains `0ef2a833bb1a62c6dae494f0aa1c537731a8696d`.
+- Cloud Frontend Validation run `52098703324`: SUCCESS.
+- Cloud Authentication PostgreSQL Integration run `52098703310`: SUCCESS on PostgreSQL 15, 16 and 17.
+- Windows Electron run `52098703325`: SUCCESS. All installer and SQLite smoke/release steps completed.
+- These results verify repository CI only. They do not change the last known Vercel production source/readiness result: `GET /health/ready` last recorded HTTP 503 `runtime_role_unverified`. No live production deployment or DB connection was tested in this continuation.
+- Sales-tax integration remains outstanding; see the current Wine Shop sales-tax audit in `docs/AI_HANDOFF.md` and the latest work-log entry. No production migration or customer data write occurred.
