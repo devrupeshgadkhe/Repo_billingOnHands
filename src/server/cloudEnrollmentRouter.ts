@@ -7,7 +7,7 @@ import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypt
 import fs from "node:fs";
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
-import { Pool } from "pg";
+import { createVerifiedPostgresPool } from "./cloud/postgresTls.ts";
 import type { DatabaseState } from "../types.js";
 import { CLIENT_ID_PATTERN } from "./cloud/syncService.ts";
 import { hashCloudPassword, verifyCloudPassword } from "./cloud/passwordService.ts";
@@ -232,7 +232,7 @@ function isPgMissingRelation(err: unknown): boolean {
 }
 
 async function hasCloudPlatformAdmin(cloudDbUrl: string): Promise<boolean> {
-  const pgPool = new Pool({ connectionString: cloudDbUrl, max: 1, connectionTimeoutMillis: 3500 });
+  const pgPool = createVerifiedPostgresPool(cloudDbUrl, max: 1, connectionTimeoutMillis: 3500 });
   try {
     const res = await pgPool.query<{ cnt: string | number }>(
       "SELECT COUNT(*) AS cnt FROM public.platform_admins WHERE status = 'active'"
@@ -436,7 +436,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
         return;
       }
 
-      const pgPool = new Pool({ connectionString: cloudDbUrl, max: 1, connectionTimeoutMillis: 5000 });
+      const pgPool = createVerifiedPostgresPool(cloudDbUrl, max: 1, connectionTimeoutMillis: 5000 });
       let client: import("pg").PoolClient | null = null;
       try {
         client = await pgPool.connect();
@@ -514,7 +514,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
 
     const cloudDbUrl = getCloudDatabaseUrl();
     if (cloudDbUrl) {
-      const pgPool = new Pool({ connectionString: cloudDbUrl, max: 1, connectionTimeoutMillis: 4000 });
+      const pgPool = createVerifiedPostgresPool(cloudDbUrl, max: 1, connectionTimeoutMillis: 4000 });
       try {
         const argonHash = await hashCloudPassword(passcode);
         await pgPool.query(
@@ -587,7 +587,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     // 3. Check Cloud PostgreSQL public.platform_admins (multi-device cloud developer login)
     const cloudDbUrl = getCloudDatabaseUrl();
     if (cloudDbUrl) {
-      const pgPool = new Pool({ connectionString: cloudDbUrl, max: 1, connectionTimeoutMillis: 4000 });
+      const pgPool = createVerifiedPostgresPool(cloudDbUrl, max: 1, connectionTimeoutMillis: 4000 });
       try {
         const query = usernameInput
           ? "SELECT id, username, password_hash FROM public.platform_admins WHERE status = 'active' AND (lower(username) = $1 OR lower(coalesce(email,'')) = $1) LIMIT 1"
@@ -654,7 +654,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     }
 
     if (cloudDbUrl) {
-      const pgPool = new Pool({ connectionString: cloudDbUrl, max: 1, connectionTimeoutMillis: 4500 });
+      const pgPool = createVerifiedPostgresPool(cloudDbUrl, max: 1, connectionTimeoutMillis: 4500 });
       try {
         const rows = await pgPool.query<{
           client_id: string;
@@ -838,8 +838,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     };
 
     if (cloudDbUrl) {
-      const pgPool = new Pool({
-        connectionString: cloudDbUrl,
+      const pgPool = createVerifiedPostgresPool(cloudDbUrl,
         max: 2,
         connectionTimeoutMillis: 5000
       });
@@ -926,7 +925,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
 
     const cloudDbUrlForLookup = getCloudDatabaseUrl();
     if (!current && cloudDbUrlForLookup) {
-      const lookupPool = new Pool({ connectionString: cloudDbUrlForLookup, max: 1, connectionTimeoutMillis: 4500 });
+      const lookupPool = createVerifiedPostgresPool(cloudDbUrlForLookup, max: 1, connectionTimeoutMillis: 4500 });
       try {
         const pgFound = await lookupPool.query<{
           client_id: string;
@@ -1033,7 +1032,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
 
     const cloudDbUrl = getCloudDatabaseUrl();
     if (cloudDbUrl) {
-      const pgPool = new Pool({ connectionString: cloudDbUrl, max: 2, connectionTimeoutMillis: 5000 });
+      const pgPool = createVerifiedPostgresPool(cloudDbUrl, max: 2, connectionTimeoutMillis: 5000 });
       try {
         if (current.cloudProvisioned) {
           await updateRemoteSubscriptionState(adaptPgPool(pgPool), {
