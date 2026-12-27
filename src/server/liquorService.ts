@@ -647,14 +647,16 @@ export function computePurchaseTotals(
       const rule = state.settings.taxRules.find(candidate => candidate.id === selection.ruleId);
       if (!rule) throw new LiquorValidationError(`Tax component ${componentIndex + 1} on row ${index + 1} is no longer available. Refresh the purchase form and select it again.`);
       if (!rule.appliesTo.includes("purchase")) throw new LiquorValidationError(`Tax rule '${rule.name}' is not configured for purchases.`);
+      if (rule.productTypes.length && !rule.productTypes.some(type => type.trim().toLowerCase() === product.productType.trim().toLowerCase())) throw new LiquorValidationError(`Tax rule '${rule.name}' does not apply to product type '${product.productType}'.`);
       const taxDate = String(charges.purchaseDate || todayIsoDate());
       if (taxDate < rule.effectiveFrom || (rule.effectiveTo && taxDate > rule.effectiveTo)) throw new LiquorValidationError(`Tax rule '${rule.name}' is not effective on ${taxDate}.`);
       const ratePercent = selection.ratePercent === undefined ? rule.ratePercent : Number(selection.ratePercent);
       if (!Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 1000) throw new LiquorValidationError(`Tax rate for '${rule.name}' must be between 0 and 1000%.`);
-      const amount = round2(basicAmount * ratePercent / 100);
+      const amount = round2(rule.priceInclusive ? basicAmount * ratePercent / (100 + ratePercent || 1) : basicAmount * ratePercent / 100);
+      const taxableBase = round2(rule.priceInclusive ? basicAmount - amount : basicAmount);
       return {
         ruleId: rule.id, name: rule.name, kind: rule.kind, ratePercent,
-        taxableBase: basicAmount, amount,
+        taxableBase, amount,
         taxCreditable: selection.taxCreditable === true,
         priceInclusive: rule.priceInclusive,
         collectFromBuyer: rule.collectFromBuyer
