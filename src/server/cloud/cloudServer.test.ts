@@ -127,6 +127,57 @@ test("cloud startup rejects database owners and schema or database creators", as
 });
 
 
+test("cloud app exposes the internal developer portal without enabling local-instance controls", async () => {
+  const previous = {
+    controlUrl: process.env.BOH_CONTROL_DATABASE_URL,
+    devUser: process.env.BOH_DEV_USERNAME,
+    devPassword: process.env.BOH_DEV_PASSWORD,
+    adminKey: process.env.BOH_ENROLLMENT_ADMIN_KEY
+  };
+  delete process.env.BOH_CONTROL_DATABASE_URL;
+  delete process.env.BOH_DEV_USERNAME;
+  delete process.env.BOH_DEV_PASSWORD;
+  delete process.env.BOH_ENROLLMENT_ADMIN_KEY;
+
+  const application = createCloudApplication(config);
+  const server = createServer(application.app);
+  try {
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const baseUrl = "http://127.0.0.1:" + address.port;
+
+    const status = await fetch(baseUrl + "/api/enrollment/status");
+    assert.equal(status.status, 200);
+    const statusBody = await status.json() as { cloudDatabaseConfigured?: boolean; requiresFirstRunClaim?: boolean };
+    assert.equal(statusBody.cloudDatabaseConfigured, false);
+    assert.equal(statusBody.requiresFirstRunClaim, true);
+
+    const claim = await fetch(baseUrl + "/api/enrollment/claim-admin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "developer", passcode: "not-persisted-in-cloud" })
+    });
+    assert.equal(claim.status, 503, "Cloud must not store the only Developer credential in ephemeral /tmp storage");
+
+    const localControls = await fetch(baseUrl + "/api/enrollment/local-instance");
+    assert.equal(localControls.status, 404);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close(error => error ? reject(error) : resolve())
+    );
+    await application.close();
+    if (previous.controlUrl === undefined) delete process.env.BOH_CONTROL_DATABASE_URL;
+    else process.env.BOH_CONTROL_DATABASE_URL = previous.controlUrl;
+    if (previous.devUser === undefined) delete process.env.BOH_DEV_USERNAME;
+    else process.env.BOH_DEV_USERNAME = previous.devUser;
+    if (previous.devPassword === undefined) delete process.env.BOH_DEV_PASSWORD;
+    else process.env.BOH_DEV_PASSWORD = previous.devPassword;
+    if (previous.adminKey === undefined) delete process.env.BOH_ENROLLMENT_ADMIN_KEY;
+    else process.env.BOH_ENROLLMENT_ADMIN_KEY = previous.adminKey;
+  }
+});
+
 test("cloud sync endpoints have isolated request size limits", async () => {
   const application = createCloudApplication(config);
   const server = createServer(application.app);
