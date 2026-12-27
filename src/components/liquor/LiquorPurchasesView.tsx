@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Building2,
   Plus,
@@ -26,6 +26,7 @@ import {
   LiquorSupplier,
   ModulePermissions
 } from "../../types.js";
+import { InvoiceUploadModal, ParsedInvoiceData } from "../InvoiceUploadModal.js";
 import {
   LiquorPrintPayload,
   LiquorWorkspaceTab,
@@ -89,6 +90,8 @@ export default function LiquorPurchasesView({
   onPrint
 }: LiquorPurchasesViewProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [isSmartScanOpen, setIsSmartScanOpen] = useState(false);
+  const [isSmartScanAvailable, setIsSmartScanAvailable] = useState(false);
   const [supplierId, setSupplierId] = useState<string>(suppliers[0]?.id || "");
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState("");
   const [supplierInvoiceDate, setSupplierInvoiceDate] = useState(todayIso());
@@ -128,6 +131,70 @@ export default function LiquorPurchasesView({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/ai/quota-status")
+      .then(response => response.ok ? response.json() : null)
+      .then(status => { if (active) setIsSmartScanAvailable(status?.available === true); })
+      .catch(() => { if (active) setIsSmartScanAvailable(false); });
+    return () => { active = false; };
+  }, []);
+
+  const handleSmartScanParsed = (data: ParsedInvoiceData) => {
+    const clean = (value: unknown) => String(value || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+    const supplierGstin = clean(data.supplierGstin);
+    const supplierName = clean(data.supplierName);
+    const matchedSupplier = suppliers.find(s => supplierGstin && clean(s.gstin) === supplierGstin)
+      || suppliers.find(s => supplierName && (clean(s.name).includes(supplierName) || supplierName.includes(clean(s.name))));
+    setSupplierId(matchedSupplier?.id || "");
+    setSupplierInvoiceNo(data.invoiceNumber || "");
+    const invoiceDate = /^\d{4}-\d{2}-\d{2}$/.test(data.invoiceDate || "") ? data.invoiceDate : todayIso();
+    setSupplierInvoiceDate(invoiceDate);
+    setPurchaseDate(invoiceDate);
+
+    const unmatched: string[] = [];
+    const unconfiguredTaxes: string[] = [];
+    const scannedLines: DraftPurchaseLine[] = (data.items || []).map(item => {
+      const itemName = clean(item.name);
+      const productLabel = (p: LiquorProduct) => p.brandName + " " + p.productName + " " + p.sizeLabel;
+      const productBase = (p: LiquorProduct) => p.brandName + " " + p.productName;
+      const product = products.find(p => clean(productLabel(p)) === itemName)
+        || products.find(p => itemName && (clean(productBase(p)).includes(itemName) || itemName.includes(clean(productBase(p)))));
+      if (!product) unmatched.push(item.name);
+      const unit = String(item.unit || "").trim().toLowerCase();
+      const rateUnit: "case" | "bottle" = /case|cs|carton|crate|box/.test(unit) ? "case" : "bottle";
+      const quantity = Math.max(0, Number(item.quantity) || 0);
+      const wholeQuantity = Math.floor(quantity);
+      const cases = rateUnit === "case" ? wholeQuantity : 0;
+      const looseBottles = rateUnit === "case" ? 0 : wholeQuantity;
+      const taxRule = product && Number(item.gstRate) > 0 ? settings.taxRules.find(rule =>
+        rule.enabled && rule.kind === "gst" && rule.appliesTo.includes("purchase")
+        && (!rule.productTypes.length || rule.productTypes.some(type => clean(type) === clean(product.productType)))
+        && Number(rule.ratePercent) === Number(item.gstRate)
+        && invoiceDate >= rule.effectiveFrom && (!rule.effectiveTo || invoiceDate <= rule.effectiveTo)
+      ) : undefined;
+      if (Number(item.gstRate) > 0 && !taxRule) unconfiguredTaxes.push(item.name);
+      return {
+        productId: product?.id || "", cases, looseBottles, rateUnit,
+        purchaseRate: Math.max(0, Number(item.rate) || 0),
+        discountAmount: Math.max(0, Number(item.discount) || 0),
+        taxPercent: 0, taxCreditable: false,
+        taxComponents: taxRule ? [{ ruleId: taxRule.id, ratePercent: Number(item.gstRate), taxCreditable: false }] : []
+      };
+    });
+    setLines(scannedLines.length ? scannedLines : [emptyLine(products)]);
+    setTcsAmount(0);
+    setPaidAmount(0);
+    setPaymentMode("credit");
+    const reviewNotes = [];
+    if (unmatched.length) reviewNotes.push("match products: " + unmatched.join(", "));
+    if (unconfiguredTaxes.length) reviewNotes.push("verify tax setup for: " + unconfiguredTaxes.join(", "));
+    setErrorMsg(reviewNotes.length ? "Review required: " + reviewNotes.join(". ") + "." : null);
+    setBanner("Smart Scan extracted " + scannedLines.length + " purchase line(s). Verify every field before posting.");
+    setIsSmartScanOpen(false);
+  };
+
 
   // Compute live preview of purchase totals & landed cost matching server computePurchaseTotals
   const preview = useMemo(() => {
@@ -540,6 +607,11 @@ export default function LiquorPurchasesView({
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {isSmartScanAvailable && (
+              <button type="button" onClick={() => setIsSmartScanOpen(true)} className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" /> Smart Scan
+              </button>
+            )}
             {editingId && (
               <button type="button" onClick={resetForm} className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold cursor-pointer">
                 Cancel Edit
@@ -958,6 +1030,14 @@ export default function LiquorPurchasesView({
             </div>
           </div>
         </form>
+        <InvoiceUploadModal
+          isOpen={isSmartScanOpen}
+          onClose={() => setIsSmartScanOpen(false)}
+          onInvoiceParsed={handleSmartScanParsed}
+          onQuotaExceeded={() => setIsSmartScanAvailable(false)}
+          businessType="liquor_shop"
+          txType="purchase"
+        />
       </div>
     );
   }
