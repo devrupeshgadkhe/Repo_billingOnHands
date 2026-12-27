@@ -785,6 +785,19 @@ export default function LiquorPurchasesView({
                                       className="w-20 rounded border border-slate-300 px-1.5 py-1 text-right font-mono"
                                     />
                                   )}
+                                  {selected && <label className="flex items-center gap-1 text-[10px] text-slate-500 whitespace-nowrap">
+                                    <input
+                                      type="checkbox"
+                                      checked={selected.taxCreditable}
+                                      aria-label={`Mark ${rule.name} as recoverable tax for line ${idx + 1}`}
+                                      onChange={e => {
+                                        const next = [...lines];
+                                        next[idx] = { ...next[idx], taxComponents: next[idx].taxComponents.map(component => component.ruleId === rule.id ? { ...component, taxCreditable: e.target.checked } : component) };
+                                        setLines(next);
+                                      }}
+                                    />
+                                    Recoverable
+                                  </label>}
                                   {selected && <span className="text-[10px] text-slate-500">%</span>}
                                 </div>
                               );
