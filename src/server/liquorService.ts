@@ -109,7 +109,7 @@ export function normalizeLiquorShopState(raw: any, fallbackExciseLicense = ""): 
         kind: ["vat", "gst", "tcs", "excise", "other"].includes(r.kind) ? r.kind : "other",
         ratePercent: Number.isFinite(Number(r.ratePercent)) ? Math.max(0, Math.min(1000, Number(r.ratePercent))) : 0,
         productTypes: Array.isArray(r.productTypes) ? r.productTypes.filter((v: unknown) => typeof v === "string").map((v: string) => v.trim()).filter(Boolean).slice(0, 30) : [],
-        appliesTo: Array.isArray(r.appliesTo) ? r.appliesTo.filter((v: unknown) => ["purchase", "wholesale_sale", "counter_sale"].includes(String(v))) : [],
+        appliesTo: Array.isArray(r.appliesTo) ? r.appliesTo.filter((v: unknown): v is "purchase" | "wholesale_sale" | "counter_sale" => ["purchase", "wholesale_sale", "counter_sale"].includes(String(v))) : [],
         effectiveFrom: /^\\d{4}-\\d{2}-\\d{2}$/.test(String(r.effectiveFrom || "")) ? String(r.effectiveFrom) : "1900-01-01",
         ...( /^\\d{4}-\\d{2}-\\d{2}$/.test(String(r.effectiveTo || "")) ? { effectiveTo: String(r.effectiveTo) } : {}),
         enabled: r.enabled === true,
