@@ -100,6 +100,24 @@ function getCloudAppState(): { app: Express | null; configError: string | null }
   }
 }
 
+
+function logCloudRuntimeRoleFailure(error: unknown): void {
+  const candidate = error && typeof error === "object" ? error as {
+    name?: unknown;
+    message?: unknown;
+    code?: unknown;
+  } : {};
+  const rawMessage = typeof candidate.message === "string" ? candidate.message : String(error);
+  const safeMessage = rawMessage
+    .replace(/postgres(?:ql)?:\\/\\/[^\\s"'\x60]+/gi, "[redacted database URL]")
+    .replace(/((?:password|passwd|pwd)\\s*[=:]\\s*)[^\\s,;]+/gi, "$1[redacted]");
+  console.error("[BillingOnHand] Cloud runtime database role verification failed", {
+    name: typeof candidate.name === "string" ? candidate.name : "Error",
+    code: typeof candidate.code === "string" ? candidate.code : undefined,
+    message: safeMessage.slice(0, 1000)
+  });
+}
+
 async function verifyCloudRuntimeDatabaseRole(): Promise<void> {
   if (!cachedCloudApp) {
     throw new Error("Cloud application is not configured.");
@@ -220,7 +238,8 @@ export async function vercelHandler(req: VercelNodeRequest, res: ServerResponse)
       if (pathname === "/health/ready") {
         try {
           await verifyCloudRuntimeDatabaseRole();
-        } catch {
+        } catch (error) {
+          logCloudRuntimeRoleFailure(error);
           sendJson(res, 503, { status: "not_ready", database: "runtime_role_unverified" });
           return;
         }
@@ -269,7 +288,8 @@ export async function vercelHandler(req: VercelNodeRequest, res: ServerResponse)
     if (pathname !== "/api/auth/csrf") {
       try {
         await verifyCloudRuntimeDatabaseRole();
-      } catch {
+      } catch (error) {
+        logCloudRuntimeRoleFailure(error);
         sendJson(res, 503, { error: "Cloud database runtime role is not authorized." });
         return;
       }
