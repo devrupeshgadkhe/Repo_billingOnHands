@@ -1,5 +1,6 @@
 import express, { type Express } from "express";
 import { Pool } from "pg";
+import type { DatabaseState } from "../../types.js";
 import { createCloudAuthRouter } from "./authRoutes.ts";
 import { readCloudServerConfig, type CloudServerConfig } from "./cloudServerConfig.ts";
 import { PostgresCloudRateLimitGate } from "./postgresRateLimit.ts";
@@ -145,7 +146,7 @@ export function createCloudApplication(
   // granted access to platform_admins or developer registry tables.
   const developerPortalRouter = createCloudEnrollmentRouter({
     getDbDir: () => "/tmp/boh-developer-portal",
-    readDb: () => ({} as import("../types.js").DatabaseState),
+    readDb: () => ({} as DatabaseState),
     cloudOnly: true,
     getCloudDatabaseUrl: () => process.env.BOH_CONTROL_DATABASE_URL?.trim() || ""
   });
