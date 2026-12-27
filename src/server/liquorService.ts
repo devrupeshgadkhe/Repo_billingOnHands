@@ -647,6 +647,8 @@ export function computePurchaseTotals(
       const rule = state.settings.taxRules.find(candidate => candidate.id === selection.ruleId);
       if (!rule) throw new LiquorValidationError(`Tax component ${componentIndex + 1} on row ${index + 1} is no longer available. Refresh the purchase form and select it again.`);
       if (!rule.appliesTo.includes("purchase")) throw new LiquorValidationError(`Tax rule '${rule.name}' is not configured for purchases.`);
+      const taxDate = String(charges.purchaseDate || todayIsoDate());
+      if (taxDate < rule.effectiveFrom || (rule.effectiveTo && taxDate > rule.effectiveTo)) throw new LiquorValidationError(`Tax rule '${rule.name}' is not effective on ${taxDate}.`);
       const ratePercent = selection.ratePercent === undefined ? rule.ratePercent : Number(selection.ratePercent);
       if (!Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 1000) throw new LiquorValidationError(`Tax rate for '${rule.name}' must be between 0 and 1000%.`);
       const amount = round2(basicAmount * ratePercent / 100);
