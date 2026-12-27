@@ -160,7 +160,7 @@ export default function LiquorPurchasesView({
       }));
       const taxAmount = Number((taxComponents.reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount).toFixed(2));
       const separatelyCollectedTaxAmount = Number((taxComponents.filter(component => component.collectFromBuyer && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount).toFixed(2));
-      const nonCreditableTaxAmount = Number((taxComponents.filter(component => !component.taxCreditable && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) + (row.taxComponents.length === 0 && !row.taxCreditable ? legacyTaxAmount : 0)).toFixed(2));
+      const nonCreditableTaxAmount = Number((taxComponents.filter(component => component.kind !== "tcs" && !component.taxCreditable && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) + (row.taxComponents.length === 0 && !row.taxCreditable ? legacyTaxAmount : 0)).toFixed(2));
       const lineNetAmount = Number((taxable + separatelyCollectedTaxAmount).toFixed(2));
       return {
         ...row,
@@ -233,7 +233,7 @@ export default function LiquorPurchasesView({
       taxTotal,
       totalPurchaseAmount
     };
-  }, [lines, products, tcsAmount, freightAmount, hamaliAmount, otherExpenses, additionalCharges, allocationBasis, tcsIncluded]);
+  }, [lines, products, settings.taxRules, tcsAmount, freightAmount, hamaliAmount, otherExpenses, additionalCharges, allocationBasis, tcsIncluded]);
 
   const resetForm = () => {
     setEditingId(null);
