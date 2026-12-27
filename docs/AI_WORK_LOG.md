@@ -541,3 +541,14 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - CI reconciliation: Cloud Frontend Validation `52098703324` SUCCESS; Cloud Authentication PostgreSQL Integration `52098703310` SUCCESS on PostgreSQL 15/16/17; Windows Electron `52098703325` SUCCESS (the previous note's PENDING status is superseded).
 - No production DB/customer data, Supabase schema, Vercel deployment or secrets were changed. Production readiness remains as documented in `CURRENT_ENVIRONMENT_STATUS.md`.
 - Next: implement configurable tax calculation and immutable component snapshots across counter/wholesale sales, Form 127 evidence checks, invoice/receipt printouts, returns, tax reports and daily closing; then verify Cloud/Local parity and all relevant CI.
+
+
+## 2026-12-27 — Sale-tax schema inspection and task-pointer correction
+
+- Revalidated current `main` at `bfa7437489fe12e4d9ffa696a1434d770dc0b8dc`; the three purchase-milestone CI workflows remain SUCCESS: Cloud Frontend `52098703324`, PostgreSQL Integration `52098703310` (15/16/17), Windows Electron `52098703325`.
+- Inspected PostgreSQL draft schema: `liquor_counter_sale_lines` currently has no tax snapshot field; `invoice_lines.extra_snapshot` is already JSONB and is suitable for wholesale line snapshots without a new invoice-line column. A reviewed PostgreSQL migration is required before persisting counter-sale tax snapshots.
+- Inspected local persistence: SQLite uses the versioned `boh_local_state` JSON envelope rather than per-business relational tables. Local sale tax snapshots should extend the typed JSON state compatibly; do not invent a separate SQLite line-table migration.
+- Confirmed existing `LiquorTaxRule` / `calculateLiquorTaxBreakdown` supports transaction, product and effective-date scopes and the statutory TCS rate behavior, but the posting routes still need to load/validate authoritative configured rules and retain Form 127 evidence. A client-provided boolean must not be treated as sufficient exemption proof.
+- Corrected stale root `CURRENT_TASK.md` that still pointed at the earlier Vercel runtime investigation; it now points to Wine Shop sales-tax parity and lists the verified schema constraints and safe implementation order.
+- Documentation-only commit: `fde8238480846b267c25b3bd99d9325713342614`. No application code, SQL migration, production database, customer data, secrets or deployment changed. No tests were run because this commit changes only the task pointer.
+- Next implementation: locate and verify the authoritative Cloud tax-rule persistence/configuration path, then implement shared validated Cloud + Local Counter/Wholesale tax snapshots, payment/ledger reconciliation and regression tests. Keep the sale tax module marked incomplete until print, returns, reports and daily-close parity are covered.
