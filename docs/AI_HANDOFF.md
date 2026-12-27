@@ -1,3 +1,18 @@
+# Current continuation — 2026-12-27: Wine Shop configurable multi-tax purchase work
+
+**Repository:** `devrupeshgadkhe/Repo_billingOnHands` / `main`. Latest application code commit: `0ef2a833bb1a62c6dae494f0aa1c537731a8696d`. This section supersedes older tax-module notes below; keep the existing production-environment status unchanged.
+
+- User's tax/price rule: no hardcoded VAT/GST/Excise/customer prices. Tax Rules and purchase rates must remain customer-editable; multiple tax components can be selected per purchase bill. Legal defaults may be suggested and edited, with clear compliance warnings.
+- Local Liquor Shop Purchase now supports multiple VAT/GST/TCS/Excise/Other/custom tax components per line, editable rate per bill, price-inclusive calculation, recoverable-tax flag, effective-date/product-type validation, saved component snapshots, tax summary breakdown and legacy single-rate compatibility.
+- Cloud Wine Shop Purchase Inward now exposes separate VAT, GST, TCS, Excise, Other and Custom charge rows. Taxable base × rate auto-calculates amount; amount remains editable. Informational charges (e.g. tax already embedded in supplier price) are recorded but excluded from purchase grand total.
+- Liquor Tax Rule Master now persists and validates rules server-side. Default VAT/GST/Excise/Other templates start at zero; TCS default is 2% effective 2026-04-01 and remains editable.
+- Legal correction: Income-tax Act, 2025 section 394 and Finance Act 2026 apply 2% TCS to sale of alcoholic liquor from 2026-04-01. Section 394(2)/Form 127 exception is for a qualifying resident buyer's written declaration for manufacturing, processing, production or power generation—not a general personal-retail exemption. Do not reintroduce the old personal-use exemption for transactions on/after 2026-04-01.
+- Verification: Cloud Frontend Validation run `52098703324` SUCCESS; Cloud Authentication PostgreSQL Integration run `52098703310` SUCCESS on PostgreSQL 15, 16 and 17. Windows Electron run `52098703325` is still pending; do not claim Electron packaging/release complete until it finishes.
+- No Supabase production migration or customer-data write was performed. Production deployment/readiness is not verified by these repository CI runs; continue to use `docs/CURRENT_ENVIRONMENT_STATUS.md` for production facts.
+- Important remaining work: integrate tax components into Cloud and local wholesale/counter sales; apply current TCS rules with Form 127 declaration evidence; preserve immutable tax snapshots in sales invoices, printouts, reports and daily closing; audit classic Wine Shop POS and Cloud/Local parity. Do not call the Wine Shop tax module complete yet.
+
+---
+
 # Current verified continuation — 2026-12-25 (supersedes older environment notes below)
 
 **Read first:** `docs/CURRENT_ENVIRONMENT_STATUS.md`. It is the canonical live record for Supabase, Vercel, current main SHA, CI and runtime readiness. Older handoff entries are historical and must not override it.

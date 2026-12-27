@@ -54,3 +54,12 @@
 - `AI_HANDOFF.md` is the short actionable handoff; `AI_WORK_LOG.md` is append-only evidence/history; `CURRENT_TASK.md` is the immediate task pointer.
 - Never leave conflicting statements such as “database not provisioned” or “no deployment exists” in active setup/runbook guidance once contradicted by this file. Historical entries may remain only when clearly dated and superseded.
 - Record exact commit SHAs, workflow run IDs, deployment IDs, verification output and unresolved blockers. Never store secrets.
+
+
+## Repository verification — 2026-12-27 (not a production deployment verification)
+
+- Latest Wine Shop multi-tax application code on main: `0ef2a833bb1a62c6dae494f0aa1c537731a8696d`.
+- Cloud Frontend Validation run `52098703324`: SUCCESS.
+- Cloud Authentication PostgreSQL Integration run `52098703310`: SUCCESS on PostgreSQL 15, 16 and 17.
+- Windows Electron run `52098703325`: PENDING at the time of this note. Electron packaging/release for this source is not yet verified.
+- This batch made no Supabase production migration and no customer-data writes. The latest known Production deployment SHA and `/health/ready` status above remain unchanged; do not infer production deployment or Cloud DB readiness from GitHub CI.

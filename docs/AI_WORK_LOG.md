@@ -504,3 +504,17 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Rechecked the amended Income-tax Act, 2025 section 394 directly. From 1-Apr-2026, sale of alcoholic liquor is subject to 2% TCS collected by the seller. The statutory section 394(2) declaration exception is for qualifying manufacturing/processing/production/power-generation use and is not a general personal-retail exemption.
 - Updated the tax engine to collect TCS from retail and wholesale buyers from 1-Apr-2026, with a separate explicit flag for the statutory written-declaration exemption. Historical pre-1-Apr-2026 personal-retail treatment remains date-scoped.
 - New Liquor Shop defaults now seed an enabled 2% TCS rule effective 1-Apr-2026 across purchase and sale scopes. Other rates remain unseeded/disabled pending current State notification verification.
+
+
+## 2026-12-27 — Wine Shop configurable multi-tax purchase implementation
+
+- Worked only in `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. No scratch repository used.
+- Extended LiquorSettings with configurable tax rules and added server-side validation/persistence for VAT, GST, TCS, Excise and custom rules. Added zero-rate editable templates for non-TCS components; current TCS default is 2% effective 2026-04-01 and can be edited.
+- Local Liquor Shop purchase lines now support multiple selected tax components, per-bill rate overrides, recoverable/non-creditable flags, inclusive tax handling, effective-date/product-type checks and immutable tax component snapshots. Purchase edits restore saved selections. Legacy taxPercent records remain supported.
+- Cloud Wine Shop Purchase Inward now exposes named VAT/GST/Excise/TCS/Other/Custom charge choices, multiple independent charge rows, editable taxable base/rate/amount and tax treatment. Informational charges are excluded from grand total to avoid adding tax already embedded in supplier price a second time.
+- Added focused purchase-tax regression tests for multiple components, editable rates, TCS separation, inclusive tax, effective dates and product scope. Added Cloud purchase charge total test for informational components.
+- Corrected legal TCS behavior after checking the amended Income-tax Act, 2025 section 394 and Finance Act 2026: 2% on alcoholic liquor from 1-Apr-2026; section 394(2) Form 127 exception is for qualifying manufacturing/processing/production/power-generation use, not ordinary personal retail. Historical pre-1-Apr-2026 treatment remains date-scoped.
+- Main application code SHA: `0ef2a833bb1a62c6dae494f0aa1c537731a8696d`.
+- CI: Cloud Frontend Validation `52098703324` SUCCESS (TypeScript, focused liquor purchase-tax tests, Cloud tests, local/cloud/Vercel builds and browser E2E); Cloud Authentication PostgreSQL Integration `52098703310` SUCCESS on PostgreSQL 15/16/17. Windows Electron `52098703325` PENDING at time of this log; prior Windows run was still packaging and is not evidence for the latest source.
+- No Supabase schema migration was added/applied; no production database/customer data was modified.
+- Next: integrate tax/TCS into counter and wholesale sale posting, invoice snapshots/printouts, reports and daily closing; then verify Windows Electron packaging and Cloud/Local parity. This is a purchase-entry milestone, not full Wine Shop tax completion.
