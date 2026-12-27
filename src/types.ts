@@ -782,6 +782,18 @@ export interface LiquorSupplier {
   updatedAt: string;
 }
 
+export interface LiquorPurchaseTaxComponent {
+  ruleId: string;
+  name: string;
+  kind: LiquorTaxKind;
+  ratePercent: number;
+  taxableBase: number;
+  amount: number;
+  taxCreditable: boolean;
+  priceInclusive: boolean;
+  collectFromBuyer: boolean;
+}
+
 export interface LiquorPurchaseItem {
   productId: string;
   brandName: string;
@@ -799,6 +811,7 @@ export interface LiquorPurchaseItem {
   taxPercent: number;
   taxAmount: number;
   taxCreditable: boolean;
+  taxComponents?: LiquorPurchaseTaxComponent[];
   basicAmount: number;
   allocatedExpense: number;
   allocatedTcs: number;
