@@ -563,3 +563,11 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - CI runs triggered for this commit: Cloud Frontend Validation 52104168107 (queued at last check); Windows Electron 52104168169 (in progress at last check). Inspect completion and job logs before claiming success. No local test/build was run.
 - No backend changes, key/secret changes, production database migrations/writes, Vercel deployment, or customer data changes.
 - Follow-up: verify CI; manually validate Smart Scan UI with available Gemini quota; check quantity-unit mapping for the supplier invoice formats used by Liquor Shop; then assess Cloud Wine Shop Purchase Inward and other sales/purchase menu entrypoints for consistent access.
+
+
+## 2026-12-27 — Consistent Smart Scan naming across Sales/Purchase
+
+- Verified that the standard Sales and Purchase invoice screen (src/components/InvoicingView.tsx) already contained a quota-gated InvoiceUploadModal integration for both transaction types. Its visible action was labelled “Scan Bill”, which obscured the feature's consistent product name.
+- Commit 5bee43fd8a998c45a886cd1d31fbf04b978d4f56 changes the user-facing label and tooltip to “Smart Scan” for both Sales and Purchase without changing scanner logic.
+- Liquor Shop's dedicated purchase screen remains separately restored by 48dff15e6ac48c1a0d5589f6e8d660e82e41ed43.
+- CI for the Liquor Smart Scan code commit remains in progress at the time of this note; inspect Cloud Frontend Validation 52104168107 and Windows Electron 52104168169 before claiming verification. No local test/build run was available.
