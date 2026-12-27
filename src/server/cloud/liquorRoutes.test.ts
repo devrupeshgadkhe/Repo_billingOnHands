@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
-import { createLiquorRouter } from "./liquorRoutes.ts";
+import { createLiquorRouter, summarizeLiquorPurchaseCharges } from "./liquorRoutes.ts";
 import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
 
 const tenantId = "10000000-0000-4000-8000-000000000001";
@@ -84,4 +84,15 @@ test("liquor product creation rejects malformed payloads before opening a databa
   assert.equal(result.status, 400);
   assert.equal(result.pool.connections, 0);
   assert.equal(result.pool.client.calls.length, 0);
+});
+
+test("informational purchase tax components are recorded but not added to the supplier grand total", () => {
+  const totals = summarizeLiquorPurchaseCharges([
+    { amount: "100.00", taxTreatment: "review_required" },
+    { amount: "18.00", taxTreatment: "informational" },
+    { amount: "2.00", taxTreatment: "withheld_receivable" },
+    { amount: "5.00", taxTreatment: "non_creditable" }
+  ]);
+  assert.equal(totals.chargesTotal, 107);
+  assert.equal(totals.taxTotal, 2);
 });

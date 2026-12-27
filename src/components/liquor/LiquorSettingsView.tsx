@@ -260,7 +260,7 @@ export default function LiquorSettingsView({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-2.5">
             <div>
               <h2 className="text-sm font-bold text-slate-900">Liquor Tax Rule Master</h2>
-              <p className="text-[11px] text-slate-500 mt-1">Configure separate VAT, GST, TCS and excise components by product type, transaction and effective date. No statutory rate is pre-filled.</p>
+              <p className="text-[11px] text-slate-500 mt-1">Configure separate VAT, GST, TCS, Excise and custom components by product type, transaction and effective date. TCS starts at the current 2% statutory default from 1-Apr-2026 and remains editable; other tax rates start at zero. Verify applicability before enabling.</p>
             </div>
             {settingsPerms.update && (
               <button type="button" onClick={() => setForm(current => ({ ...current, taxRules: [...(current.taxRules || []), {

@@ -74,6 +74,15 @@ async function assertWineShop(client: { query<T>(sql: string, values?: readonly 
   }
 }
 
+export function summarizeLiquorPurchaseCharges(charges: Array<{ amount: string | number; taxTreatment: string }>) {
+  const sum = (rows: typeof charges) => Number(rows.reduce((total, row) => total + Number(row.amount), 0).toFixed(2));
+  return {
+    // Informational amounts are disclosure-only (for example, tax already embedded in supplier price).
+    chargesTotal: sum(charges.filter(row => row.taxTreatment !== "informational")),
+    taxTotal: sum(charges.filter(row => row.taxTreatment === "creditable" || row.taxTreatment === "withheld_receivable"))
+  };
+}
+
 export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: RequestHandler = createCloudSessionMiddleware(pool)) {
   const router = Router();
   router.use(sessionMiddleware);
@@ -285,8 +294,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           allocations[0] = Number((allocations[0] + drift).toFixed(2));
           return { ...charge, allocations, includeInLandedCost: eligible };
         });
-        const chargesTotal = Number(charges.reduce((sum,x)=>sum+Number(x.amount),0).toFixed(2));
-        const taxTotal = Number(charges.filter(x=>x.taxTreatment==="creditable"||x.taxTreatment==="withheld_receivable").reduce((sum,x)=>sum+Number(x.amount),0).toFixed(2));
+        const { chargesTotal, taxTotal } = summarizeLiquorPurchaseCharges(charges);
         const grandTotal = Number((subtotal+chargesTotal).toFixed(2));
         const receiptInsert = await client.query<{ id: string }>(
           "INSERT INTO public.liquor_purchase_receipts(tenant_id,shop_id,receipt_number,receipt_date,supplier_party_id,supplier_name_snapshot,supplier_reference,status,subtotal,charges_total,tax_total,grand_total,notes,created_by,posted_at) " +

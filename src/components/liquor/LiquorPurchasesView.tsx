@@ -183,6 +183,13 @@ export default function LiquorPurchasesView({
     const basicAmount = Number(computedLines.reduce((s, l) => s + l.lineGross, 0).toFixed(2));
     const discountTotal = Number(computedLines.reduce((s, l) => s + l.discount, 0).toFixed(2));
     const taxTotal = Number(computedLines.reduce((s, l) => s + l.taxAmount, 0).toFixed(2));
+    const taxBreakdownMap = new Map<string, number>();
+    computedLines.forEach(line => {
+      const reportable = line.taxComponents.filter(component => component.kind !== "tcs");
+      if (reportable.length) reportable.forEach(component => taxBreakdownMap.set(component.name, Number(((taxBreakdownMap.get(component.name) || 0) + component.amount).toFixed(2))));
+      else if (line.taxAmount > 0) taxBreakdownMap.set("Legacy Tax", Number(((taxBreakdownMap.get("Legacy Tax") || 0) + line.taxAmount).toFixed(2)));
+    });
+    const taxBreakdown = [...taxBreakdownMap.entries()].map(([name, amount]) => ({ name, amount }));
     const componentTcsAmount = Number(computedLines.reduce((sum, line) => sum + line.taxComponents.filter(component => component.kind === "tcs").reduce((part, component) => part + component.amount, 0), 0).toFixed(2));
     const totalTcsAmount = Number(((Number(tcsAmount) || 0) + componentTcsAmount).toFixed(2));
     const netProductAmount = Number(computedLines.reduce((s, l) => s + l.lineNetAmount, 0).toFixed(2));
@@ -233,6 +240,7 @@ export default function LiquorPurchasesView({
       basicAmount,
       discountTotal,
       taxTotal,
+      taxBreakdown,
       totalTcsAmount,
       totalPurchaseAmount
     };
@@ -899,6 +907,7 @@ export default function LiquorPurchasesView({
                 <div className="flex justify-between text-slate-600"><span>Basic Amount:</span><span>{formatMoney(preview.basicAmount)}</span></div>
                 <div className="flex justify-between text-slate-600"><span>Discount:</span><span>-{formatMoney(preview.discountTotal)}</span></div>
                 <div className="flex justify-between text-slate-600"><span>Tax Amount:</span><span>{formatMoney(preview.taxTotal)}</span></div>
+                {preview.taxBreakdown.map(component => <div key={component.name} className="flex justify-between pl-3 text-[10px] text-slate-500"><span>{component.name}</span><span>{formatMoney(component.amount)}</span></div>)}
                 <div className="flex justify-between text-slate-600"><span>Freight + Hamali + Other:</span><span>{formatMoney(freightAmount + hamaliAmount + otherExpenses + additionalCharges)}</span></div>
                 <div className="flex justify-between text-amber-800"><span>TCS Amount:</span><span>{formatMoney(preview.totalTcsAmount)}</span></div>
                 <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-black text-slate-900">
