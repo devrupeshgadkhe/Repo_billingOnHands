@@ -1,3 +1,28 @@
+# CURRENT HANDOFF — Smart Scan restoration (2026-12-27)
+
+## Active user requirement
+The user is actively using Liquor Shop Operations and reported that automatic AI purchase scanning is missing. Restore the existing Gemini-based purchase document scan workflow under the user-facing name **Smart Scan** (never label the feature “AI Upload”). Keep the flow review-first: scanned supplier/invoice/items populate the draft purchase form; the user verifies/edits everything and explicitly posts the purchase. Do not auto-post scanned documents.
+
+## Verified existing foundation
+- The existing server-side Gemini engine and endpoints remain in `server.ts`: `GET /api/ai/quota-status`, `POST /api/ai/parse-invoice` (also scanner aliases), and `POST /api/ai/parse-items-list`.
+- Existing UI building blocks remain: `src/components/InvoiceUploadModal.tsx`, `CameraScannerModal.tsx`, and `ItemsScanModal.tsx`.
+- The root scanner specifications remain: `AI_INVOICE_SCANNER_MASTER_PROMPT.txt` and `AI_OCR_PURCHASE_BILL_MODEL_GUIDE.txt`.
+- The actual gap was the isolated Liquor Shop purchase workflow: `LiquorPurchasesView` did not import or open the existing invoice scanner modal.
+
+## Restoration batch
+- Code commit: `48dff15e6ac48c1a0d5589f6e8d660e82e41ed43` — `feat(liquor): restore purchase Smart Scan entry point`.
+- `LiquorPurchasesView` now checks the existing quota-status endpoint and only shows **Smart Scan** when Gemini scanning is available.
+- Existing invoice upload/review/camera flow is reused. On confirmation, supplier is matched by GSTIN/name, invoice number/date are filled, and extracted lines are matched to Liquor Shop products. Case/bottle quantities and rates populate the editable draft.
+- GST is attached only when an enabled purchase GST rule matches the product scope, rate and invoice date. Unmatched products or unconfigured taxes are flagged for manual review. The scan never posts a bill automatically.
+- No Gemini backend, secrets, production DB, migrations, customer records, or deployment were changed.
+
+## Verification state
+- GitHub Actions for code commit `48dff15e6ac48c1a0d5589f6e8d660e82e41ed43`: Cloud Frontend Validation run `52104168107` was queued at the last check; Windows Electron run `52104168169` was in progress. Do not claim CI passed until both are completed and their logs are inspected.
+- No local npm/typecheck/build execution was available in this session.
+- Next: inspect exact CI results/logs, fix any compile or runtime issues, then consider the same Smart Scan entrypoint for Cloud Wine Shop Purchase Inward and other sales/purchase workflows without duplicating the Gemini engine. Preserve all other business modes.
+
+---
+
 # Current continuation — 2026-12-27: Wine Shop sales-tax integration audit
 
 **Repository:** `devrupeshgadkhe/Repo_billingOnHands` / `main` only. Latest verified application code SHA remains `0ef2a833bb1a62c6dae494f0aa1c537731a8696d`; the current documentation HEAD before this note was `1ad09c6047ab942e966e915b0448da7c1c6e0b95`. Do not use a scratch repository.
