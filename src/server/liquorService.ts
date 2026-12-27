@@ -665,8 +665,9 @@ export function computePurchaseTotals(
     });
     const legacyTaxPercent = selectedComponents.length ? 0 : Math.max(0, Number(line.taxPercent) || 0);
     const legacyTaxAmount = round2((basicAmount * legacyTaxPercent) / 100);
-    const taxAmount = round2(taxComponents.reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount);
-    const taxPercent = round2(taxComponents.reduce((sum, component) => sum + component.ratePercent, 0) + legacyTaxPercent);
+    const reportableTaxComponents = taxComponents.filter(component => component.kind !== "tcs");
+    const taxAmount = round2(reportableTaxComponents.reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount);
+    const taxPercent = round2(reportableTaxComponents.reduce((sum, component) => sum + component.ratePercent, 0) + legacyTaxPercent);
     const separatelyCollectedTaxAmount = round2(
       taxComponents.filter(component => component.collectFromBuyer && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount
     );

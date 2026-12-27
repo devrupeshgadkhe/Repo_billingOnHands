@@ -41,11 +41,12 @@ test("purchase bill applies multiple manually selected tax components and editab
     { ruleId: "tcs-rule", ratePercent: 2 }
   ]), { purchaseDate: "2026-12-27", tcsIncludedInLandedCost: true });
   assert.equal(result.basicAmount, 1000);
-  assert.equal(result.taxTotal, 95);
+  assert.equal(result.taxTotal, 75);
   assert.equal(result.tcsAmount, 20);
   assert.equal(result.totalPurchaseAmount, 1095);
   assert.equal(result.items[0].taxComponents?.length, 2);
   assert.equal(result.items[0].taxComponents?.[0].ratePercent, 7.5);
+  assert.equal(result.items[0].taxAmount, 75);
   assert.equal(result.items[0].lineTotal, 1095);
   assert.equal(result.items[0].landedCostTotal, 1020);
 });

@@ -158,7 +158,7 @@ export default function LiquorPurchasesView({
         priceInclusive: rule!.priceInclusive,
         collectFromBuyer: rule!.collectFromBuyer
       }));
-      const taxAmount = Number((taxComponents.reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount).toFixed(2));
+      const taxAmount = Number((taxComponents.filter(component => component.kind !== "tcs").reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount).toFixed(2));
       const separatelyCollectedTaxAmount = Number((taxComponents.filter(component => component.collectFromBuyer && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount).toFixed(2));
       const nonCreditableTaxAmount = Number((taxComponents.filter(component => component.kind !== "tcs" && !component.taxCreditable && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) + (row.taxComponents.length === 0 && !row.taxCreditable ? legacyTaxAmount : 0)).toFixed(2));
       const lineNetAmount = Number((taxable + separatelyCollectedTaxAmount).toFixed(2));
