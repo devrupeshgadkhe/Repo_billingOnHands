@@ -19,6 +19,7 @@ import { createDeliveryChallanRouter } from "./deliveryChallanRoutes.ts";
 import { createOffersRouter } from "./offersRoutes.ts";
 import { createLoyaltySettingsRouter } from "./loyaltySettingsRoutes.ts";
 import { createLiquorTaxSettingsRouter } from "./liquorTaxSettingsRoutes.ts";
+import { createCloudEnrollmentRouter } from "../cloudEnrollmentRouter.ts";
 import { CloudAuthorizationError, CloudSubscriptionError } from "./tenantTransaction.ts";
 import { prepareVerifiedPostgresConnection } from "./postgresTls.ts";
 import type {
@@ -138,6 +139,18 @@ export function createCloudApplication(
       res.status(503).json({ status: "not_ready", database: "unavailable" });
     }
   });
+
+  // Internal Pradipayan Developer Portal. Cloud deployments use a dedicated
+  // control-plane DB credential; the customer-facing runtime role is never
+  // granted access to platform_admins or developer registry tables.
+  const developerPortalRouter = createCloudEnrollmentRouter({
+    getDbDir: () => "/tmp/boh-developer-portal",
+    readDb: () => ({} as import("../types.js").DatabaseState),
+    cloudOnly: true,
+    getCloudDatabaseUrl: () => process.env.BOH_CONTROL_DATABASE_URL?.trim() || ""
+  });
+  app.use("/api/enrollment", developerPortalRouter);
+  app.use("/api/developer", developerPortalRouter);
 
   app.use("/api/auth", createCloudAuthRouter({
     pool: cloudPool,
