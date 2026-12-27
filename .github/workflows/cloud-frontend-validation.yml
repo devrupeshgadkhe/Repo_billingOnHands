@@ -62,6 +62,8 @@ jobs:
         run: npm run lint
       - name: Developer session expiry and revocation tests
         run: npx tsx --test src/server/developerSessionStore.test.ts
+      - name: Liquor multi-component purchase tax tests
+        run: npx tsx --test src/server/liquorTaxEngine.test.ts src/server/liquorPurchaseTax.test.ts
       - name: Authenticated cloud snapshot preview and restore cursor tests
         run: npx tsx --test src/server/localSyncSnapshotRouter.test.ts
       - name: Cloud API unit and integration-safe tests
