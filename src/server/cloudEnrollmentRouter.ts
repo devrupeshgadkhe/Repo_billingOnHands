@@ -762,7 +762,9 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     let provisioningNote =
       planTier === "local"
         ? "Enrolled as Local-Only license. Customer data stays strictly offline on customer PC/server."
-        : "Saved with signed Activation Key. Configure CLOUD_DATABASE_URL (migrations 001–017) to provision live Cloud PostgreSQL.";
+        : deps.cloudOnly
+          ? "Provisioning uses the private Developer Control Database connection."
+          : "Saved with signed Activation Key. Configure CLOUD_DATABASE_URL (migrations 001–017) to provision live Cloud PostgreSQL.";
 
     const now = new Date().toISOString();
     const record: EnrolledCustomerRecord = {
@@ -874,7 +876,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     }
     const targetClientId = req.params.clientId.trim();
     const dbDir = deps.getDbDir();
-    const records = readEnrollments(dbDir);
+    const records = deps.cloudOnly ? [] : readEnrollments(dbDir);
     let idx = records.findIndex(r => r.clientId.toLowerCase() === targetClientId.toLowerCase());
     let current: EnrolledCustomerRecord | undefined = idx >= 0 ? records[idx] : undefined;
 
@@ -944,8 +946,10 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
           idx = 0;
         }
       } catch (err) {
-        if (!isPgMissingRelation(err)) {
-          console.warn("[DeveloperPortal] Lookup in Postgres registry failed:", err instanceof Error ? err.message : err);
+        console.error("[DeveloperPortal] Developer registry lookup failed:", err instanceof Error ? err.message : err);
+        if (deps.cloudOnly) {
+          res.status(503).json({ error: "Developer registry is unavailable. Verify the control database connection and migrations." });
+          return;
         }
       } finally {
         await lookupPool.end().catch(() => {});
@@ -1039,8 +1043,10 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     }
 
     updated.activationToken = buildRecordActivationToken(updated);
-    records[idx] = updated;
-    writeEnrollments(dbDir, records);
+    if (!deps.cloudOnly) {
+      records[idx] = updated;
+      writeEnrollments(dbDir, records);
+    }
 
     res.json({
       customer: sanitizeEnrollmentForResponse(updated)
