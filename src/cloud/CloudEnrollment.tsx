@@ -466,7 +466,7 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
           {statusMeta.requiresDeveloperEnvSetup ? (
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 space-y-2">
               <strong>Developer credentials need secure setup.</strong>
-              <p>This is the private Pradipayan company portal. Configure BOH_DEV_USERNAME and BOH_DEV_PASSWORD in the Vercel environment, and BOH_CONTROL_DATABASE_URL with the dedicated privileged control-database connection. The cloud portal will not save its only administrator password in temporary serverless storage.</p>
+              <p>This is the private Pradipayan company portal. Configure BOH_CONTROL_DATABASE_URL in Vercel with the dedicated privileged control-database connection. The first Developer Super-Admin account will then be created persistently in PostgreSQL; it is never stored in temporary serverless storage.</p>
             </div>
           ) : statusMeta.requiresFirstRunClaim ? (
             <form onSubmit={handleClaimAdmin} className="space-y-4">
@@ -495,10 +495,10 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
                   id="dev-claim-password"
                   type="password"
                   required
-                  minLength={6}
+                  minLength={12}
                   value={claimPasscode}
                   onChange={(e) => setClaimPasscode(e.target.value)}
-                  placeholder="Minimum 6 characters"
+                  placeholder="Minimum 12 characters"
                   className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs"
                 />
               </div>
