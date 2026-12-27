@@ -109,8 +109,8 @@ function logCloudRuntimeRoleFailure(error: unknown): void {
   } : {};
   const rawMessage = typeof candidate.message === "string" ? candidate.message : String(error);
   const safeMessage = rawMessage
-    .replace(/postgres(?:ql)?:\\/\\/[^\\s"'\x60]+/gi, "[redacted database URL]")
-    .replace(/((?:password|passwd|pwd)\\s*[=:]\\s*)[^\\s,;]+/gi, "$1[redacted]");
+    .replace(/postgres(?:ql)?:\/\/[^\s"'\x60]+/gi, "[redacted database URL]")
+    .replace(/((?:password|passwd|pwd)\s*[=:]\s*)[^\s,;]+/gi, "$1[redacted]");
   console.error("[BillingOnHand] Cloud runtime database role verification failed", {
     name: typeof candidate.name === "string" ? candidate.name : "Error",
     code: typeof candidate.code === "string" ? candidate.code : undefined,
