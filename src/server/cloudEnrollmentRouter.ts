@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import { createVerifiedPostgresPool } from "./cloud/postgresTls.ts";
+import type { Pool } from "pg";
 import type { DatabaseState } from "../types.js";
 import { CLIENT_ID_PATTERN } from "./cloud/syncService.ts";
 import { hashCloudPassword, verifyCloudPassword } from "./cloud/passwordService.ts";
