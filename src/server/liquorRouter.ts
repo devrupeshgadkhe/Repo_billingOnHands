@@ -974,7 +974,8 @@ export function createLiquorRouter(deps: LiquorRouterDeps) {
         otherExpenses: b.otherExpenses ?? oldPurchase.otherExpenses,
         additionalCharges: b.additionalCharges ?? oldPurchase.additionalCharges,
         allocationBasis: b.allocationBasis ?? oldPurchase.allocationBasis,
-        tcsIncludedInLandedCost: b.tcsIncludedInLandedCost ?? oldPurchase.tcsIncludedInLandedCost
+        tcsIncludedInLandedCost: b.tcsIncludedInLandedCost ?? oldPurchase.tcsIncludedInLandedCost,
+        purchaseDate: newPurchaseDate
       });
 
       const paidAmount = round2(Math.max(0, Number(b.paidAmount ?? oldPurchase.paidAmount) || 0));
