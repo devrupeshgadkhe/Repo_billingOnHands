@@ -193,6 +193,50 @@ export function createLiquorRouter(deps: LiquorRouterDeps) {
         });
       }
 
+      if (body.taxRules !== undefined) {
+        if (!Array.isArray(body.taxRules) || body.taxRules.length > 100) {
+          throw new LiquorValidationError("Tax rules must be an array containing at most 100 rules.");
+        }
+        const ids = new Set<string>();
+        const validDate = (value: unknown): value is string => {
+          if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+          const parsed = new Date(value + "T00:00:00.000Z");
+          return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+        };
+        state.settings.taxRules = body.taxRules.map((raw: any, index: number) => {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+            throw new LiquorValidationError(`Tax rule ${index + 1} is invalid.`);
+          }
+          const id = String(raw.id || "").trim();
+          const name = String(raw.name || "").trim();
+          const kind = String(raw.kind || "");
+          const ratePercent = Number(raw.ratePercent);
+          const allowedKinds = ["vat", "gst", "tcs", "excise", "other"];
+          const allowedScopes = ["purchase", "wholesale_sale", "counter_sale"];
+          const productTypes = Array.isArray(raw.productTypes) ? raw.productTypes : [];
+          const appliesTo = Array.isArray(raw.appliesTo) ? raw.appliesTo : [];
+          if (!id || id.length > 100 || ids.has(id)) throw new LiquorValidationError(`Tax rule ${index + 1} needs a unique ID.`);
+          if (!name || name.length > 100) throw new LiquorValidationError(`Tax rule ${index + 1} needs a name up to 100 characters.`);
+          if (!allowedKinds.includes(kind)) throw new LiquorValidationError(`Tax rule ${index + 1} has an unsupported tax type.`);
+          if (!Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 1000) throw new LiquorValidationError(`Tax rule ${index + 1} has an invalid rate (0–1000%).`);
+          if (productTypes.length > 30 || productTypes.some((v: unknown) => typeof v !== "string" || v.length > 60)) throw new LiquorValidationError(`Tax rule ${index + 1} has invalid product types.`);
+          if (appliesTo.length > allowedScopes.length || appliesTo.some((v: unknown) => !allowedScopes.includes(String(v)))) throw new LiquorValidationError(`Tax rule ${index + 1} has invalid transaction scopes.`);
+          if (!validDate(raw.effectiveFrom)) throw new LiquorValidationError(`Tax rule ${index + 1} needs a valid Effective From date.`);
+          if (raw.effectiveTo !== undefined && raw.effectiveTo !== "" && (!validDate(raw.effectiveTo) || raw.effectiveTo < raw.effectiveFrom)) throw new LiquorValidationError(`Tax rule ${index + 1} has an invalid Effective To date.`);
+          ids.add(id);
+          return {
+            id, name, kind, ratePercent,
+            productTypes: productTypes.map((v: string) => v.trim()).filter(Boolean),
+            appliesTo: [...new Set(appliesTo)] as LiquorSettings["taxRules"][number]["appliesTo"],
+            effectiveFrom: raw.effectiveFrom,
+            ...(raw.effectiveTo ? { effectiveTo: raw.effectiveTo } : {}),
+            enabled: raw.enabled === true,
+            priceInclusive: raw.priceInclusive === true,
+            collectFromBuyer: raw.collectFromBuyer === true
+          };
+        });
+      }
+
       if (body.defaultClosingTime !== undefined) {
         const t = String(body.defaultClosingTime).trim();
         if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) {
