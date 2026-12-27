@@ -1,3 +1,19 @@
+# Current continuation — 2026-12-27: Wine Shop sales-tax integration audit
+
+**Repository:** `devrupeshgadkhe/Repo_billingOnHands` / `main` only. Latest verified application code SHA remains `0ef2a833bb1a62c6dae494f0aa1c537731a8696d`; the current documentation HEAD before this note was `1ad09c6047ab942e966e915b0448da7c1c6e0b95`. Do not use a scratch repository.
+
+- Purchase-side configurable multi-tax implementation remains as recorded below. This does **not** complete the Wine Shop tax module.
+- Re-audited the live Cloud sales paths. Counter-sale request allowlist accepts only sale number/date/shift/stock location/lines; it has no tax component input. Counter-sale line totals and payment-mode totals are calculated only from quantity × unit rate, and its response/audit snapshot has no tax breakdown.
+- Wholesale-sale request allowlist likewise has no tax component input. Wholesale invoice subtotal is the line amount sum; invoice header total is set equal to subtotal; invoice line `tax_amount` is explicitly written as zero; line `extra_snapshot` currently stores rate basis/rate/override information only. Wholesale party-ledger debit also uses the untaxed subtotal.
+- Cloud Wine Shop UI currently shows tax/charge rows only in Purchase Inward. Counter Sale and Wholesale Sale forms do not expose sale-tax components and their submit payloads omit them.
+- Therefore no claim is made that sale TCS, VAT/GST/Excise/custom taxes, immutable sale tax snapshots, invoice print, reports or daily closing are complete. Counter-sale schema persistence and print/report consumers still need inspection before choosing whether a migration is required. Any new migration must be committed and CI-validated first; do not apply it to the active Supabase project without explicit production-migration approval.
+- TCS legal rule remains: from 2026-04-01, 2% on sale of alcoholic liquor; Form 127/section 394(2) exemption requires the qualifying written declaration for manufacturing/processing/production/power-generation use. The sales endpoints have not yet wired declaration evidence/validation. Do not permit a bare client boolean to bypass statutory TCS.
+- Verified the previously pending Windows Electron run: `52098703325` is now **SUCCESS**. Cloud Frontend Validation `52098703324` is **SUCCESS**. Cloud Authentication PostgreSQL Integration `52098703310` is **SUCCESS** on PostgreSQL 15, 16 and 17. These are CI results for the purchase-side source, not production deployment verification.
+- No production Supabase migration, production data write, or Vercel deployment was performed. The canonical production `/health/ready` status in `docs/CURRENT_ENVIRONMENT_STATUS.md` remains the authority; CI success does not prove Cloud DB runtime readiness.
+- Next implementation batch: inspect the schema and local/classic Wine Shop sale flows; design one shared configurable sale-tax calculation contract; wire Counter + Wholesale server validation and totals; persist immutable component snapshots (including TCS/declaration evidence); update invoice/receipt printouts, reports, returns and daily closing; then test Cloud/Local parity and Electron packaging. Never hardcode non-statutory rates or customer prices.
+
+---
+
 # Current continuation — 2026-12-27: Wine Shop configurable multi-tax purchase work
 
 **Repository:** `devrupeshgadkhe/Repo_billingOnHands` / `main`. Latest application code commit: `0ef2a833bb1a62c6dae494f0aa1c537731a8696d`. This section supersedes older tax-module notes below; keep the existing production-environment status unchanged.
