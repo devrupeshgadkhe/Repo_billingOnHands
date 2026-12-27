@@ -66,6 +66,9 @@ export interface CloudEnrollmentRouterDeps {
   getDbDir: () => string;
   readDb: () => DatabaseState;
   instanceControl?: LocalInstanceControlCallbacks;
+  /** Cloud deployments use a separate privileged control-plane connection. */
+  cloudOnly?: boolean;
+  getCloudDatabaseUrl?: () => string;
 }
 
 const VALID_BUSINESS_TYPES = new Set([
@@ -326,6 +329,14 @@ export interface DeveloperSessionRegistry {
 export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
   const router = Router();
   const developerSessions = new DeveloperSessionStore();
+  const getCloudDatabaseUrl = (): string => {
+    const configured = deps.getCloudDatabaseUrl
+      ? deps.getCloudDatabaseUrl()
+      : deps.cloudOnly
+        ? process.env.BOH_CONTROL_DATABASE_URL
+        : process.env.CLOUD_DATABASE_URL;
+    return typeof configured === "string" ? configured.trim() : "";
+  };
 
   const issueDeveloperToken = (actor: string): string => {
     const token = signDeveloperSessionToken(actor, 12 * 60 * 60 * 1000);
@@ -384,7 +395,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
 
   router.get("/status", async (_req, res) => {
     const dbDir = deps.getDbDir();
-    const cloudDbUrl = process.env.CLOUD_DATABASE_URL?.trim() || "";
+    const cloudDbUrl = getCloudDatabaseUrl();
     const envPasscodeConfigured = Boolean(process.env.BOH_ENROLLMENT_ADMIN_KEY?.trim());
     const envDevConfigured = Boolean(
       process.env.BOH_DEV_USERNAME?.trim() && process.env.BOH_DEV_PASSWORD?.trim()
@@ -405,6 +416,12 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
 
   // One-time atomic first-run developer super-admin claim when env credentials are not set
   router.post("/claim-admin", async (req, res) => {
+    if (deps.cloudOnly) {
+      res.status(503).json({
+        error: "Cloud Developer Portal bootstrap requires BOH_DEV_USERNAME and BOH_DEV_PASSWORD, or an existing platform administrator account."
+      });
+      return;
+    }
     const dbDir = deps.getDbDir();
     const envPasscodeConfigured = Boolean(process.env.BOH_ENROLLMENT_ADMIN_KEY?.trim());
     const envDevConfigured = Boolean(
@@ -450,7 +467,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
       throw err;
     }
 
-    const cloudDbUrl = process.env.CLOUD_DATABASE_URL?.trim();
+    const cloudDbUrl = getCloudDatabaseUrl();
     if (cloudDbUrl) {
       const pgPool = new Pool({ connectionString: cloudDbUrl, max: 1, connectionTimeoutMillis: 4000 });
       try {
@@ -523,7 +540,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     }
 
     // 3. Check Cloud PostgreSQL public.platform_admins (multi-device cloud developer login)
-    const cloudDbUrl = process.env.CLOUD_DATABASE_URL?.trim();
+    const cloudDbUrl = getCloudDatabaseUrl();
     if (cloudDbUrl) {
       const pgPool = new Pool({ connectionString: cloudDbUrl, max: 1, connectionTimeoutMillis: 4000 });
       try {
@@ -586,7 +603,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
       mergedByClient.set(r.clientId, r);
     }
 
-    const cloudDbUrl = process.env.CLOUD_DATABASE_URL?.trim();
+    const cloudDbUrl = getCloudDatabaseUrl();
     if (cloudDbUrl) {
       const pgPool = new Pool({ connectionString: cloudDbUrl, max: 1, connectionTimeoutMillis: 4500 });
       try {
@@ -762,7 +779,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
       updatedAt: now
     };
 
-    const cloudDbUrl = process.env.CLOUD_DATABASE_URL?.trim();
+    const cloudDbUrl = getCloudDatabaseUrl();
     if (cloudDbUrl) {
       const pgPool = new Pool({
         connectionString: cloudDbUrl,
@@ -841,7 +858,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     let idx = records.findIndex(r => r.clientId.toLowerCase() === targetClientId.toLowerCase());
     let current: EnrolledCustomerRecord | undefined = idx >= 0 ? records[idx] : undefined;
 
-    const cloudDbUrlForLookup = process.env.CLOUD_DATABASE_URL?.trim();
+    const cloudDbUrlForLookup = getCloudDatabaseUrl();
     if (!current && cloudDbUrlForLookup) {
       const lookupPool = new Pool({ connectionString: cloudDbUrlForLookup, max: 1, connectionTimeoutMillis: 4500 });
       try {
@@ -946,7 +963,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
       updatedAt: new Date().toISOString()
     };
 
-    const cloudDbUrl = process.env.CLOUD_DATABASE_URL?.trim();
+    const cloudDbUrl = getCloudDatabaseUrl();
     if (cloudDbUrl) {
       const pgPool = new Pool({ connectionString: cloudDbUrl, max: 2, connectionTimeoutMillis: 5000 });
       try {
@@ -1009,6 +1026,10 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
 
   // Developer Super-Admin control over the running local installation instance
   router.get("/local-instance", (req, res) => {
+    if (deps.cloudOnly) {
+      res.status(404).json({ error: "Local installation controls are not available in the Cloud Developer Portal." });
+      return;
+    }
     const actor = requireAuthorizedDeveloper(req, res);
     if (!actor) return;
 
@@ -1043,6 +1064,10 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
   });
 
   router.post("/local-instance/apply", (req, res) => {
+    if (deps.cloudOnly) {
+      res.status(404).json({ error: "Local installation controls are not available in the Cloud Developer Portal." });
+      return;
+    }
     const actor = requireAuthorizedDeveloper(req, res);
     if (!actor) return;
 
