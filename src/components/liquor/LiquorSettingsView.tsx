@@ -12,7 +12,7 @@ import {
   Shield,
   Sliders
 } from "lucide-react";
-import { LiquorSettings, ModulePermissions } from "../../types.js";
+import { LiquorSettings, LiquorTaxRule, ModulePermissions } from "../../types.js";
 import { LiquorFullStateResponse, liquorFetch } from "./liquorApi";
 
 interface LiquorSettingsViewProps {
@@ -21,6 +21,11 @@ interface LiquorSettingsViewProps {
   settingsPerms: ModulePermissions;
   onRefresh: () => Promise<void>;
   onOpenGeneralSettings: () => void;
+}
+
+function todayTaxDate(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
 export default function LiquorSettingsView({
@@ -248,6 +253,64 @@ export default function LiquorSettingsView({
               </div>
             </label>
           </div>
+        </div>
+
+        {/* Effective-dated multi-component tax rules */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-2.5">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Liquor Tax Rule Master</h2>
+              <p className="text-[11px] text-slate-500 mt-1">Configure separate VAT, GST, TCS and excise components by product type, transaction and effective date. No statutory rate is pre-filled.</p>
+            </div>
+            {settingsPerms.update && (
+              <button type="button" onClick={() => setForm(current => ({ ...current, taxRules: [...(current.taxRules || []), {
+                id: `lq_tax_${Date.now()}`, name: "New tax rule", kind: "vat", ratePercent: 0,
+                productTypes: [], appliesTo: ["purchase", "wholesale_sale", "counter_sale"],
+                effectiveFrom: todayTaxDate(), enabled: false, priceInclusive: false, collectFromBuyer: true
+              }] }))} className="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold">Add Tax Rule</button>
+            )}
+          </div>
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
+            Rates must be confirmed against the current Maharashtra notification and your licence/transaction category before activation. Excise embedded in MRP must not be charged twice. TCS must respect the buyer-use exemption for retail personal consumption.
+          </div>
+          {(form.taxRules || []).length === 0 && <p className="text-xs text-slate-500 py-3">No tax rules configured. Existing billing calculations remain unchanged until rules are configured and the tax engine integration is enabled.</p>}
+          {(form.taxRules || []).map((rule, index) => (
+            <div key={rule.id} className="border border-slate-200 rounded-xl p-3 space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <label className="text-[11px] font-semibold text-slate-600">Rule Name
+                  <input value={rule.name} onChange={e => setForm(current => ({ ...current, taxRules: current.taxRules.map((r, i) => i === index ? { ...r, name: e.target.value } : r) }))} className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-xs" maxLength={100}/>
+                </label>
+                <label className="text-[11px] font-semibold text-slate-600">Tax Type
+                  <select value={rule.kind} onChange={e => setForm(current => ({ ...current, taxRules: current.taxRules.map((r, i) => i === index ? { ...r, kind: e.target.value as LiquorTaxRule["kind"] } : r) }))} className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-xs bg-white">
+                    <option value="vat">VAT</option><option value="gst">GST</option><option value="tcs">TCS</option><option value="excise">Excise Duty</option><option value="other">Other</option>
+                  </select>
+                </label>
+                <label className="text-[11px] font-semibold text-slate-600">Rate (%)
+                  <input type="number" min="0" max="1000" step="0.01" value={rule.ratePercent} onChange={e => setForm(current => ({ ...current, taxRules: current.taxRules.map((r, i) => i === index ? { ...r, ratePercent: Math.max(0, Math.min(1000, Number(e.target.value) || 0)) } : r) }))} className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-xs font-mono"/>
+                </label>
+                <label className="text-[11px] font-semibold text-slate-600">Product Types (comma separated)
+                  <input value={rule.productTypes.join(", ")} onChange={e => setForm(current => ({ ...current, taxRules: current.taxRules.map((r, i) => i === index ? { ...r, productTypes: e.target.value.split(",").map(v => v.trim()).filter(Boolean) } : r) }))} placeholder="IMFL, Beer, Wine" className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-xs"/>
+                </label>
+                <label className="text-[11px] font-semibold text-slate-600">Effective From
+                  <input type="date" value={rule.effectiveFrom} onChange={e => setForm(current => ({ ...current, taxRules: current.taxRules.map((r, i) => i === index ? { ...r, effectiveFrom: e.target.value } : r) }))} className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-xs"/>
+                </label>
+                <label className="text-[11px] font-semibold text-slate-600">Effective To (optional)
+                  <input type="date" value={rule.effectiveTo || ""} onChange={e => setForm(current => ({ ...current, taxRules: current.taxRules.map((r, i) => i === index ? { ...r, effectiveTo: e.target.value || undefined } : r) }))} className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-xs"/>
+                </label>
+                <div className="md:col-span-2 flex flex-wrap items-center gap-4 text-[11px] pt-5">
+                  {(["purchase", "wholesale_sale", "counter_sale"] as const).map(scope => <label key={scope} className="inline-flex items-center gap-1.5"><input type="checkbox" checked={rule.appliesTo.includes(scope)} onChange={e => setForm(current => ({ ...current, taxRules: current.taxRules.map((r, i) => i === index ? { ...r, appliesTo: e.target.checked ? [...r.appliesTo, scope] : r.appliesTo.filter(v => v !== scope) } : r) }))}/>{scope.replace("_", " ")}</label>)}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-[11px]">
+                <div className="flex flex-wrap gap-4">
+                  <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={rule.enabled} onChange={e => setForm(current => ({ ...current, taxRules: current.taxRules.map((r, i) => i === index ? { ...r, enabled: e.target.checked } : r) }))}/>Enabled</label>
+                  <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={rule.priceInclusive} onChange={e => setForm(current => ({ ...current, taxRules: current.taxRules.map((r, i) => i === index ? { ...r, priceInclusive: e.target.checked } : r) }))}/>Included in price / MRP</label>
+                  <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={rule.collectFromBuyer} onChange={e => setForm(current => ({ ...current, taxRules: current.taxRules.map((r, i) => i === index ? { ...r, collectFromBuyer: e.target.checked } : r) }))}/>Collect separately where applicable</label>
+                </div>
+                <button type="button" onClick={() => setForm(current => ({ ...current, taxRules: current.taxRules.filter((_, i) => i !== index) }))} className="text-rose-700 font-semibold">Remove rule</button>
+              </div>
+            </div>
+          ))}
         </div>
 
         {settingsPerms.update && (

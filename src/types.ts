@@ -701,7 +701,27 @@ export interface ServiceJobCard {
   createdAt: string;
 }
 
+export type LiquorTaxKind = "vat" | "gst" | "tcs" | "excise" | "other";
+export type LiquorTaxTransaction = "purchase" | "wholesale_sale" | "counter_sale";
+
+export interface LiquorTaxRule {
+  id: string;
+  name: string;
+  kind: LiquorTaxKind;
+  ratePercent: number;
+  productTypes: string[];
+  appliesTo: LiquorTaxTransaction[];
+  effectiveFrom: string;
+  effectiveTo?: string;
+  enabled: boolean;
+  /** Tax is already included in the displayed price/MRP and must not be added again. */
+  priceInclusive: boolean;
+  /** Whether this component is collected from or charged to the counterparty. */
+  collectFromBuyer: boolean;
+}
+
 export interface LiquorSettings {
+  taxRules: LiquorTaxRule[];
   exciseLicenseNo: string;
   defaultClosingTime: string; // HH:mm, defaults to "22:00"
   expenseAllocationBasis: 'quantity' | 'value' | 'equal';

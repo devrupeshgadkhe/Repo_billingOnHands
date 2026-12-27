@@ -364,3 +364,11 @@ These are pending verification or implementation, not permission to assume a spe
 
 ## Immediate next action
 Finish Windows Runs #555 (`51538339883`) and #557 (`51538698060`); verify the Electron smoke, Windows installer and release steps against the latest source. Inspect and fix only demonstrated failures; do not weaken tests. Then begin the next security batch: granular server-side employee capability authorization and data minimization across local business APIs, with negative tests for each role. Keep LAN loopback-only and do not restart Quotations.
+
+
+## 2026-12-27 — Maharashtra Wine/Liquor tax engine foundation in progress
+- User asked to audit and implement multi-component tax support for Maharashtra Wine Shop/Liquor Shop.
+- Confirmed current local Liquor Shop model exposes a single `taxPercent` for purchase/wholesale lines and no tax fields on counter-sale lines. `LiquorSettings` had only a TCS landed-cost toggle; the classic `wine_shop` mode uses the general POS path rather than the dedicated LiquorWorkspace. Do not assume the two business modes share the same UI/API.
+- Added a configurable, effective-date/product/transaction-scoped tax-rule model and pure calculation helper. It distinguishes VAT, GST, TCS, Excise and Other; handles price-inclusive components without adding them again; and excludes TCS for personal-consumption retail buyers.
+- No statutory rate is seeded or hardcoded. Rates must be verified against current Maharashtra notifications and the shop's transaction/licence category before activation.
+- This is a foundation only; transaction posting, invoice snapshots, reports, printouts, classic Wine Shop POS and Cloud parity remain to be integrated and tested. Do not call the tax module complete.

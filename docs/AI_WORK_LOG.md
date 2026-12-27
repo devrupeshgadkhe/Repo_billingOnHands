@@ -475,3 +475,27 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - CI: PostgreSQL Schema #153 / run `51774647413` SUCCESS on `e9f5bf33...`; Windows Electron #647 / run `51774647357` SUCCESS on `e9f5bf33...`; Cloud Authentication PostgreSQL #678 / run `51774642867` SUCCESS on `e1f83e9...`. These are not production DB readiness tests.
 - Next: privately validate/rotate the `CLOUD_DATABASE_URL` credential if required, confirm runtime authenticates as `billing_app_login`, re-test readiness 200, then test Cloud auth, tenant isolation and safe CRUD. Never request or store passwords in chat/docs. No customer data or destructive DB operation was performed in this checkpoint.
 - No application source changed in this documentation checkpoint. Do not claim Cloud SaaS go-live or tenant CRUD acceptance.
+
+
+## 2026-12-27 — Maharashtra Wine/Liquor multi-tax foundation
+
+**Scope:** Started the user's requested Wine Shop / Liquor Shop tax audit in `devrupeshgadkhe/Repo_billingOnHands` on `main`.
+
+**Verified findings**
+- `LiquorPurchaseItem` and `LiquorWholesaleSaleItem` currently store one `taxPercent` / `taxAmount`; counter sale lines do not store tax.
+- Dedicated `LiquorSettings` only has a TCS-in-landed-cost boolean and no configurable VAT/GST/Excise/TCS rule master.
+- Classic `wine_shop` routes through the general POS; dedicated `LiquorWorkspace` is currently mounted for `liquor_shop`. Both paths must be addressed for parity.
+- Official Maharashtra VAT schedule (published as at 31-Mar-2025) lists 65% for foreign liquor excluding wine and country liquor, 40% for wine, and 20% for specified bulk wine. The Maharashtra State Excise MRP calculator is product/category-specific and shows VAT as part of MRP computation; current effective rates must be validated before production activation.
+- Income-tax Act 2025 section 394 lists 2% TCS on alcoholic liquor from 1-Apr-2026, with a specific exception for retail purchase for personal consumption. Do not apply TCS indiscriminately to walk-in retail bills.
+- GST is not applicable to alcoholic liquor for human consumption; retain GST only for any separately GST-taxable non-alcoholic goods/services.
+
+**Foundation changes**
+- Added typed effective-dated tax rules scoped by product type and transaction type.
+- Added a pure tax calculation helper for multiple VAT/GST/TCS/Excise/Other components, price-inclusive components, TCS personal-retail exclusion, and summary totals.
+- Added focused unit tests covering multi-component totals, TCS retail exemption, scope/effective dates, inclusive-price handling, and invalid input.
+- Added a tax-rule configuration editor in Liquor Shop settings. New rules default disabled and at 0%; no unverified statutory rates are preloaded.
+
+**Not yet complete**
+- The tax-rule master is not yet connected to purchase, wholesale, counter sale, classic Wine Shop POS, invoice snapshots, printouts, reports, daily closing or Cloud APIs.
+- No existing bills or production data were changed.
+- Run the focused tests and TypeScript build/CI before considering this foundation verified. Continue with server-side transaction integration and immutable tax snapshots next.

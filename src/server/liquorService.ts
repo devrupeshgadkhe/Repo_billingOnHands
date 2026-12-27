@@ -61,6 +61,7 @@ export function formatCasesAndBottles(totalBottles: number, bottlesPerCase: numb
 export function createDefaultLiquorSettings(exciseLicenseNo = ""): LiquorSettings {
   return {
     exciseLicenseNo,
+    taxRules: [],
     defaultClosingTime: "22:00",
     expenseAllocationBasis: "quantity",
     tcsIncludedInLandedCost: false,
@@ -100,6 +101,21 @@ export function normalizeLiquorShopState(raw: any, fallbackExciseLicense = ""): 
   const s = raw.settings || {};
   const settings: LiquorSettings = {
     exciseLicenseNo: String(s.exciseLicenseNo ?? defaults.exciseLicenseNo ?? ""),
+    taxRules: Array.isArray(s.taxRules) ? s.taxRules
+      .filter((r: any) => r && typeof r === "object" && typeof r.id === "string" && typeof r.name === "string")
+      .map((r: any) => ({
+        id: String(r.id),
+        name: String(r.name).slice(0, 100),
+        kind: ["vat", "gst", "tcs", "excise", "other"].includes(r.kind) ? r.kind : "other",
+        ratePercent: Number.isFinite(Number(r.ratePercent)) ? Math.max(0, Math.min(1000, Number(r.ratePercent))) : 0,
+        productTypes: Array.isArray(r.productTypes) ? r.productTypes.filter((v: unknown) => typeof v === "string").map((v: string) => v.trim()).filter(Boolean).slice(0, 30) : [],
+        appliesTo: Array.isArray(r.appliesTo) ? r.appliesTo.filter((v: unknown) => ["purchase", "wholesale_sale", "counter_sale"].includes(String(v))) : [],
+        effectiveFrom: /^\\d{4}-\\d{2}-\\d{2}$/.test(String(r.effectiveFrom || "")) ? String(r.effectiveFrom) : "1900-01-01",
+        ...( /^\\d{4}-\\d{2}-\\d{2}$/.test(String(r.effectiveTo || "")) ? { effectiveTo: String(r.effectiveTo) } : {}),
+        enabled: r.enabled === true,
+        priceInclusive: r.priceInclusive === true,
+        collectFromBuyer: r.collectFromBuyer === true
+      })) : [],
     defaultClosingTime: /^\d{2}:\d{2}$/.test(String(s.defaultClosingTime || "")) ? String(s.defaultClosingTime) : "22:00",
     expenseAllocationBasis: ["quantity", "value", "equal"].includes(s.expenseAllocationBasis) ? s.expenseAllocationBasis : "quantity",
     tcsIncludedInLandedCost: Boolean(s.tcsIncludedInLandedCost),
