@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ConnectionOptions } from "node:tls";
 import { prepareVerifiedPostgresConnection } from "./postgresTls.ts";
 
 test("managed Supabase URL on Vercel still requires certificate verification", () => {
@@ -7,8 +8,9 @@ test("managed Supabase URL on Vercel still requires certificate verification", (
     "postgresql://runtime:secret@db.example.supabase.co:5432/postgres?sslmode=require"
   );
 
-  assert.equal(prepared.ssl.rejectUnauthorized, true);
-  assert.match(String(prepared.ssl.ca), /BEGIN CERTIFICATE/);
+  const ssl = prepared.ssl as ConnectionOptions;
+  assert.equal(ssl.rejectUnauthorized, true);
+  assert.match(String(ssl.ca), /BEGIN CERTIFICATE/);
   assert.equal(prepared.connectionString.includes("sslmode"), false);
 });
 
