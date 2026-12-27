@@ -551,6 +551,7 @@ export interface PurchaseLineInput {
   discountAmount?: number;
   taxPercent?: number;
   taxCreditable?: boolean;
+  taxComponents?: Array<{ ruleId: string; ratePercent?: number; taxCreditable?: boolean }>;
 }
 
 export interface ComputedPurchasePayload {
@@ -581,6 +582,7 @@ export function computePurchaseTotals(
     additionalCharges?: number;
     allocationBasis?: "quantity" | "value" | "equal";
     tcsIncludedInLandedCost?: boolean;
+    purchaseDate?: string;
   }
 ): ComputedPurchasePayload {
   if (!Array.isArray(rawLines) || rawLines.length === 0) {
@@ -596,7 +598,7 @@ export function computePurchaseTotals(
       ? Boolean(charges.tcsIncludedInLandedCost)
       : Boolean(state.settings.tcsIncludedInLandedCost);
 
-  const tcsAmount = round2(Math.max(0, Number(charges.tcsAmount) || 0));
+  const manualTcsAmount = round2(Math.max(0, Number(charges.tcsAmount) || 0));
   const freightAmount = round2(Math.max(0, Number(charges.freightAmount) || 0));
   const hamaliAmount = round2(Math.max(0, Number(charges.hamaliAmount) || 0));
   const otherExpenses = round2(Math.max(0, Number(charges.otherExpenses) || 0));
@@ -629,10 +631,35 @@ export function computePurchaseTotals(
     );
     const discountAmount = round2(Math.max(0, Math.min(grossBasic, Number(line.discountAmount) || 0)));
     const basicAmount = round2(Math.max(0, grossBasic - discountAmount));
-    const taxPercent = Math.max(0, Number(line.taxPercent) || 0);
-    const taxAmount = round2((basicAmount * taxPercent) / 100);
-    const taxCreditable = Boolean(line.taxCreditable);
-    const nonCreditableBase = round2(basicAmount + (taxCreditable ? 0 : taxAmount));
+    const selectedComponents = Array.isArray(line.taxComponents) ? line.taxComponents : [];
+    const taxComponents = selectedComponents.map((selection, componentIndex) => {
+      const rule = state.settings.taxRules.find(candidate => candidate.id === selection.ruleId);
+      if (!rule) throw new LiquorValidationError(`Tax component ${componentIndex + 1} on row ${index + 1} is no longer available. Refresh the purchase form and select it again.`);
+      if (!rule.appliesTo.includes("purchase")) throw new LiquorValidationError(`Tax rule '${rule.name}' is not configured for purchases.`);
+      const ratePercent = selection.ratePercent === undefined ? rule.ratePercent : Number(selection.ratePercent);
+      if (!Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 1000) throw new LiquorValidationError(`Tax rate for '${rule.name}' must be between 0 and 1000%.`);
+      const amount = round2(basicAmount * ratePercent / 100);
+      return {
+        ruleId: rule.id, name: rule.name, kind: rule.kind, ratePercent,
+        taxableBase: basicAmount, amount,
+        taxCreditable: selection.taxCreditable === true,
+        priceInclusive: rule.priceInclusive,
+        collectFromBuyer: rule.collectFromBuyer
+      };
+    });
+    const legacyTaxPercent = selectedComponents.length ? 0 : Math.max(0, Number(line.taxPercent) || 0);
+    const legacyTaxAmount = round2((basicAmount * legacyTaxPercent) / 100);
+    const taxAmount = round2(taxComponents.reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount);
+    const taxPercent = round2(taxComponents.reduce((sum, component) => sum + component.ratePercent, 0) + legacyTaxPercent);
+    const separatelyCollectedTaxAmount = round2(
+      taxComponents.filter(component => component.collectFromBuyer && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount
+    );
+    const nonCreditableTaxAmount = round2(
+      taxComponents.filter(component => !component.taxCreditable && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) +
+      (selectedComponents.length === 0 && !line.taxCreditable ? legacyTaxAmount : 0)
+    );
+    const taxCreditable = taxComponents.length > 0 ? taxComponents.every(component => component.taxCreditable) : Boolean(line.taxCreditable);
+    const nonCreditableBase = round2(basicAmount + nonCreditableTaxAmount);
 
     return {
       product,
@@ -646,6 +673,8 @@ export function computePurchaseTotals(
       taxPercent,
       taxAmount,
       taxCreditable,
+      taxComponents,
+      separatelyCollectedTaxAmount,
       basicAmount,
       nonCreditableBase
     };
@@ -658,6 +687,8 @@ export function computePurchaseTotals(
   });
   const totalWeight = weights.reduce((s, w) => s + w, 0) || 1;
 
+  const componentTcsAmount = round2(preliminary.reduce((sum, row) => sum + row.taxComponents.filter((component: any) => component.kind === "tcs").reduce((part: number, component: any) => part + component.amount, 0), 0));
+  const tcsAmount = round2(manualTcsAmount + componentTcsAmount);
   let expenseAllocatedSoFar = 0;
   let tcsAllocatedSoFar = 0;
 
@@ -679,7 +710,7 @@ export function computePurchaseTotals(
       (tcsIncludedInLandedCost ? allocatedTcs : 0)
     );
     const landedCostPerBottle = round2(landedCostTotal / row.totalBottles);
-    const lineTotal = round2(row.basicAmount + row.taxAmount);
+    const lineTotal = round2(row.basicAmount + row.separatelyCollectedTaxAmount);
 
     return {
       productId: row.product.id,
@@ -698,6 +729,7 @@ export function computePurchaseTotals(
       taxPercent: row.taxPercent,
       taxAmount: row.taxAmount,
       taxCreditable: row.taxCreditable,
+      taxComponents: row.taxComponents,
       basicAmount: row.basicAmount,
       allocatedExpense,
       allocatedTcs,
@@ -712,7 +744,8 @@ export function computePurchaseTotals(
   const basicAmount = round2(items.reduce((s, i) => s + i.basicAmount, 0));
   const discountTotal = round2(items.reduce((s, i) => s + i.discountAmount, 0));
   const taxTotal = round2(items.reduce((s, i) => s + i.taxAmount, 0));
-  const totalPurchaseAmount = round2(basicAmount + taxTotal + tcsAmount + totalAllocableExpense);
+  const separatelyCollectedTaxTotal = round2(preliminary.reduce((sum, row) => sum + row.separatelyCollectedTaxAmount, 0));
+  const totalPurchaseAmount = round2(basicAmount + separatelyCollectedTaxTotal + manualTcsAmount + totalAllocableExpense);
 
   return {
     items,
