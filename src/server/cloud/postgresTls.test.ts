@@ -19,8 +19,9 @@ test("TLS mode query parameters cannot override verified TLS settings", () => {
     "postgresql://runtime:secret@aws-1-ap-south-1.pooler.supabase.com:5432/billing?sslmode=verify-full&sslrootcert=%2Ftmp%2Fcustom-ca.pem"
   );
 
-  assert.equal(prepared.ssl.rejectUnauthorized, true);
-  assert.match(String(prepared.ssl.ca), /BEGIN CERTIFICATE/);
+  const ssl = prepared.ssl as ConnectionOptions;
+  assert.equal(ssl.rejectUnauthorized, true);
+  assert.match(String(ssl.ca), /BEGIN CERTIFICATE/);
   assert.equal(prepared.connectionString.includes("sslmode"), false);
   assert.equal(prepared.connectionString.includes("sslrootcert"), false);
 });
