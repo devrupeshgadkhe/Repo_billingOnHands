@@ -26,6 +26,8 @@ import {
 
 interface EnrollmentStatusMeta {
   cloudDatabaseConfigured: boolean;
+  cloudOnly?: boolean;
+  requiresDeveloperEnvSetup?: boolean;
   envDevConfigured: boolean;
   envPasscodeConfigured: boolean;
   adminClaimed: boolean;
@@ -440,13 +442,17 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
               <span>
                 {statusMeta.cloudDatabaseConfigured
                   ? "Multi-Device Cloud Registry Active (PostgreSQL)"
-                  : "Local Registry Mode (CLOUD_DATABASE_URL not set)"}
+                  : statusMeta.cloudOnly
+                    ? "Developer Control Database Not Configured (BOH_CONTROL_DATABASE_URL)"
+                    : "Local Registry Mode (CLOUD_DATABASE_URL not set)"}
               </span>
             </div>
             <p className="text-[11px] mt-1 opacity-90">
               {statusMeta.cloudDatabaseConfigured
                 ? "Sign in with your Developer credentials from any device to enroll customers, issue Activation Keys, and manage Cloud/Local plans."
-                : "Enroll customers and issue signed Activation Keys locally. Store owners cannot access or change plan modes."}
+                : statusMeta.cloudOnly
+                  ? "Connect the private Developer Control Database using BOH_CONTROL_DATABASE_URL. Do not use the customer runtime database credentials for this privileged connection."
+                  : "Enroll customers and issue signed Activation Keys locally. Store owners cannot access or change plan modes."}
             </p>
           </div>
 
@@ -457,7 +463,12 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
             </div>
           )}
 
-          {statusMeta.requiresFirstRunClaim ? (
+          {statusMeta.requiresDeveloperEnvSetup ? (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 space-y-2">
+              <strong>Developer credentials need secure setup.</strong>
+              <p>This is the private Pradipayan company portal. Configure BOH_DEV_USERNAME and BOH_DEV_PASSWORD in the Vercel environment, and BOH_CONTROL_DATABASE_URL with the dedicated privileged control-database connection. The cloud portal will not save its only administrator password in temporary serverless storage.</p>
+            </div>
+          ) : statusMeta.requiresFirstRunClaim ? (
             <form onSubmit={handleClaimAdmin} className="space-y-4">
               <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-950">
                 <strong>First-Time Developer Setup:</strong> Create your Developer Super-Admin username & password. Store owners cannot bypass or access this portal.
@@ -581,19 +592,21 @@ export default function CloudEnrollment({ onBackToLogin }: CloudEnrollmentProps)
             <UserPlus className="w-3.5 h-3.5" />
             Customers & Licenses
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("instance");
-              void loadLocalInstance();
-            }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 ${
-              activeTab === "instance" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            This Instance Control
-          </button>
+          {!statusMeta.cloudOnly && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("instance");
+                void loadLocalInstance();
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 ${
+                activeTab === "instance" ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              This Instance Control
+            </button>
+          )}
           <span className={`px-3 py-1 rounded-lg text-[11px] font-bold border ${
             statusMeta.cloudDatabaseConfigured
               ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-300"
