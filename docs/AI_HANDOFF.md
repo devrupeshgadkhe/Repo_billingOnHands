@@ -10,10 +10,11 @@ The user is actively using Liquor Shop Operations and reported that automatic AI
 - The actual gap was the isolated Liquor Shop purchase workflow: `LiquorPurchasesView` did not import or open the existing invoice scanner modal.
 
 ## Restoration batch
-- Code commit: `48dff15e6ac48c1a0d5589f6e8d660e82e41ed43` — `feat(liquor): restore purchase Smart Scan entry point`.
+- Code commits: `48dff15e6ac48c1a0d5589f6e8d660e82e41ed43` — Liquor Purchase Smart Scan entry point; `5bee43fd8a998c45a886cd1d31fbf04b978d4f56` — consistent **Smart Scan** label in the general Sales/Purchase invoice screen (that screen already had the quota-gated scanner integration).
 - `LiquorPurchasesView` now checks the existing quota-status endpoint and only shows **Smart Scan** when Gemini scanning is available.
 - Existing invoice upload/review/camera flow is reused. On confirmation, supplier is matched by GSTIN/name, invoice number/date are filled, and extracted lines are matched to Liquor Shop products. Case/bottle quantities and rates populate the editable draft.
 - GST is attached only when an enabled purchase GST rule matches the product scope, rate and invoice date. Unmatched products or unconfigured taxes are flagged for manual review. The scan never posts a bill automatically.
+- General `InvoicingView` already had the existing quota-gated scan workflow for both Sales and Purchase; its visible button was labelled “Scan Bill”. Commit `5bee43fd8a998c45a886cd1d31fbf04b978d4f56` now labels it **Smart Scan** consistently.
 - No Gemini backend, secrets, production DB, migrations, customer records, or deployment were changed.
 
 ## Verification state
