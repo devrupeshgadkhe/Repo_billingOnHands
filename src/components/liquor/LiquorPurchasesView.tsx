@@ -154,7 +154,7 @@ export default function LiquorPurchasesView({
         ...selection,
         name: rule!.name,
         kind: rule!.kind,
-        amount: Number((taxable * selection.ratePercent / 100).toFixed(2)),
+        amount: Number((rule!.priceInclusive ? taxable * selection.ratePercent / (100 + selection.ratePercent || 1) : taxable * selection.ratePercent / 100).toFixed(2)),
         priceInclusive: rule!.priceInclusive,
         collectFromBuyer: rule!.collectFromBuyer
       }));
