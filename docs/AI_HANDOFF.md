@@ -1,3 +1,36 @@
+# Current handoff — Internal Cloud Developer Portal routing and provisioning (2026-12-27)
+
+## User's confirmed product boundary
+- Exactly one internal Pradipayan Software Solutions Developer/Super-Admin Portal. It is company-only and is not a customer registration or customer-facing portal.
+- Developer creates multiple Businesses/Tenants and their Owner accounts. Each customer receives only their own Business login; the Owner creates separate Employee accounts and permissions.
+- Keep all existing business modes and tenant isolation intact. Never re-enable the legacy Vercel JSON workspace bridge.
+
+## Implemented on `main`
+- Mounted the existing Developer Enrollment router into the dedicated Cloud Express app at `/api/enrollment` and `/api/developer`; routed those paths through the Vercel Cloud handler instead of the legacy-workspace 503 path.
+- Cloud mode now uses a separate server-only `BOH_CONTROL_DATABASE_URL` for privileged platform-admin, owner provisioning, tenant/shop membership and developer-registry operations. It does not grant additional privileges to `billing_app_runtime` or reuse the customer runtime DB credential.
+- Cloud mode does not use `/tmp` as a persistent Developer credential or enrollment store. First Developer Super-Admin bootstrap is an atomic PostgreSQL insert protected by a transaction advisory lock; password must be at least 12 characters.
+- Cloud mode hides local-instance controls and rejects ephemeral first-run admin claims when the control database is missing. Business create/list/update operations fail closed without the control DB or registry tables.
+- Developer registry persistence/query errors now surface instead of being silently ignored.
+- New Owner identity creation no longer reuses an existing username/email account for a different tenant; unique conflicts return HTTP 409.
+- UI now explains the required private control-database setup and only offers the persistent first-admin claim when the control DB is configured.
+
+## Verified source / CI / deployment
+- Application changes are on `devrupeshgadkhe/Repo_billingOnHands`, `main`; code fix commit `03093f7ac2ea3d2ce9cac89b27b1b4c1b31298f4`; automated version commit `173b39de457cc65470a61380bbc1e01534f875c3` (v1.1.314).
+- Cloud Frontend Validation run `52109652809`: SUCCESS, including TypeScript, Developer session tests, Cloud API tests, production builds, Vercel/Cloud bundles, and Cloud browser E2E.
+- Cloud Authentication PostgreSQL Integration run `52109652754`: SUCCESS on PostgreSQL 15, 16 and 17.
+- Windows Electron run `52109622903`: TypeScript and Web/API build passed; Windows packaging/release step was still in progress at this handoff. Do not claim Windows installer/SQLite smoke/release upload success until the run finishes.
+- Vercel project `billing-on-hands-cloud` production deployment for commit `173b39d` reached READY and aliases the existing production domain. No manual deployment action was initiated; Git integration deployed the main push.
+
+## Remaining external configuration blocker
+- Read the Vercel Production environment-variable names only (secret values were not read). Existing keys include `CLOUD_DATABASE_URL`, `DATABASE_URL`, `BOH_STORAGE_MODE`, `CLOUD_ALLOWED_ORIGINS`, and `CLOUD_TRUST_PROXY_HOPS`. `BOH_CONTROL_DATABASE_URL` is not present.
+- Add `BOH_CONTROL_DATABASE_URL` as a Vercel **server-only Secret** using a dedicated privileged Supabase/PostgreSQL control-plane connection (not the `billing_app_runtime` connection). Do not expose it with `NEXT_PUBLIC_` or `VITE_`. Once configured, `/cloud.html?view=enroll` will show the persistent first-time Developer Super-Admin setup form; choose a password of at least 12 characters.
+- No Vercel secrets, Supabase data, production schema, migrations, customer data, or production database permissions were changed in this batch.
+
+## Not yet implemented / next development work
+- The required 30-day trial still needs to start at the Owner's first successful login (not tenant creation), with server-side entitlement enforcement, business lock screen after expiry, and Developer-only unlock/control.
+- Verify complete Owner → Employee creation/role permissions and tenant isolation end-to-end after first Business provisioning.
+- Do not mark the Developer Portal/Business onboarding end-to-end complete until the control DB secret is configured and a real test Business + Owner login have been verified.
+---
 # CURRENT HANDOFF — Smart Scan restoration (2026-12-27)
 
 ## Active user requirement
