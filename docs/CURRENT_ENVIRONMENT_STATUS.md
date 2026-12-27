@@ -83,3 +83,12 @@
 - Windows Electron run `52098703325`: SUCCESS; `build-windows` completed successfully. This verifies the CI packaging workflow for the purchase-side source, not production deployment or live Electron installation on a customer device.
 - Sales-tax audit findings: Cloud Counter Sale currently posts quantity × unit-rate totals without sale-tax inputs/snapshots. Cloud Wholesale Sale currently writes invoice-line tax_amount as zero and uses untaxed subtotal for invoice total and party ledger. CloudOperations exposes tax rows only for Purchase Inward. Sales-side implementation remains outstanding.
 - No Supabase production migration/customer-data write or Vercel deployment was performed in this audit. The production deployment SHA and `/health/ready` result documented above are unchanged; do not infer Cloud DB readiness from CI success.
+
+
+## Smart Scan restoration — 2026-12-27 (CI pending; not a production deployment)
+
+- The original Gemini invoice-scanning backend and reusable UI components are present in the repository. Liquor Shop's dedicated Purchase Entry screen was missing the UI integration.
+- Restored a quota-gated **Smart Scan** entrypoint in LiquorPurchasesView via commit 48dff15e6ac48c1a0d5589f6e8d660e82e41ed43. Reuses existing /api/ai/quota-status and InvoiceUploadModal review/camera workflow.
+- Scanned supplier, invoice number/date, product matches, case/bottle quantity, rate and discount populate the draft only. User review is mandatory before posting. GST is mapped only to an exact active configured purchase rule; uncertain mappings are flagged.
+- CI runs: Cloud Frontend Validation 52104168107 queued; Windows Electron 52104168169 in progress at last observation. No local build/tests executed. Do not infer CI success, production deployment, or live scanner quota availability.
+- No production DB, Supabase schema, customer data, secrets or Vercel deployment changed.
