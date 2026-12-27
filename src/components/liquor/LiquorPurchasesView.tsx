@@ -58,6 +58,7 @@ interface DraftPurchaseLine {
   discountAmount: number;
   taxPercent: number;
   taxCreditable: boolean;
+  taxComponents: Array<{ ruleId: string; ratePercent: number; taxCreditable: boolean }>;
 }
 
 const emptyLine = (products: LiquorProduct[]): DraftPurchaseLine => {
@@ -70,7 +71,8 @@ const emptyLine = (products: LiquorProduct[]): DraftPurchaseLine => {
     purchaseRate: first ? Number((first.purchasePricePerBottle * first.bottlesPerCase).toFixed(2)) : 0,
     discountAmount: 0,
     taxPercent: 0,
-    taxCreditable: false
+    taxCreditable: false,
+    taxComponents: []
   };
 };
 
@@ -141,8 +143,25 @@ export default function LiquorPurchasesView({
       const lineGross = Number((totalBottles * effectiveBottleRate).toFixed(2));
       const discount = Math.min(lineGross, Math.max(0, Number(row.discountAmount) || 0));
       const taxable = Number((lineGross - discount).toFixed(2));
-      const taxAmount = Number(((taxable * (Number(row.taxPercent) || 0)) / 100).toFixed(2));
-      const lineNetAmount = Number((taxable + taxAmount).toFixed(2));
+      const selectedTaxes = row.taxComponents.map(selection => ({
+        selection,
+        rule: settings.taxRules.find(rule => rule.id === selection.ruleId)
+      })).filter(entry => Boolean(entry.rule));
+      const legacyTaxAmount = row.taxComponents.length === 0
+        ? Number(((taxable * (Number(row.taxPercent) || 0)) / 100).toFixed(2))
+        : 0;
+      const taxComponents = selectedTaxes.map(({ selection, rule }) => ({
+        ...selection,
+        name: rule!.name,
+        kind: rule!.kind,
+        amount: Number((taxable * selection.ratePercent / 100).toFixed(2)),
+        priceInclusive: rule!.priceInclusive,
+        collectFromBuyer: rule!.collectFromBuyer
+      }));
+      const taxAmount = Number((taxComponents.reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount).toFixed(2));
+      const separatelyCollectedTaxAmount = Number((taxComponents.filter(component => component.collectFromBuyer && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount).toFixed(2));
+      const nonCreditableTaxAmount = Number((taxComponents.filter(component => !component.taxCreditable && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) + (row.taxComponents.length === 0 && !row.taxCreditable ? legacyTaxAmount : 0)).toFixed(2));
+      const lineNetAmount = Number((taxable + separatelyCollectedTaxAmount).toFixed(2));
       return {
         ...row,
         prod,
@@ -152,7 +171,10 @@ export default function LiquorPurchasesView({
         lineGross,
         discount,
         taxable,
+        taxComponents,
         taxAmount,
+        separatelyCollectedTaxAmount,
+        nonCreditableTaxAmount,
         lineNetAmount
       };
     });
@@ -197,7 +219,7 @@ export default function LiquorPurchasesView({
             ? l.lineNetAmount
             : 1;
       const alloc = basisSum > 0 ? Number(((pool * weight) / basisSum).toFixed(2)) : 0;
-      const costBase = l.taxCreditable ? l.taxable : l.lineNetAmount;
+      const costBase = Number((l.taxable + l.nonCreditableTaxAmount).toFixed(2));
       const landedTotal = Number((costBase + alloc).toFixed(2));
       const landedPerBtl = l.totalBottles > 0 ? Number((landedTotal / l.totalBottles).toFixed(2)) : 0;
       return { ...l, alloc, landedTotal, landedPerBtl };
@@ -723,19 +745,56 @@ export default function LiquorPurchasesView({
                           className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-right font-mono"
                         />
                       </td>
-                      <td className="py-2 px-2">
-                        <input
-                          type="number"
-                          step="0.01"
-                          min={0}
-                          value={row.taxPercent}
-                          onChange={e => {
-                            const next = [...lines];
-                            next[idx] = { ...next[idx], taxPercent: Math.max(0, Number(e.target.value) || 0) };
-                            setLines(next);
-                          }}
-                          className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-right font-mono"
-                        />
+                      <td className="py-2 px-2 min-w-[190px]">
+                        <details className="relative">
+                          <summary className="cursor-pointer rounded-lg border border-slate-300 px-2 py-1.5 text-center font-semibold bg-white">
+                            Taxes ({row.taxComponents.length})
+                          </summary>
+                          <div className="absolute z-20 right-0 top-full mt-1 w-72 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-xl space-y-2">
+                            {settings.taxRules.filter(rule => rule.appliesTo.includes("purchase")).map(rule => {
+                              const selected = row.taxComponents.find(component => component.ruleId === rule.id);
+                              return (
+                                <div key={rule.id} className="flex items-center gap-2 border-b border-slate-100 pb-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(selected)}
+                                    aria-label={`Apply ${rule.name} to line ${idx + 1}`}
+                                    onChange={e => {
+                                      const next = [...lines];
+                                      const taxComponents = e.target.checked
+                                        ? [...next[idx].taxComponents, { ruleId: rule.id, ratePercent: rule.ratePercent, taxCreditable: false }]
+                                        : next[idx].taxComponents.filter(component => component.ruleId !== rule.id);
+                                      next[idx] = { ...next[idx], taxComponents };
+                                      setLines(next);
+                                    }}
+                                  />
+                                  <span className="flex-1 text-[11px] font-semibold">{rule.name}</span>
+                                  {selected && (
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={1000}
+                                      step="0.01"
+                                      aria-label={`${rule.name} rate for line ${idx + 1}`}
+                                      value={selected.ratePercent}
+                                      onChange={e => {
+                                        const next = [...lines];
+                                        next[idx] = { ...next[idx], taxComponents: next[idx].taxComponents.map(component => component.ruleId === rule.id ? { ...component, ratePercent: Math.max(0, Math.min(1000, Number(e.target.value) || 0)) } : component) };
+                                        setLines(next);
+                                      }}
+                                      className="w-20 rounded border border-slate-300 px-1.5 py-1 text-right font-mono"
+                                    />
+                                  )}
+                                  {selected && <span className="text-[10px] text-slate-500">%</span>}
+                                </div>
+                              );
+                            })}
+                            {settings.taxRules.filter(rule => rule.appliesTo.includes("purchase")).length === 0 && (
+                              <p className="text-[11px] text-slate-500">Add VAT, GST, TCS, Excise or Custom Tax in Liquor Settings first.</p>
+                            )}
+                            <p className="text-[10px] text-slate-500">Rates can be changed for this bill without changing the Tax Master.</p>
+                          </div>
+                        </details>
                       </td>
                       <td className="py-2 px-2 text-right font-mono font-semibold text-emerald-700">
                         {formatMoney(row.landedPerBtl)}
