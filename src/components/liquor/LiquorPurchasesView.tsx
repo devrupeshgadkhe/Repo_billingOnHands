@@ -183,6 +183,8 @@ export default function LiquorPurchasesView({
     const basicAmount = Number(computedLines.reduce((s, l) => s + l.lineGross, 0).toFixed(2));
     const discountTotal = Number(computedLines.reduce((s, l) => s + l.discount, 0).toFixed(2));
     const taxTotal = Number(computedLines.reduce((s, l) => s + l.taxAmount, 0).toFixed(2));
+    const componentTcsAmount = Number(computedLines.reduce((sum, line) => sum + line.taxComponents.filter(component => component.kind === "tcs").reduce((part, component) => part + component.amount, 0), 0).toFixed(2));
+    const totalTcsAmount = Number(((Number(tcsAmount) || 0) + componentTcsAmount).toFixed(2));
     const netProductAmount = Number(computedLines.reduce((s, l) => s + l.lineNetAmount, 0).toFixed(2));
     const pool = Number(
       (
@@ -190,7 +192,7 @@ export default function LiquorPurchasesView({
         (Number(hamaliAmount) || 0) +
         (Number(otherExpenses) || 0) +
         (Number(additionalCharges) || 0) +
-        (tcsIncluded ? Number(tcsAmount) || 0 : 0)
+        (tcsIncluded ? totalTcsAmount : 0)
       ).toFixed(2)
     );
     const totalPurchaseAmount = Number(
@@ -231,6 +233,7 @@ export default function LiquorPurchasesView({
       basicAmount,
       discountTotal,
       taxTotal,
+      totalTcsAmount,
       totalPurchaseAmount
     };
   }, [lines, products, settings.taxRules, tcsAmount, freightAmount, hamaliAmount, otherExpenses, additionalCharges, allocationBasis, tcsIncluded]);
@@ -897,7 +900,7 @@ export default function LiquorPurchasesView({
                 <div className="flex justify-between text-slate-600"><span>Discount:</span><span>-{formatMoney(preview.discountTotal)}</span></div>
                 <div className="flex justify-between text-slate-600"><span>Tax Amount:</span><span>{formatMoney(preview.taxTotal)}</span></div>
                 <div className="flex justify-between text-slate-600"><span>Freight + Hamali + Other:</span><span>{formatMoney(freightAmount + hamaliAmount + otherExpenses + additionalCharges)}</span></div>
-                <div className="flex justify-between text-amber-800"><span>TCS Amount:</span><span>{formatMoney(tcsAmount)}</span></div>
+                <div className="flex justify-between text-amber-800"><span>TCS Amount:</span><span>{formatMoney(preview.totalTcsAmount)}</span></div>
                 <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-black text-slate-900">
                   <span>Final Total:</span><span>{formatMoney(preview.totalPurchaseAmount)}</span>
                 </div>
