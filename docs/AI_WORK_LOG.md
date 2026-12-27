@@ -529,3 +529,15 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - No sales implementation was committed in this audit; no production database, migration or customer data was changed. The Wine Shop tax module is therefore NOT complete.
 - Next work must integrate a shared, server-validated sale tax engine into Cloud and Local counter/wholesale sales; persist immutable line-level component snapshots; collect TCS correctly with evidence-backed Form 127 exception; update invoice/receipt print, sale returns, reports and daily close; and audit classic Wine Shop POS parity. Inspect PostgreSQL and SQLite schema/migrations first; add migration(s) only when necessary, never apply to production without approval. Keep rates/customer prices editable and avoid unverified statutory rates.
 - Legal TCS note: section 394 rate is 2% from 2026-04-01; Form 127 exception is only for qualifying manufacturing/processing/production/power-generation use, not ordinary personal retail. This corrects older contradictory text above.
+
+
+## 2026-12-27 — Wine Shop sales-tax audit and CI reconciliation
+
+- Rechecked live `main` in the original repository only. Purchase-side multi-tax work remains the latest application code at `0ef2a833bb1a62c6dae494f0aa1c537731a8696d`; no sales-tax source code was changed in this audit.
+- Confirmed Cloud Counter Sale currently accepts no tax fields, calculates cash/UPI/card/other totals from quantity × rate only, and stores no tax component breakdown in its response/audit snapshot.
+- Confirmed Cloud Wholesale Sale currently accepts no tax fields, sets invoice header total equal to untaxed subtotal, writes invoice-line `tax_amount=0`, and posts the untaxed subtotal to the party ledger. Existing invoice-line `extra_snapshot` contains rate metadata only.
+- Confirmed CloudOperations exposes multiple tax/charge rows for Purchase Inward only; Counter and Wholesale forms do not include sale-tax rows in their payloads.
+- This is an audit finding, not an implementation completion. Counter-sale schema, classic/local Wine Shop POS, print templates, reports and daily-close aggregations still require inspection before deciding the safe persistence design. No migration was added or applied.
+- CI reconciliation: Cloud Frontend Validation `52098703324` SUCCESS; Cloud Authentication PostgreSQL Integration `52098703310` SUCCESS on PostgreSQL 15/16/17; Windows Electron `52098703325` SUCCESS (the previous note's PENDING status is superseded).
+- No production DB/customer data, Supabase schema, Vercel deployment or secrets were changed. Production readiness remains as documented in `CURRENT_ENVIRONMENT_STATUS.md`.
+- Next: implement configurable tax calculation and immutable component snapshots across counter/wholesale sales, Form 127 evidence checks, invoice/receipt printouts, returns, tax reports and daily closing; then verify Cloud/Local parity and all relevant CI.
