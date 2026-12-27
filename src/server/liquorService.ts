@@ -668,7 +668,7 @@ export function computePurchaseTotals(
       taxComponents.filter(component => component.collectFromBuyer && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) + legacyTaxAmount
     );
     const nonCreditableTaxAmount = round2(
-      taxComponents.filter(component => !component.taxCreditable && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) +
+      taxComponents.filter(component => component.kind !== "tcs" && !component.taxCreditable && !component.priceInclusive).reduce((sum, component) => sum + component.amount, 0) +
       (selectedComponents.length === 0 && !line.taxCreditable ? legacyTaxAmount : 0)
     );
     const taxCreditable = taxComponents.length > 0 ? taxComponents.every(component => component.taxCreditable) : Boolean(line.taxCreditable);
