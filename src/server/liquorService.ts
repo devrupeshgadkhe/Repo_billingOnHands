@@ -18,6 +18,7 @@ import {
   LiquorRateOverrideLog,
   LiquorReturn,
   LiquorSettings,
+  LiquorTaxRule,
   LiquorShopState,
   LiquorStockMovement,
   LiquorSupplier,
@@ -61,7 +62,17 @@ export function formatCasesAndBottles(totalBottles: number, bottlesPerCase: numb
 export function createDefaultLiquorSettings(exciseLicenseNo = ""): LiquorSettings {
   return {
     exciseLicenseNo,
-    taxRules: [],
+    taxRules: ([
+      ["tax_vat", "VAT", "vat"],
+      ["tax_gst", "GST", "gst"],
+      ["tax_tcs", "TCS", "tcs"],
+      ["tax_excise", "Excise Duty", "excise"],
+      ["tax_other", "Other Tax", "other"]
+    ] as const).map(([id, name, kind]) => ({
+      id, name, kind, ratePercent: 0, productTypes: [],
+      appliesTo: ["purchase", "wholesale_sale", "counter_sale"] as LiquorTaxRule["appliesTo"],
+      effectiveFrom: "1900-01-01", enabled: false, priceInclusive: false, collectFromBuyer: true
+    })),
     defaultClosingTime: "22:00",
     expenseAllocationBasis: "quantity",
     tcsIncludedInLandedCost: false,
@@ -101,7 +112,7 @@ export function normalizeLiquorShopState(raw: any, fallbackExciseLicense = ""): 
   const s = raw.settings || {};
   const settings: LiquorSettings = {
     exciseLicenseNo: String(s.exciseLicenseNo ?? defaults.exciseLicenseNo ?? ""),
-    taxRules: Array.isArray(s.taxRules) ? s.taxRules
+    taxRules: Array.isArray(s.taxRules) && s.taxRules.length > 0 ? s.taxRules
       .filter((r: any) => r && typeof r === "object" && typeof r.id === "string" && typeof r.name === "string")
       .map((r: any) => ({
         id: String(r.id),
