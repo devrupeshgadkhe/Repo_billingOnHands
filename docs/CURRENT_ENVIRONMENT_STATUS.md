@@ -92,3 +92,9 @@
 - Scanned supplier, invoice number/date, product matches, case/bottle quantity, rate and discount populate the draft only. User review is mandatory before posting. GST is mapped only to an exact active configured purchase rule; uncertain mappings are flagged.
 - CI runs: Cloud Frontend Validation 52104168107 queued; Windows Electron 52104168169 in progress at last observation. No local build/tests executed. Do not infer CI success, production deployment, or live scanner quota availability.
 - No production DB, Supabase schema, customer data, secrets or Vercel deployment changed.
+
+
+## Smart Scan naming parity — 2026-12-27
+
+- Standard Sales and Purchase invoice screens already used the quota-gated AI invoice scanner; the visible action was named “Scan Bill”. Commit 5bee43fd8a998c45a886cd1d31fbf04b978d4f56 changes the action/tooltip to “Smart Scan”.
+- Dedicated Liquor Shop Purchase Entry integration is in 48dff15e6ac48c1a0d5589f6e8d660e82e41ed43. CI still pending/in progress at last inspection; no local test/build or production deployment verification.
