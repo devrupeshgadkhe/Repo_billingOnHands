@@ -248,6 +248,10 @@ export async function vercelHandler(req: VercelNodeRequest, res: ServerResponse)
   const isDefinitelyCloudRoute =
     pathname === "/api/auth/csrf" ||
     pathname === "/api/auth/logout" ||
+    pathname.startsWith("/api/enrollment/") ||
+    pathname === "/api/enrollment" ||
+    pathname.startsWith("/api/developer/") ||
+    pathname === "/api/developer" ||
     pathname.startsWith("/api/context/") ||
     pathname === "/api/context" ||
     pathname.startsWith("/api/v2/") ||
