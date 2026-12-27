@@ -14,7 +14,7 @@ test("managed Supabase URL on Vercel still requires certificate verification", (
 
 test("TLS mode query parameters cannot override verified TLS settings", () => {
   const prepared = prepareVerifiedPostgresConnection(
-    "postgresql://runtime:secret@db.example.test:5432/billing?sslmode=verify-full&sslrootcert=%2Ftmp%2Fcustom-ca.pem"
+    "postgresql://runtime:secret@aws-1-ap-south-1.pooler.supabase.com:5432/billing?sslmode=verify-full&sslrootcert=%2Ftmp%2Fcustom-ca.pem"
   );
 
   assert.equal(prepared.ssl.rejectUnauthorized, true);
