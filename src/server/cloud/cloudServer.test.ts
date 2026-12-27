@@ -149,9 +149,14 @@ test("cloud app exposes the internal developer portal without enabling local-ins
 
     const status = await fetch(baseUrl + "/api/enrollment/status");
     assert.equal(status.status, 200);
-    const statusBody = await status.json() as { cloudDatabaseConfigured?: boolean; requiresFirstRunClaim?: boolean };
+    const statusBody = await status.json() as {
+      cloudDatabaseConfigured?: boolean;
+      requiresFirstRunClaim?: boolean;
+      requiresDeveloperEnvSetup?: boolean;
+    };
     assert.equal(statusBody.cloudDatabaseConfigured, false);
-    assert.equal(statusBody.requiresFirstRunClaim, true);
+    assert.equal(statusBody.requiresFirstRunClaim, false, "Cloud must never offer an ephemeral first-run claim");
+    assert.equal(statusBody.requiresDeveloperEnvSetup, true);
 
     const claim = await fetch(baseUrl + "/api/enrollment/claim-admin", {
       method: "POST",
