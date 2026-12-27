@@ -803,7 +803,6 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
           const userResult = await pgPool.query<{ id: string }>(
             "INSERT INTO public.app_users(email, username, password_hash, display_name, status) " +
               "VALUES ($1, $2, $3, $4, 'active') " +
-              "ON CONFLICT (username_normalized) DO UPDATE SET display_name = EXCLUDED.display_name, status = 'active' " +
               "RETURNING id",
             [ownerEmail || null, ownerUsername, argonHash, ownerName || customerName]
           );
@@ -839,6 +838,10 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
         record.activationToken = buildRecordActivationToken(record);
         await persistRemoteDeveloperRegistry(pgPool, record, record.activationToken, actor);
       } catch (err: unknown) {
+        if (err && typeof err === "object" && (err as { code?: string }).code === "23505") {
+          res.status(409).json({ error: "Owner username or email is already assigned to another account. Use a new owner identity." });
+          return;
+        }
         const reason = err instanceof Error ? err.message : "Cloud database provisioning error.";
         res.status(502).json({
           error: `Cloud database provisioning failed: ${reason}`
@@ -995,7 +998,6 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
           const userResult = await pgPool.query<{ id: string }>(
             "INSERT INTO public.app_users(email, username, password_hash, display_name, status) " +
               "VALUES ($1, $2, $3, $4, 'active') " +
-              "ON CONFLICT (username_normalized) DO UPDATE SET display_name = EXCLUDED.display_name, status = 'active' " +
               "RETURNING id",
             [current.ownerEmail || null, current.ownerUsername, await hashCloudPassword(randomBytes(16).toString("hex")), current.ownerName]
           );
@@ -1024,6 +1026,10 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
         updated.activationToken = buildRecordActivationToken(updated);
         await persistRemoteDeveloperRegistry(pgPool, updated, updated.activationToken, actor);
       } catch (err: unknown) {
+        if (err && typeof err === "object" && (err as { code?: string }).code === "23505") {
+          res.status(409).json({ error: "Owner username or email is already assigned to another account." });
+          return;
+        }
         const msg = err instanceof Error ? err.message : "Failed to update cloud subscription.";
         res.status(502).json({ error: msg });
         return;
