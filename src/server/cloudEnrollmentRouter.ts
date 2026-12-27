@@ -316,9 +316,8 @@ async function persistRemoteDeveloperRegistry(
       ]
     );
   } catch (err) {
-    if (!isPgMissingRelation(err)) {
-      console.warn("[DeveloperPortal] Unable to sync developer registry tables:", err instanceof Error ? err.message : err);
-    }
+    console.error("[DeveloperPortal] Unable to persist developer registry:", err instanceof Error ? err.message : err);
+    throw err;
   }
 }
 
@@ -671,8 +670,10 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
           mergedByClient.set(mapped.clientId, mapped);
         }
       } catch (err) {
-        if (!isPgMissingRelation(err)) {
-          console.warn("[DeveloperPortal] Registry query error:", err instanceof Error ? err.message : err);
+        console.error("[DeveloperPortal] Registry query failed:", err instanceof Error ? err.message : err);
+        if (deps.cloudOnly) {
+          res.status(503).json({ error: "Developer registry is unavailable. Verify the control database connection and migrations." });
+          return;
         }
       } finally {
         await pgPool.end().catch(() => {});
@@ -745,7 +746,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     }
 
     const dbDir = deps.getDbDir();
-    const existing = readEnrollments(dbDir);
+    const existing = deps.cloudOnly ? [] : readEnrollments(dbDir);
     const clientId = customClientId || generateClientId();
     if (existing.some(c => c.clientId.toLowerCase() === clientId.toLowerCase())) {
       res.status(409).json({ error: `Client ID "${clientId}" is already enrolled.` });
@@ -847,8 +848,10 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     }
 
     record.activationToken = buildRecordActivationToken(record);
-    existing.unshift(record);
-    writeEnrollments(dbDir, existing);
+    if (!deps.cloudOnly) {
+      existing.unshift(record);
+      writeEnrollments(dbDir, existing);
+    }
 
     res.status(201).json({
       customer: sanitizeEnrollmentForResponse(record)
