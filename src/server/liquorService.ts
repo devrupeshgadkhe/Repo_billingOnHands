@@ -110,8 +110,8 @@ export function normalizeLiquorShopState(raw: any, fallbackExciseLicense = ""): 
         ratePercent: Number.isFinite(Number(r.ratePercent)) ? Math.max(0, Math.min(1000, Number(r.ratePercent))) : 0,
         productTypes: Array.isArray(r.productTypes) ? r.productTypes.filter((v: unknown) => typeof v === "string").map((v: string) => v.trim()).filter(Boolean).slice(0, 30) : [],
         appliesTo: Array.isArray(r.appliesTo) ? r.appliesTo.filter((v: unknown): v is "purchase" | "wholesale_sale" | "counter_sale" => ["purchase", "wholesale_sale", "counter_sale"].includes(String(v))) : [],
-        effectiveFrom: /^\\d{4}-\\d{2}-\\d{2}$/.test(String(r.effectiveFrom || "")) ? String(r.effectiveFrom) : "1900-01-01",
-        ...( /^\\d{4}-\\d{2}-\\d{2}$/.test(String(r.effectiveTo || "")) ? { effectiveTo: String(r.effectiveTo) } : {}),
+        effectiveFrom: /^\d{4}-\d{2}-\d{2}$/.test(String(r.effectiveFrom || "")) ? String(r.effectiveFrom) : "1900-01-01",
+        ...( /^\d{4}-\d{2}-\d{2}$/.test(String(r.effectiveTo || "")) ? { effectiveTo: String(r.effectiveTo) } : {}),
         enabled: r.enabled === true,
         priceInclusive: r.priceInclusive === true,
         collectFromBuyer: r.collectFromBuyer === true
@@ -531,7 +531,7 @@ export function appendAuditLog(
 export function nextDocNumber(prefix: string, existingNumbers: string[]): string {
   const year = new Date().getFullYear();
   let maxSeq = 0;
-  const rx = new RegExp(`^${prefix}-${year}-(\\d+)$`);
+  const rx = new RegExp(`^${prefix}-${year}-(\d+)$`);
   for (const num of existingNumbers) {
     const m = rx.exec(String(num || ""));
     if (m) {

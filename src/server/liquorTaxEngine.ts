@@ -34,7 +34,7 @@ export function calculateLiquorTaxBreakdown(
   context: LiquorTaxContext
 ): LiquorTaxBreakdown {
   if (!Number.isFinite(baseAmount) || baseAmount < 0) throw new RangeError("Tax base must be a finite non-negative amount.");
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(context.date)) throw new TypeError("Tax calculation date must use YYYY-MM-DD.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(context.date)) throw new TypeError("Tax calculation date must use YYYY-MM-DD.");
   const normalizedType = context.productType.trim().toLowerCase();
   const result: LiquorTaxBreakdown = {
     lines: [], totalTax: 0, amountToCollect: 0, embeddedTax: 0,
@@ -47,16 +47,17 @@ export function calculateLiquorTaxBreakdown(
     if (!rule.appliesTo.includes(context.transaction)) continue;
     if (rule.productTypes.length && !rule.productTypes.some(type => type.trim().toLowerCase() === normalizedType)) continue;
     if (context.date < rule.effectiveFrom || (rule.effectiveTo && context.date > rule.effectiveTo)) continue;
-    if (rule.kind === "tcs" && context.buyerUse === "personal_retail") continue;
+    if (rule.kind === "tcs" && context.buyerUse !== "business") continue;
+    if (rule.kind === "gst" && !["non-alcoholic", "non_alcoholic", "mixer", "soft drink"].includes(normalizedType)) continue;
     const rate = Number(rule.ratePercent);
     if (!Number.isFinite(rate) || rate < 0 || rate > 1000) throw new RangeError(`Invalid rate in tax rule '${rule.name}'.`);
     if (rate === 0) continue;
-    const amount = round2(baseAmount * rate / 100);
     const includedInPrice = rule.priceInclusive || (rule.kind === "excise" && !rule.collectFromBuyer);
+    const amount = includedInPrice ? round2(baseAmount * rate / (100 + rate)) : round2(baseAmount * rate / 100);
     const collectedSeparately = rule.collectFromBuyer && !includedInPrice;
     result.lines.push({
       ruleId: rule.id, name: rule.name, kind: rule.kind, ratePercent: rate,
-      taxableBase: round2(baseAmount), amount, includedInPrice, collectedSeparately
+      taxableBase: round2(includedInPrice ? baseAmount - amount : baseAmount), amount, includedInPrice, collectedSeparately
     });
     result.byKind[rule.kind] = round2(result.byKind[rule.kind] + amount);
     result.totalTax = round2(result.totalTax + amount);
