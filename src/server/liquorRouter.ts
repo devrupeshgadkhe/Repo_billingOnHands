@@ -15,6 +15,7 @@ import {
   LiquorReturn,
   LiquorReturnItem,
   LiquorShopState,
+  LiquorSettings,
   LiquorSupplier,
   LiquorWholesaleParty,
   LiquorWholesaleSale,
@@ -169,37 +170,9 @@ export function createLiquorRouter(deps: LiquorRouterDeps) {
         if (!Array.isArray(body.taxRules) || body.taxRules.length > 100) {
           throw new LiquorValidationError("Tax rules must be an array containing at most 100 rules.");
         }
-        const seenTaxRuleIds = new Set<string>();
-        state.settings.taxRules = body.taxRules.map((raw: any, index: number) => {
-          if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new LiquorValidationError(`Tax rule ${index + 1} is invalid.`);
-          const id = typeof raw.id === "string" ? raw.id.trim() : "";
-          const name = typeof raw.name === "string" ? raw.name.trim() : "";
-          if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || seenTaxRuleIds.has(id)) throw new LiquorValidationError(`Tax rule ${index + 1} has an invalid or duplicate ID.`);
-          seenTaxRuleIds.add(id);
-          if (!name || name.length > 100) throw new LiquorValidationError(`Tax rule ${index + 1} needs a name up to 100 characters.`);
-          const kind = String(raw.kind || "");
-          if (!["vat", "gst", "tcs", "excise", "other"].includes(kind)) throw new LiquorValidationError(`Tax rule '${name}' has an unsupported tax type.`);
-          const ratePercent = Number(raw.ratePercent);
-          if (!Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 1000) throw new LiquorValidationError(`Tax rule '${name}' has an invalid percentage rate.`);
-          const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-          const effectiveFrom = String(raw.effectiveFrom || "");
-          const effectiveTo = raw.effectiveTo ? String(raw.effectiveTo) : undefined;
-          if (!datePattern.test(effectiveFrom) || (effectiveTo && !datePattern.test(effectiveTo)) || (effectiveTo && effectiveTo < effectiveFrom)) {
-            throw new LiquorValidationError(`Tax rule '${name}' has an invalid effective date range.`);
-          }
-          const productTypes = Array.isArray(raw.productTypes) ? raw.productTypes.filter((v: unknown): v is string => typeof v === "string").map((v: string) => v.trim()).filter(Boolean).slice(0, 30) : [];
-          const appliesTo = Array.isArray(raw.appliesTo) ? raw.appliesTo.filter((v: unknown): v is "purchase" | "wholesale_sale" | "counter_sale" => ["purchase", "wholesale_sale", "counter_sale"].includes(String(v))) : [];
-          return { id, name, kind, ratePercent, productTypes, appliesTo, effectiveFrom, ...(effectiveTo ? { effectiveTo } : {}), enabled: raw.enabled === true, priceInclusive: raw.priceInclusive === true, collectFromBuyer: raw.collectFromBuyer === true };
-        });
-      }
-
-      if (body.taxRules !== undefined) {
-        if (!Array.isArray(body.taxRules) || body.taxRules.length > 100) {
-          throw new LiquorValidationError("Tax rules must be an array containing at most 100 rules.");
-        }
         const ids = new Set<string>();
         const validDate = (value: unknown): value is string => {
-          if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+          if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
           const parsed = new Date(value + "T00:00:00.000Z");
           return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
         };
@@ -209,7 +182,7 @@ export function createLiquorRouter(deps: LiquorRouterDeps) {
           }
           const id = String(raw.id || "").trim();
           const name = String(raw.name || "").trim();
-          const kind = String(raw.kind || "");
+          const kind = String(raw.kind || "") as LiquorSettings["taxRules"][number]["kind"];
           const ratePercent = Number(raw.ratePercent);
           const allowedKinds = ["vat", "gst", "tcs", "excise", "other"];
           const allowedScopes = ["purchase", "wholesale_sale", "counter_sale"];
