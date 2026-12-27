@@ -406,21 +406,65 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     res.json({
       cloudDatabaseConfigured: Boolean(cloudDbUrl),
       cloudOnly: Boolean(deps.cloudOnly),
-      requiresDeveloperEnvSetup: Boolean(deps.cloudOnly && !envPasscodeConfigured && !envDevConfigured && !adminClaimed),
+      requiresDeveloperEnvSetup: Boolean(deps.cloudOnly && !cloudDbUrl && !envPasscodeConfigured && !envDevConfigured && !adminClaimed),
       envDevConfigured,
       envPasscodeConfigured,
       adminClaimed,
       claimedUsername: localClaimed?.username || (envDevConfigured ? process.env.BOH_DEV_USERNAME?.trim() : null),
-      requiresFirstRunClaim: !deps.cloudOnly && !envPasscodeConfigured && !envDevConfigured && !adminClaimed
+      requiresFirstRunClaim: !envPasscodeConfigured && !envDevConfigured && !adminClaimed && (!deps.cloudOnly || Boolean(cloudDbUrl))
     });
   });
 
   // One-time atomic first-run developer super-admin claim when env credentials are not set
   router.post("/claim-admin", async (req, res) => {
     if (deps.cloudOnly) {
-      res.status(503).json({
-        error: "Cloud Developer Portal bootstrap requires BOH_DEV_USERNAME and BOH_DEV_PASSWORD, or an existing platform administrator account."
-      });
+      const cloudDbUrl = getCloudDatabaseUrl();
+      if (!cloudDbUrl) {
+        res.status(503).json({ error: "Developer control database is not configured. Set BOH_CONTROL_DATABASE_URL before creating the first Developer account." });
+        return;
+      }
+
+      const rawUsername = typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase() : "developer";
+      const username = rawUsername || "developer";
+      const passcode = typeof req.body?.passcode === "string" ? req.body.passcode : "";
+      if (!/^[a-z0-9._@-]{3,80}$/.test(username)) {
+        res.status(400).json({ error: "Developer username must be 3-80 characters (letters, numbers, ., _, -, @)." });
+        return;
+      }
+      if (passcode.length < 12 || passcode.length > 128) {
+        res.status(400).json({ error: "Choose a Developer password between 12 and 128 characters." });
+        return;
+      }
+
+      const pgPool = new Pool({ connectionString: cloudDbUrl, max: 1, connectionTimeoutMillis: 5000 });
+      let client: import("pg").PoolClient | null = null;
+      try {
+        client = await pgPool.connect();
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["billing-on-hands-developer-admin-bootstrap"]);
+        const existingAdmin = await client.query("SELECT id FROM public.platform_admins WHERE status = 'active' LIMIT 1");
+        if (existingAdmin.rows.length > 0) {
+          await client.query("ROLLBACK");
+          res.status(409).json({ error: "Developer Super-Admin has already been created." });
+          return;
+        }
+        const argonHash = await hashCloudPassword(passcode);
+        await client.query(
+          "INSERT INTO public.platform_admins (username, email, password_hash, display_name, status) " +
+            "VALUES ($1, $2, $3, 'Developer Super Admin', 'active')",
+          [username, username.includes("@") ? username : null, argonHash]
+        );
+        await client.query("COMMIT");
+        const token = issueDeveloperToken(`dev:${username}`);
+        res.status(201).json({ authenticated: true, token, actor: `dev:${username}`, username });
+      } catch (err) {
+        if (client) await client.query("ROLLBACK").catch(() => {});
+        console.error("[DeveloperClaim] Persistent Cloud bootstrap failed:", err instanceof Error ? err.message : err);
+        res.status(503).json({ error: "Unable to create Developer Super-Admin in the control database. Verify BOH_CONTROL_DATABASE_URL and applied database migrations." });
+      } finally {
+        client?.release();
+        await pgPool.end().catch(() => {});
+      }
       return;
     }
     const dbDir = deps.getDbDir();
