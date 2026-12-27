@@ -7,7 +7,8 @@ test("managed Supabase URL on Vercel still requires certificate verification", (
     "postgresql://runtime:secret@db.example.supabase.co:5432/postgres?sslmode=require"
   );
 
-  assert.deepEqual(prepared.ssl, { rejectUnauthorized: true });
+  assert.equal(prepared.ssl.rejectUnauthorized, true);
+  assert.match(String(prepared.ssl.ca), /BEGIN CERTIFICATE/);
   assert.equal(prepared.connectionString.includes("sslmode"), false);
 });
 
@@ -16,7 +17,8 @@ test("TLS mode query parameters cannot override verified TLS settings", () => {
     "postgresql://runtime:secret@db.example.test:5432/billing?sslmode=verify-full&sslrootcert=%2Ftmp%2Fcustom-ca.pem"
   );
 
-  assert.deepEqual(prepared.ssl, { rejectUnauthorized: true });
+  assert.equal(prepared.ssl.rejectUnauthorized, true);
+  assert.match(String(prepared.ssl.ca), /BEGIN CERTIFICATE/);
   assert.equal(prepared.connectionString.includes("sslmode"), false);
   assert.equal(prepared.connectionString.includes("sslrootcert"), false);
 });
@@ -44,4 +46,12 @@ test("cloud server can require an explicit TLS mode", () => {
     ),
     /sslmode=require or stronger/
   );
+});
+
+
+test("non-Supabase PostgreSQL hosts keep normal public CA verification", () => {
+  const prepared = prepareVerifiedPostgresConnection(
+    "postgresql://runtime:secret@db.example.test:5432/billing?sslmode=require"
+  );
+  assert.deepEqual(prepared.ssl, { rejectUnauthorized: true });
 });
