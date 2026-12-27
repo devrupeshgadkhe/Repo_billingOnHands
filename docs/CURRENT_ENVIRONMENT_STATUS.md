@@ -73,3 +73,13 @@
 - Windows Electron run `52098703325`: SUCCESS. All installer and SQLite smoke/release steps completed.
 - These results verify repository CI only. They do not change the last known Vercel production source/readiness result: `GET /health/ready` last recorded HTTP 503 `runtime_role_unverified`. No live production deployment or DB connection was tested in this continuation.
 - Sales-tax integration remains outstanding; see the current Wine Shop sales-tax audit in `docs/AI_HANDOFF.md` and the latest work-log entry. No production migration or customer data write occurred.
+
+
+## Repository CI and Wine Shop sales-tax audit — 2026-12-27
+
+- Latest verified Wine Shop purchase-side application source SHA: `0ef2a833bb1a62c6dae494f0aa1c537731a8696d` (documentation commits may advance `main` independently).
+- Cloud Frontend Validation run `52098703324`: SUCCESS; job `validate-cloud-frontend` completed successfully.
+- Cloud Authentication PostgreSQL Integration run `52098703310`: SUCCESS on PostgreSQL 15, 16 and 17.
+- Windows Electron run `52098703325`: SUCCESS; `build-windows` completed successfully. This verifies the CI packaging workflow for the purchase-side source, not production deployment or live Electron installation on a customer device.
+- Sales-tax audit findings: Cloud Counter Sale currently posts quantity × unit-rate totals without sale-tax inputs/snapshots. Cloud Wholesale Sale currently writes invoice-line tax_amount as zero and uses untaxed subtotal for invoice total and party ledger. CloudOperations exposes tax rows only for Purchase Inward. Sales-side implementation remains outstanding.
+- No Supabase production migration/customer-data write or Vercel deployment was performed in this audit. The production deployment SHA and `/health/ready` result documented above are unchanged; do not infer Cloud DB readiness from CI success.
