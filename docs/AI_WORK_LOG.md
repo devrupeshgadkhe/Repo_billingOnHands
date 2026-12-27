@@ -499,3 +499,8 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - The tax-rule master is not yet connected to purchase, wholesale, counter sale, classic Wine Shop POS, invoice snapshots, printouts, reports, daily closing or Cloud APIs.
 - No existing bills or production data were changed.
 - Run the focused tests and TypeScript build/CI before considering this foundation verified. Continue with server-side transaction integration and immutable tax snapshots next.
+
+**TCS legal-rule correction (2026-12-27)**
+- Rechecked the amended Income-tax Act, 2025 section 394 directly. From 1-Apr-2026, sale of alcoholic liquor is subject to 2% TCS collected by the seller. The statutory section 394(2) declaration exception is for qualifying manufacturing/processing/production/power-generation use and is not a general personal-retail exemption.
+- Updated the tax engine to collect TCS from retail and wholesale buyers from 1-Apr-2026, with a separate explicit flag for the statutory written-declaration exemption. Historical pre-1-Apr-2026 personal-retail treatment remains date-scoped.
+- New Liquor Shop defaults now seed an enabled 2% TCS rule effective 1-Apr-2026 across purchase and sale scopes. Other rates remain unseeded/disabled pending current State notification verification.

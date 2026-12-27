@@ -22,18 +22,33 @@ test("applies multiple independent tax components and returns a category summary
   assert.equal(result.byKind.excise, 90.91);
 });
 
-test("exempts personal-use retail buyers from TCS but permits business buyer collection", () => {
-  const tcs = rule({ id: "tcs", kind: "tcs", ratePercent: 2, appliesTo: ["wholesale_sale"] });
-  const personal = calculateLiquorTaxBreakdown(10000, [tcs], {
-    transaction: "wholesale_sale", productType: "IMFL", date: "2026-04-01", buyerUse: "personal_retail"
+test("applies 2% TCS to retail and business liquor buyers from 1 April 2026", () => {
+  const tcs = rule({ id: "tcs", kind: "tcs", ratePercent: 2, appliesTo: ["counter_sale", "wholesale_sale"] });
+  const personalRetail = calculateLiquorTaxBreakdown(10000, [tcs], {
+    transaction: "counter_sale", productType: "IMFL", date: "2026-04-01", buyerUse: "personal_retail"
   });
   const business = calculateLiquorTaxBreakdown(10000, [tcs], {
     transaction: "wholesale_sale", productType: "IMFL", date: "2026-04-01", buyerUse: "business"
   });
-  assert.equal(personal.amountToCollect, 0);
-  const unknown = calculateLiquorTaxBreakdown(10000, [tcs], { transaction: "wholesale_sale", productType: "IMFL", date: "2026-04-01", buyerUse: "unknown" });
-  assert.equal(unknown.amountToCollect, 0);
+  const unknown = calculateLiquorTaxBreakdown(10000, [tcs], {
+    transaction: "counter_sale", productType: "IMFL", date: "2026-04-01", buyerUse: "unknown"
+  });
+  const declaredExemption = calculateLiquorTaxBreakdown(10000, [tcs], {
+    transaction: "wholesale_sale", productType: "IMFL", date: "2026-04-01",
+    buyerUse: "business", tcsExemptionDeclared: true
+  });
+  assert.equal(personalRetail.amountToCollect, 200);
   assert.equal(business.amountToCollect, 200);
+  assert.equal(unknown.amountToCollect, 200);
+  assert.equal(declaredExemption.amountToCollect, 0);
+});
+
+test("preserves the pre-1-April-2026 personal retail TCS exemption for historical bills", () => {
+  const tcs = rule({ id: "tcs-old", kind: "tcs", ratePercent: 1, appliesTo: ["counter_sale"], effectiveFrom: "2025-04-01" });
+  const result = calculateLiquorTaxBreakdown(10000, [tcs], {
+    transaction: "counter_sale", productType: "IMFL", date: "2025-12-31", buyerUse: "personal_retail"
+  });
+  assert.equal(result.amountToCollect, 0);
 });
 
 test("honours transaction, product and effective-date scopes", () => {

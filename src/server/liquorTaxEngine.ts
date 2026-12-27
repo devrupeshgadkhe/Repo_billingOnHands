@@ -5,6 +5,8 @@ export interface LiquorTaxContext {
   productType: string;
   date: string;
   buyerUse?: "personal_retail" | "business" | "unknown";
+  /** Section 394(2) written buyer declaration for qualifying manufacturing/processing/production/power-generation use. */
+  tcsExemptionDeclared?: boolean;
 }
 
 export interface LiquorTaxLine {
@@ -47,7 +49,8 @@ export function calculateLiquorTaxBreakdown(
     if (!rule.appliesTo.includes(context.transaction)) continue;
     if (rule.productTypes.length && !rule.productTypes.some(type => type.trim().toLowerCase() === normalizedType)) continue;
     if (context.date < rule.effectiveFrom || (rule.effectiveTo && context.date > rule.effectiveTo)) continue;
-    if (rule.kind === "tcs" && context.buyerUse !== "business") continue;
+    if (rule.kind === "tcs" && context.date < "2026-04-01" && context.buyerUse === "personal_retail") continue;
+    if (rule.kind === "tcs" && context.tcsExemptionDeclared === true) continue;
     if (rule.kind === "gst" && !["non-alcoholic", "non_alcoholic", "mixer", "soft drink"].includes(normalizedType)) continue;
     const rate = Number(rule.ratePercent);
     if (!Number.isFinite(rate) || rate < 0 || rate > 1000) throw new RangeError(`Invalid rate in tax rule '${rule.name}'.`);

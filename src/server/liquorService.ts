@@ -69,9 +69,10 @@ export function createDefaultLiquorSettings(exciseLicenseNo = ""): LiquorSetting
       ["tax_excise", "Excise Duty", "excise"],
       ["tax_other", "Other Tax", "other"]
     ] as const).map(([id, name, kind]) => ({
-      id, name, kind, ratePercent: 0, productTypes: [],
+      id, name, kind, ratePercent: kind === "tcs" ? 2 : 0, productTypes: [],
       appliesTo: ["purchase", "wholesale_sale", "counter_sale"] as LiquorTaxRule["appliesTo"],
-      effectiveFrom: "1900-01-01", enabled: false, priceInclusive: false, collectFromBuyer: true
+      effectiveFrom: kind === "tcs" ? "2026-04-01" : "1900-01-01",
+      enabled: kind === "tcs", priceInclusive: false, collectFromBuyer: true
     })),
     defaultClosingTime: "22:00",
     expenseAllocationBasis: "quantity",
