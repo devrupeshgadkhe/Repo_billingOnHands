@@ -126,7 +126,7 @@ export function normalizeLiquorShopState(raw: any, fallbackExciseLicense = ""): 
         enabled: r.enabled === true,
         priceInclusive: r.priceInclusive === true,
         collectFromBuyer: r.collectFromBuyer === true
-      })) : [],
+      })) : defaults.taxRules,
     defaultClosingTime: /^\d{2}:\d{2}$/.test(String(s.defaultClosingTime || "")) ? String(s.defaultClosingTime) : "22:00",
     expenseAllocationBasis: ["quantity", "value", "equal"].includes(s.expenseAllocationBasis) ? s.expenseAllocationBasis : "quantity",
     tcsIncludedInLandedCost: Boolean(s.tcsIncludedInLandedCost),
