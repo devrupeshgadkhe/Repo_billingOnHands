@@ -400,7 +400,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     const envDevConfigured = Boolean(
       process.env.BOH_DEV_USERNAME?.trim() && process.env.BOH_DEV_PASSWORD?.trim()
     );
-    const localClaimed = readClaimedAdminRecord(dbDir);
+    const localClaimed = deps.cloudOnly ? null : readClaimedAdminRecord(dbDir);
     const pgAdminExists = cloudDbUrl ? await hasCloudPlatformAdmin(cloudDbUrl) : false;
     const adminClaimed = Boolean(localClaimed) || pgAdminExists;
 
@@ -566,7 +566,7 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     }
 
     // 4. Fallback to locally claimed developer admin hash
-    const claimed = readClaimedAdminRecord(dbDir);
+    const claimed = deps.cloudOnly ? null : readClaimedAdminRecord(dbDir);
     if (claimed) {
       const userMatches = !usernameInput || !claimed.username || safeCompareText(usernameInput, claimed.username);
       if (userMatches && verifyEnrollmentSecret(passwordInput, claimed.passcodeHash)) {
@@ -596,14 +596,18 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     const actor = requireAuthorizedDeveloper(req, res);
     if (!actor) return;
 
+    const cloudDbUrl = getCloudDatabaseUrl();
+    if (deps.cloudOnly && !cloudDbUrl) {
+      res.status(503).json({ error: "Developer control database is not configured. Set BOH_CONTROL_DATABASE_URL before managing businesses." });
+      return;
+    }
     const dbDir = deps.getDbDir();
-    const localRecords = readEnrollments(dbDir);
+    const localRecords = deps.cloudOnly ? [] : readEnrollments(dbDir);
     const mergedByClient = new Map<string, EnrolledCustomerRecord>();
     for (const r of localRecords) {
       mergedByClient.set(r.clientId, r);
     }
 
-    const cloudDbUrl = getCloudDatabaseUrl();
     if (cloudDbUrl) {
       const pgPool = new Pool({ connectionString: cloudDbUrl, max: 1, connectionTimeoutMillis: 4500 });
       try {
@@ -686,6 +690,11 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     const actor = requireAuthorizedDeveloper(req, res);
     if (!actor) return;
 
+    const cloudDbUrl = getCloudDatabaseUrl();
+    if (deps.cloudOnly && !cloudDbUrl) {
+      res.status(503).json({ error: "Developer control database is not configured. Set BOH_CONTROL_DATABASE_URL before creating a business." });
+      return;
+    }
     const body = (req.body || {}) as Record<string, unknown>;
     const customerName = typeof body.customerName === "string" ? body.customerName.trim() : "";
     const shopName = typeof body.shopName === "string" ? body.shopName.trim() : customerName;
@@ -779,7 +788,6 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
       updatedAt: now
     };
 
-    const cloudDbUrl = getCloudDatabaseUrl();
     if (cloudDbUrl) {
       const pgPool = new Pool({
         connectionString: cloudDbUrl,
@@ -852,6 +860,10 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
     const actor = requireAuthorizedDeveloper(req, res);
     if (!actor) return;
 
+    if (deps.cloudOnly && !getCloudDatabaseUrl()) {
+      res.status(503).json({ error: "Developer control database is not configured. Set BOH_CONTROL_DATABASE_URL before changing a business." });
+      return;
+    }
     const targetClientId = req.params.clientId.trim();
     const dbDir = deps.getDbDir();
     const records = readEnrollments(dbDir);
