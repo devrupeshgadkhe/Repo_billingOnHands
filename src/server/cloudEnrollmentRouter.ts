@@ -405,11 +405,13 @@ export function createCloudEnrollmentRouter(deps: CloudEnrollmentRouterDeps) {
 
     res.json({
       cloudDatabaseConfigured: Boolean(cloudDbUrl),
+      cloudOnly: Boolean(deps.cloudOnly),
+      requiresDeveloperEnvSetup: Boolean(deps.cloudOnly && !envPasscodeConfigured && !envDevConfigured && !adminClaimed),
       envDevConfigured,
       envPasscodeConfigured,
       adminClaimed,
       claimedUsername: localClaimed?.username || (envDevConfigured ? process.env.BOH_DEV_USERNAME?.trim() : null),
-      requiresFirstRunClaim: !envPasscodeConfigured && !envDevConfigured && !adminClaimed
+      requiresFirstRunClaim: !deps.cloudOnly && !envPasscodeConfigured && !envDevConfigured && !adminClaimed
     });
   });
 
