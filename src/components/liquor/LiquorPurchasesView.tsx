@@ -272,7 +272,8 @@ export default function LiquorPurchasesView({
         purchaseRate: it.purchaseRate,
         discountAmount: it.discountAmount,
         taxPercent: it.taxPercent,
-        taxCreditable: it.taxCreditable
+        taxCreditable: it.taxCreditable,
+        taxComponents: (it.taxComponents || []).map(component => ({ ruleId: component.ruleId, ratePercent: component.ratePercent, taxCreditable: component.taxCreditable }))
       }))
     );
     setTcsAmount(p.tcsAmount);
