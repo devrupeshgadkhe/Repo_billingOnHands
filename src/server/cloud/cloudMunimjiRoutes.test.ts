@@ -23,6 +23,7 @@ function createPool(role = "shop_owner", permissions: Record<string, boolean> = 
       if (query.includes("FROM public.liquor_counter_sales")) return { rows: [{ business_date: "2026-12-27", sale_number: "CS-001", shift_name: "NIGHT", grand_total: "3500.00", cash_total: "1500.00", upi_total: "2000.00", card_total: "0.00" }] as Row[] };
       if (query.includes("document_type='sale'") && query.includes("FROM public.invoices")) return { rows: [{ document_date: "2026-12-26", invoice_number: "WS-001", party: "Test Retailer", total: "8000.00", outstanding: "2500.00", status: "part_paid" }] as Row[] };
       if (query.includes("document_type IN ('sale_return','purchase_return')")) return { rows: [{ document_date: "2026-12-25", invoice_number: "SR-001", document_type: "sale_return", party: "Test Retailer", total: "500.00", original_invoice_number: "WS-001", settlement_mode: "adjust_ledger" }] as Row[] };
+      if (query.includes("FROM public.invoices") && query.includes("remaining_amount::text AS outstanding")) return { rows: [{ document_date: "2026-12-26", invoice_number: "INV-001", document_type: "sale", party: "Test Retailer", total: "8000.00", outstanding: "2500.00", status: "part_paid" }] as Row[] };
       if (query.includes("FROM public.liquor_daily_closings")) return { rows: [{ business_date: "2026-12-27", shift_name: "NIGHT", status: "finalized", calculated_closing_value: "3500.00", physical_closing_value: "3500.00", variance_value: "0.00" }] as Row[] };
       if (query.includes("FROM public.parties p LEFT JOIN")) return { rows: [{ name: "Test Retailer", phone: "9999999999", balance: "2500.00" }] as Row[] };
       return { rows: [] as Row[] };
@@ -69,6 +70,8 @@ test("Cloud Munimji uses authenticated tenant/shop context and never returns exe
     assert.equal(received.context.shop.name, "Test Wine Shop");
     assert.equal(received.context.products[0].name, "Test Whisky");
     assert.equal(received.context.products[0].purchasePrice, "350.00");
+    assert.equal(received.context.recentDocuments[0].documentNumber, "INV-001");
+    assert.equal(received.context.partyBalances[0].balance, "2500.00");
     assert.equal(received.context.liquor.recentPurchases[0].receiptNumber, "PUR-001");
     assert.equal(received.context.liquor.recentCounterSales[0].shift, "NIGHT");
     assert.equal(received.context.liquor.recentWholesaleSales[0].outstanding, "2500.00");
@@ -78,6 +81,7 @@ test("Cloud Munimji uses authenticated tenant/shop context and never returns exe
     assert.equal("phone" in received.context.liquor.partyBalances[0], false);
     assert.ok(sql.some(entry => entry.query.includes("has_active_shop_membership") && entry.values?.[1] === shopId));
     assert.ok(sql.some(entry => entry.query.includes("FROM public.items i LEFT JOIN") && entry.values?.[1] === shopId));
+    assert.ok(sql.some(entry => entry.query.includes("remaining_amount::text AS outstanding") && entry.values?.[1] === shopId));
   } finally {
     await server.close();
     if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
