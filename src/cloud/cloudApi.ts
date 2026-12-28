@@ -32,6 +32,6 @@ export async function cloudCsrfHeaders():Promise<Record<string,string>>{if(!csrf
 
 export type CloudMunimjiLanguage = "mr" | "hi" | "en";
 export type CloudMunimjiMessage = { sender: "user" | "munimji"; text: string };
-export type CloudMunimjiReply = { intent: string; userTranscript: string; replyText: string; displayCards: Array<{type:string;title:string;data:unknown}>; actionPayload: null };
+export type CloudMunimjiReply = { intent: string; userTranscript: string; replyText: string; displayCards: Array<{type:string;title:string;data:unknown}>; actionPayload: { action: "NAVIGATE"; targetTab: string } | null };
 export const sendCloudMunimjiCommand = (tenantId:string,shopId:string,command:{text:string;language:CloudMunimjiLanguage;history:CloudMunimjiMessage[]}) =>
  request<CloudMunimjiReply>("/api/v2/tenants/"+encodeURIComponent(tenantId)+"/shops/"+encodeURIComponent(shopId)+"/munimji/command",{method:"POST",body:JSON.stringify(command)});
