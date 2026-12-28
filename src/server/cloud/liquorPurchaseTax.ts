@@ -25,7 +25,7 @@ const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 1
 
 export function calculateLiquorPurchaseTax(
   baseAmount: number,
-  selections: readonly { ruleId: string; taxCreditable?: boolean }[],
+  selections: readonly { ruleId: string; ratePercent?: number; taxCreditable?: boolean }[],
   rules: readonly CloudLiquorTaxRule[],
   productType: string,
   purchaseDate: string
@@ -44,6 +44,9 @@ export function calculateLiquorPurchaseTax(
     if (selection.taxCreditable !== undefined && typeof selection.taxCreditable !== "boolean") {
       throw new TypeError("Purchase tax recoverability selection is invalid.");
     }
+    if (selection.ratePercent !== undefined && (typeof selection.ratePercent !== "number" || !Number.isFinite(selection.ratePercent) || selection.ratePercent < 0 || selection.ratePercent > 1000)) {
+      throw new RangeError("Purchase tax rate override must be between 0 and 1000%.");
+    }
     seen.add(selection.ruleId);
     const rule = rules.find(candidate => candidate.id === selection.ruleId);
     if (!rule || !rule.enabled) throw new TypeError("Selected purchase tax rule is no longer active. Refresh the purchase form.");
@@ -54,7 +57,9 @@ export function calculateLiquorPurchaseTax(
     if (purchaseDate < rule.effectiveFrom || (rule.effectiveTo && purchaseDate > rule.effectiveTo)) {
       throw new TypeError("Tax rule '" + rule.name + "' is not effective on " + purchaseDate + ".");
     }
-    const ratePercent = rule.ratePercent;
+    // Match the offline purchase workflow: an operator may override the selected rule's rate.
+    // Rule scope, product applicability, effective dates and tax treatment remain server-authoritative.
+    const ratePercent = selection.ratePercent === undefined ? rule.ratePercent : selection.ratePercent;
     const amount = round2(rule.priceInclusive ? baseAmount * ratePercent / (100 + ratePercent || 1) : baseAmount * ratePercent / 100);
     return {
       ruleId: rule.id, name: rule.name, kind: rule.kind, ratePercent,
