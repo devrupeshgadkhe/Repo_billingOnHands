@@ -617,6 +617,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         const other=Number(preparedLines.filter(x=>x.paymentMode==="other").reduce((s,x)=>s+x.totalAmount,0).toFixed(2));
         const taxTotal=Number(preparedLines.reduce((s,x)=>s+x.tax.breakdown.totalTax,0).toFixed(2));
         const embeddedTaxTotal=Number(preparedLines.reduce((s,x)=>s+x.tax.breakdown.embeddedTax,0).toFixed(2));
+        const taxToCollectTotal=Number(preparedLines.reduce((s,x)=>s+x.tax.taxToCollect,0).toFixed(2));
         const total=Number((cash+upi+card+other).toFixed(2));
         const sale=await client.query<{id:string}>(
           "INSERT INTO public.liquor_counter_sales(tenant_id,shop_id,sale_number,business_date,shift_name,status,cash_total,upi_total,card_total,other_total,grand_total,tax_total,embedded_tax_total,created_by) VALUES($1,$2,$3,$4,$5,'posted',$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id",
@@ -640,7 +641,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
             [tenantId,shopId,line.itemId,body.godownId,(-Number(line.bottleQuantity)).toFixed(3),saleId,lineId,cost.rows[0]?.unit_cost??"0",userId,businessDate]);
           saved.push({id:lineId,itemId:line.itemId,bottleQuantity:line.bottleQuantity,unitRate:line.unitRate,baseAmount:line.baseAmount.toFixed(2),taxTotal:line.tax.breakdown.totalTax.toFixed(2),taxToCollect:line.tax.taxToCollect.toFixed(2),lineTotal:lineTotal.toFixed(2),paymentMode:line.paymentMode,taxSnapshot:line.tax.breakdown});
         }
-        const responseBody={sale:{id:saleId,saleNumber,businessDate,shiftName,cashTotal:cash.toFixed(2),upiTotal:upi.toFixed(2),cardTotal:card.toFixed(2),otherTotal:other.toFixed(2),taxTotal:taxTotal.toFixed(2),embeddedTaxTotal:embeddedTaxTotal.toFixed(2),grandTotal:total.toFixed(2),lines:saved}};
+        const responseBody={sale:{id:saleId,saleNumber,businessDate,shiftName,cashTotal:cash.toFixed(2),upiTotal:upi.toFixed(2),cardTotal:card.toFixed(2),otherTotal:other.toFixed(2),taxTotal:taxTotal.toFixed(2),taxToCollectTotal:taxToCollectTotal.toFixed(2),embeddedTaxTotal:embeddedTaxTotal.toFixed(2),grandTotal:total.toFixed(2),lines:saved}};
         await client.query(
           "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.counter_sale.posted','liquor_counter_sale',$4,$5::jsonb,$6)",
           [tenantId,shopId,userId,saleId,JSON.stringify(responseBody),randomUUID()]);
@@ -766,6 +767,8 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         }
         const subtotal=Number(prepared.reduce((s,x)=>s+x.amount,0).toFixed(2));
         const taxTotal=Number(prepared.reduce((s,x)=>s+x.tax.taxToCollect,0).toFixed(2));
+        const taxComponentTotal=Number(prepared.reduce((s,x)=>s+x.tax.breakdown.totalTax,0).toFixed(2));
+        const embeddedTaxTotal=Number(prepared.reduce((s,x)=>s+x.tax.breakdown.embeddedTax,0).toFixed(2));
         const totalAmount=Number(prepared.reduce((s,x)=>s+x.totalAmount,0).toFixed(2));
         const invoice=await client.query<{id:string}>(
           "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,tax_total,total_amount,paid_amount,remaining_amount,status,payment_type,notes,created_by,posted_at) " +
@@ -791,7 +794,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         await client.query(
           "INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,'sale_invoice',$5,0,$5,'liquor_wholesale_invoice',$6,$7,$8)",
           [tenantId,shopId,partyId,invoiceDate,totalAmount.toFixed(2),invoiceId,"Liquor wholesale invoice "+invoiceNumber,userId]);
-        const responseBody={invoice:{id:invoiceId,invoiceNumber,invoiceDate,partyId,partyName:party.rows[0].name,rateCardId:selectedCardId,status:"posted",subtotal:subtotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:totalAmount.toFixed(2),paidAmount:"0.00",remainingAmount:totalAmount.toFixed(2),lines:saved}};
+        const responseBody={invoice:{id:invoiceId,invoiceNumber,invoiceDate,partyId,partyName:party.rows[0].name,rateCardId:selectedCardId,status:"posted",subtotal:subtotal.toFixed(2),taxTotal:taxTotal.toFixed(2),taxComponentTotal:taxComponentTotal.toFixed(2),embeddedTaxTotal:embeddedTaxTotal.toFixed(2),totalAmount:totalAmount.toFixed(2),paidAmount:"0.00",remainingAmount:totalAmount.toFixed(2),lines:saved}};
         await client.query(
           "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.wholesale_sale.posted','invoice',$4,$5::jsonb,$6)",
           [tenantId,shopId,userId,invoiceId,JSON.stringify(responseBody),randomUUID()]);
