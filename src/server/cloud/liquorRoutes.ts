@@ -1348,8 +1348,8 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         const taxComponents = await client.query<Record<string,unknown>>("SELECT r.receipt_date,c.component_code,c.charge_category,c.tax_treatment,sum(c.taxable_base)::numeric(18,2)::text AS taxable_base,sum(c.amount)::numeric(18,2)::text AS tax_amount,max(c.rate_percent)::numeric(7,4)::text AS rate_percent,'purchase'::text AS source FROM public.liquor_purchase_charges c JOIN public.liquor_purchase_receipts r ON r.tenant_id=c.tenant_id AND r.shop_id=c.shop_id AND r.id=c.receipt_id WHERE c.tenant_id=$1 AND c.shop_id=$2 AND r.status='posted' AND r.receipt_date BETWEEN $3::date AND $4::date AND c.charge_category IN ('tcs','tax') GROUP BY r.receipt_date,c.component_code,c.charge_category,c.tax_treatment ORDER BY r.receipt_date,c.charge_category,c.component_code",[tenantId,shopId,from,to]);
         const salesTaxComponents = await client.query<Record<string,unknown>>(
           "WITH sale_tax AS ("+
-          "SELECT pr.receipt_date,t->>'name',t->>'kind',CASE WHEN COALESCE((t->>'priceInclusive')::boolean,false) THEN 'informational' ELSE 'collected' END,"+
-          "COALESCE((t->>'taxableBase')::numeric,0),COALESCE((t->>'amount')::numeric,0),COALESCE((t->>'ratePercent')::numeric,0),'purchase_line'::text "+
+          "SELECT pr.receipt_date AS receipt_date,t->>'name' AS component_code,t->>'kind' AS charge_category,CASE WHEN COALESCE((t->>'priceInclusive')::boolean,false) THEN 'informational' ELSE 'collected' END AS tax_treatment,"+
+          "COALESCE((t->>'taxableBase')::numeric,0) AS taxable_base,COALESCE((t->>'amount')::numeric,0) AS tax_amount,COALESCE((t->>'ratePercent')::numeric,0) AS rate_percent,'purchase_line'::text AS source "+
           "FROM public.liquor_purchase_lines pl JOIN public.liquor_purchase_receipts pr ON pr.tenant_id=pl.tenant_id AND pr.shop_id=pl.shop_id AND pr.id=pl.receipt_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(pl.tax_snapshot->'components','[]'::jsonb)) t "+
           "WHERE pr.tenant_id=$1 AND pr.shop_id=$2 AND pr.status='posted' AND pr.receipt_date BETWEEN $3::date AND $4::date "+
           "UNION ALL "+
