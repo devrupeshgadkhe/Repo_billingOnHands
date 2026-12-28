@@ -168,7 +168,7 @@ export function createCloudMunimjiRouter(
       }
       if (rateLimiter) {
         const rate = await rateLimiter.consume("cloud-munimji:user:" + String(res.locals.cloudUserId) + ":" + tenantId + ":" + shopId);
-        if (!rate.allowed) {
+        if (rate.allowed === false) {
           res.setHeader("Retry-After", String(rate.retryAfterSeconds));
           res.status(429).json({ error: "Digital Munimji request limit reached. Please try again shortly." });
           return;
