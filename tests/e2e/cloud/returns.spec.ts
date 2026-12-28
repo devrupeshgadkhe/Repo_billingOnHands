@@ -44,6 +44,8 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
     if (path.endsWith("/godowns")) return route.fulfill({ json: { items: [{ id: "66666666-6666-4666-8666-666666666666", name: "Main Store", is_default: true }] } });
     if (path.endsWith("/parties")) return route.fulfill({ json: { items: [{ id: "77777777-7777-4777-8777-777777777777", name: "E2E Customer", partyType: "customer" }, { id: "99999999-9999-4999-8999-999999999998", name: "E2E Supplier", partyType: "supplier" }] } });
     if (path.endsWith("/stock")) return route.fulfill({ json: { items: [] } });
+    if (path.endsWith("/stock/movements")) return route.fulfill({ json: { items: [] } });
+    if (path.endsWith("/settings/loyalty") && method === "GET") return route.fulfill({ json: { config: { enabled: true, pointsPer100Rupees: 1, redemptionRate: 1, minPointsToRedeem: 10, maxRedemptionPercentage: 50, expiryDays: 365 } } });
     if (path.endsWith("/liquor/counter-sales") && method === "POST") {
       state.postedCounterSale = route.request().postDataJSON();
       return route.fulfill({ status: 201, json: { sale: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", saleNumber: "E2E-COUNTER-001", grandTotal: "105.00", cashTotal: "0.00", upiTotal: "105.00", cardTotal: "0.00", status: "posted" } } });
@@ -148,7 +150,23 @@ test("restores a cloud session and posts a formal sale return", async ({ page })
   await page.goto("/cloud.html");
 
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
-  await page.getByRole("navigation").getByRole("button", { name: "Products / Brand Master" }).click();
+  const wineNav = page.getByRole("navigation");
+  for (const label of ["Products / Brand Master","Suppliers","Purchase","Purchase Bills","Purchase Expenses & TCS","Stock Management","Wholesale Parties","Wholesale Rates","Wholesale Sales","Counter Sales","Sales Bills","Stock Ledger","Daily Closing","Reports","User Access","Settings"]) {
+    await expect(wineNav.getByRole("button", { name: label, exact: true })).toBeVisible();
+  }
+  await wineNav.getByRole("button", { name: "Wholesale Parties", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Wholesale Parties" })).toBeVisible();
+  await wineNav.getByRole("button", { name: "Suppliers", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Suppliers" })).toBeVisible();
+  await wineNav.getByRole("button", { name: "Purchase Bills", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Purchase Bills" })).toBeVisible();
+  await wineNav.getByRole("button", { name: "Purchase Expenses & TCS", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Purchase Expenses & TCS" })).toBeVisible();
+  await wineNav.getByRole("button", { name: "Sales Bills", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sales Bills" })).toBeVisible();
+  await wineNav.getByRole("button", { name: "Stock Ledger", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Stock Ledger" })).toBeVisible();
+  await wineNav.getByRole("button", { name: "Products / Brand Master" }).click();
   await expect(page.getByText("Reserve Whisky")).toBeVisible();
 
   await page.getByRole("navigation").getByRole("button", { name: "Sales / Purchase Returns" }).click();
@@ -185,7 +203,7 @@ test("posts a purchase with a saved tax rule and reverses the original tax on pa
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Purchase Entry & Bills" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Purchase" }).click();
   await page.locator(".co-form select").nth(0).selectOption("99999999-9999-4999-8999-999999999998");
   await page.locator(".co-form select").nth(2).selectOption(productId);
   await page.getByLabel("Cases").fill("1");
