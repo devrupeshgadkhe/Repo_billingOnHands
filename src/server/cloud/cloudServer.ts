@@ -160,10 +160,11 @@ export function createCloudApplication(
   app.use("/api/enrollment", developerPortalRouter);
   app.use("/api/developer", developerPortalRouter);
 
+  const cloudRateLimiter = new PostgresCloudRateLimitGate(cloudPool);
   app.use("/api/auth", createCloudAuthRouter({
     pool: cloudPool,
     allowedOrigins: config.allowedOrigins,
-    rateLimiter: new PostgresCloudRateLimitGate(cloudPool)
+    rateLimiter: cloudRateLimiter
   }));
   app.use("/api/context", createTenantContextRouter(cloudPool));
   app.use("/api/v2", createShopProfileRouter(cloudPool));
@@ -181,7 +182,7 @@ export function createCloudApplication(
   app.use("/api/v2", createOffersRouter(cloudPool));
   app.use("/api/v2", createLoyaltySettingsRouter(cloudPool));
   app.use("/api/v2", createLiquorTaxSettingsRouter(cloudPool));
-  app.use("/api/v2", createCloudMunimjiRouter(cloudPool));
+  app.use("/api/v2", createCloudMunimjiRouter(cloudPool, undefined, undefined, cloudRateLimiter));
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Cloud API endpoint not found." });
