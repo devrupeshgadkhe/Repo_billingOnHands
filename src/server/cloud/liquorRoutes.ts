@@ -6,6 +6,7 @@ import type { CloudPgPool } from "./tenantTransaction.ts";
 import { hasShopCapability } from "./shopAuthorization.ts";
 import { calculateLiquorSaleTax, prorateLiquorTaxBreakdown } from "./liquorSaleTax.ts";
 import { applyLiquorPurchaseDiscount } from "./liquorPurchaseMath.ts";
+import { LiquorInvoiceScannerError, parseLiquorPurchaseInvoice, validateLiquorInvoiceScanInput } from "./liquorInvoiceScanner.ts";
 import { readCloudLiquorTaxRules } from "./liquorTaxSettingsRoutes.ts";
 import type { LiquorTaxBreakdown } from "../liquorTaxEngine.ts";
 
@@ -90,6 +91,39 @@ export function summarizeLiquorPurchaseCharges(charges: Array<{ amount: string |
 export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: RequestHandler = createCloudSessionMiddleware(pool)) {
   const router = Router();
   router.use(sessionMiddleware);
+
+  router.post("/tenants/:tenantId/shops/:shopId/liquor/purchases/scan", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      if (!UUID.test(tenantId) || !UUID.test(shopId)) {
+        res.status(400).json({ error: "Valid tenant and shop IDs are required." });
+        return;
+      }
+      let input;
+      try { input = validateLiquorInvoiceScanInput(req.body); }
+      catch (error) {
+        res.status(error instanceof LiquorInvoiceScannerError ? error.status : 400)
+          .json({ error: error instanceof Error ? error.message : "Invoice scan request is invalid." });
+        return;
+      }
+      await withAuthorizedShopTransaction(
+        pool,
+        { userId: String(res.locals.cloudUserId), tenantId, shopId },
+        "liquor.purchase.manage",
+        async client => { await assertWineShop(client, tenantId, shopId); }
+      );
+      const apiKey = process.env.GEMINI_API_KEY?.trim() || "";
+      const invoice = await parseLiquorPurchaseInvoice(input, apiKey);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ invoice, reviewRequired: true, posted: false });
+    } catch (error) {
+      if (error instanceof LiquorInvoiceScannerError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      next(error);
+    }
+  });
 
   router.get("/tenants/:tenantId/shops/:shopId/liquor/products", async (req, res, next) => {
     try {

@@ -65,6 +65,9 @@ interface InvoiceUploadModalProps {
   existingItems?: Item[];
   businessType?: string;
   txType?: 'sale' | 'purchase';
+  parseEndpoint?: string;
+  maxFileSizeMB?: number;
+  cloudMode?: boolean;
 }
 
 export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
@@ -75,7 +78,10 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
   existingParties = [],
   existingItems = [],
   businessType,
-  txType = "purchase"
+  txType = "purchase",
+  parseEndpoint = "/api/ai/parse-invoice",
+  maxFileSizeMB = 25,
+  cloudMode = false
 }) => {
   const isRestaurantMode = businessType === "restaurant";
   // 1. All useState hooks (must run unconditionally on every render)
@@ -153,8 +159,8 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
       return;
     }
 
-    if (file.size > 25 * 1024 * 1024) {
-      setErrorMessage("File size is too large (Maximum 25 MB).");
+    if (file.size > maxFileSizeMB * 1024 * 1024) {
+      setErrorMessage("File size is too large (Maximum " + maxFileSizeMB + " MB).");
       return;
     }
 
@@ -194,7 +200,7 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
     setProcessingStep("Reading invoice and extracting details...");
 
     try {
-      const response = await fetch("/api/ai/parse-invoice", {
+      const response = await fetch(parseEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -380,7 +386,7 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
               </h3>
               <p className="text-xs text-slate-500">
                 {modalStep === "review"
-                  ? "Verify extracted details. New suppliers and products will automatically be created in system."
+                  ? "{cloudMode ? "Verify extracted details. Match every supplier and product before saving the purchase draft." : "Verify extracted details. New suppliers and products will automatically be created in system."}"
                   : "Upload a photo or PDF of the supplier bill; items and financial totals will be automatically extracted."}
               </p>
             </div>
