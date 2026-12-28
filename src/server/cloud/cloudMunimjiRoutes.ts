@@ -45,11 +45,18 @@ function parseResponse(raw: string, fallbackText: string) {
   const allowedIntents = new Set(["PRICE_QUERY", "PRODUCT_LIST", "STOCK_QUERY", "BUSINESS_AUDIT", "NAVIGATE", "GENERAL_CHAT"]);
   const intent = typeof parsed.intent === "string" && allowedIntents.has(parsed.intent) ? parsed.intent : "GENERAL_CHAT";
   const replyText = typeof parsed.replyText === "string" ? parsed.replyText.trim().slice(0, 4000) : "";
-  const cards = Array.isArray(parsed.displayCards) ? parsed.displayCards.slice(0, 4).filter(card =>
-    card && typeof card === "object" && !Array.isArray(card) &&
-    typeof (card as Record<string, unknown>).type === "string" &&
-    typeof (card as Record<string, unknown>).title === "string"
-  ) : [];
+  const allowedCardTypes = new Set(["mini_bill", "price_guide", "supplier_comparison", "stock_alert", "leakage_report", "test_report", "product_list", "party_list", "table_list", "offer_card"]);
+  const cards = Array.isArray(parsed.displayCards) ? parsed.displayCards.slice(0, 4).flatMap(card => {
+    if (!card || typeof card !== "object" || Array.isArray(card)) return [];
+    const item = card as Record<string, unknown>;
+    if (typeof item.type !== "string" || !allowedCardTypes.has(item.type) ||
+        typeof item.title !== "string" || !item.title.trim()) return [];
+    const data = item.data ?? {};
+    try {
+      if (JSON.stringify(data).length > 5000) return [];
+    } catch { return []; }
+    return [{ type: item.type, title: item.title.trim().slice(0, 120), data }];
+  }) : [];
   return { intent, replyText: replyText || fallbackText, displayCards: cards };
 }
 
