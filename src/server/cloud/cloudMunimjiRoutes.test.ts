@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createCloudMunimjiRouter } from "./cloudMunimjiRoutes.ts";
+import { createCloudMunimjiRouter, parseCloudMunimjiResponse } from "./cloudMunimjiRoutes.ts";
 import type { CloudPgPool, CloudPgClient } from "./tenantTransaction.ts";
 import { createServer } from "node:http";
 import express from "express";
@@ -183,4 +183,13 @@ test("Cloud Munimji omits liquor operations and party balances when the employee
     await server.close();
     if (previousKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previousKey;
   }
+});
+
+test("Cloud Munimji parser allows only whitelisted navigation actions and rejects mutations", () => {
+  const allowed = parseCloudMunimjiResponse(JSON.stringify({ intent: "NAVIGATE", replyText: "Opening reports.", displayCards: [], actionPayload: { action: "NAVIGATE", targetTab: "reports" } }), "fallback");
+  assert.deepEqual(allowed.actionPayload, { action: "NAVIGATE", targetTab: "reports" });
+  const unknownTarget = parseCloudMunimjiResponse(JSON.stringify({ intent: "NAVIGATE", replyText: "Opening.", displayCards: [], actionPayload: { action: "NAVIGATE", targetTab: "../../admin" } }), "fallback");
+  assert.equal(unknownTarget.actionPayload, null);
+  const mutation = parseCloudMunimjiResponse(JSON.stringify({ intent: "GENERAL_CHAT", replyText: "Invoice created.", displayCards: [], actionPayload: { action: "CREATE_INVOICE", invoice: { total: 100 } } }), "fallback");
+  assert.equal(mutation.actionPayload, null);
 });
