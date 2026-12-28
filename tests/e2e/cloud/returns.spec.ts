@@ -212,7 +212,7 @@ test("edits a Wine Shop product without changing its bottle conversion", async (
   await mockCloudApi(page);
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
-  await page.getByRole("navigation").getByRole("button", { name: "Liquor Products" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Products / Brand Master" }).click();
   await expect(page.getByRole("button", { name: "Smart Scan" })).toBeVisible();
   await page.getByRole("button", { name: "Edit" }).click();
   await page.getByLabel("Sale price per bottle", { exact: true }).fill("700");
