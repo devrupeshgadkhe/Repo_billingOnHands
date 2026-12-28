@@ -1,0 +1,13 @@
+import React,{useEffect,useMemo,useState} from "react";
+import {AlertCircle,RefreshCw,Search} from "lucide-react";
+import {getJson} from "./cloudApi";
+type Movement={id:string;item_id:string;item_name:string;godown_id:string;godown_name:string;movement_type:string;quantity_delta:string;unit:string;occurred_at:string;reason:string|null;reference?:string|null};
+type Props={tenantId:string;shopId:string};
+export default function CloudStockLedger({tenantId,shopId}:Props){
+ const [rows,setRows]=useState<Movement[]>([]),[search,setSearch]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const base="/api/v2/tenants/"+encodeURIComponent(tenantId)+"/shops/"+encodeURIComponent(shopId)+"/stock/movements?limit=250";
+ const refresh=async()=>{setBusy(true);setError("");try{const r=await getJson<{items:Movement[]}>(base);setRows(r.items||[]);}catch(e){setError(e instanceof Error?e.message:"Unable to load stock ledger.");}finally{setBusy(false);}};
+ useEffect(()=>{void refresh();},[tenantId,shopId]);
+ const visible=useMemo(()=>rows.filter(r=>[r.item_name,r.godown_name,r.movement_type,r.reason,r.reference].some(v=>String(v||"").toLowerCase().includes(search.toLowerCase()))),[rows,search]);
+ return <div className="co-wrap"><div className="co-heading"><div><h2>Stock Ledger</h2><p>Auditable stock movement history across purchases, sales, returns, transfers and adjustments.</p></div><button className="cw-ghost" onClick={()=>void refresh()} disabled={busy}><RefreshCw size={14}/> Refresh</button></div>{error&&<div className="cw-error"><AlertCircle size={15}/>{error}</div>}<div className="co-toolbar"><div className="co-search"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search product, godown, movement or reference"/></div><small>{visible.length} movements</small></div><div className="co-table"><table><thead><tr><th>Date</th><th>Product</th><th>Godown</th><th>Movement</th><th>Quantity</th><th>Reason</th><th>Reference</th></tr></thead><tbody>{visible.map(r=><tr key={r.id}><td>{new Date(r.occurred_at).toLocaleString("en-IN")}</td><td>{r.item_name}</td><td>{r.godown_name}</td><td>{r.movement_type.replaceAll("_"," ")}</td><td>{Number(r.quantity_delta).toLocaleString("en-IN",{maximumFractionDigits:3})} {r.unit}</td><td>{r.reason||"—"}</td><td>{r.reference||"—"}</td></tr>)}{!visible.length&&<tr><td colSpan={7} className="co-empty">No stock movements found.</td></tr>}</tbody></table></div></div>;
+}
