@@ -68,6 +68,7 @@ interface InvoiceUploadModalProps {
   parseEndpoint?: string;
   maxFileSizeMB?: number;
   cloudMode?: boolean;
+  requestHeaders?: () => Promise<Record<string, string>>;
 }
 
 export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
@@ -81,7 +82,8 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
   txType = "purchase",
   parseEndpoint = "/api/ai/parse-invoice",
   maxFileSizeMB = 25,
-  cloudMode = false
+  cloudMode = false,
+  requestHeaders
 }) => {
   const isRestaurantMode = businessType === "restaurant";
   // 1. All useState hooks (must run unconditionally on every render)
@@ -200,9 +202,12 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
     setProcessingStep("Reading invoice and extracting details...");
 
     try {
+      const extraHeaders = requestHeaders ? await requestHeaders() : {};
       const response = await fetch(parseEndpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", ...extraHeaders },
         body: JSON.stringify({
           fileBase64: base64Data,
           mimeType: mimeType || "image/jpeg",

@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useState} from "react";
 import {AlertCircle,CheckCircle2,RefreshCw,Plus,Trash2,FileBarChart2,Package,ClipboardList} from "lucide-react";
 import {CloudShop} from "./cloudApi";
 import {CloudGodown,CloudParty,ReportData,StockRow,getGodowns,getParties,getStock,getLiquorReport,postLiquor} from "./cloudOperationsApi";
-import {getJson} from "./cloudApi";
+import {getJson,initializeCsrf} from "./cloudApi";
 import {getLiquorProducts,LiquorProduct} from "./cloudApi";
 import {InvoiceUploadModal, type ParsedInvoiceData} from "../components/InvoiceUploadModal";
 type Props={tenantId:string;shop:CloudShop;tab:"purchases"|"ratecards"|"wholesale"|"counter"|"stockevents"|"returns"|"closing"|"reports";onChanged:()=>void;canSale:boolean;canPurchase:boolean};
@@ -107,7 +107,7 @@ export default function CloudOperations({tenantId,shop,tab,onChanged,canSale,can
  {tab==="purchases"&&<Field label="Purchase notes"><input value={notes} onChange={e=>setNotes(e.target.value)}/></Field>}
  <div className="co-submit"><span>{tab==="returns"?"Return posting will update stock and reverse the supplier/customer ledger balance.":tab==="closing"?"Finalizing a close is immutable; owner approval is required.":tab==="purchases"?"Posting a purchase will increase bottle stock.":"Posting this transaction will update stock and the audit ledger."}</span><button className="cw-primary" disabled={busy||!godownId||products.length===0}>{busy?"Processing…":tab==="closing"?"Finalize daily close":tab==="ratecards"?"Save rate card":tab==="returns"?"Post return document":"Post "+title}</button></div>
  </form>
- {tab==="purchases"&&<InvoiceUploadModal isOpen={scanOpen} onClose={()=>setScanOpen(false)} onInvoiceParsed={applyScannedInvoice} parseEndpoint={base+"/liquor/purchases/scan"} maxFileSizeMB={2.6} cloudMode />}
+ {tab==="purchases"&&<InvoiceUploadModal isOpen={scanOpen} onClose={()=>setScanOpen(false)} onInvoiceParsed={applyScannedInvoice} parseEndpoint={base+"/liquor/purchases/scan"} maxFileSizeMB={2.6} cloudMode requestHeaders={async()=>({"X-CSRF-Token":await initializeCsrf()})} />}
  <div className="co-note"><ClipboardList size={16}/><span>Every transaction uses a unique idempotency key, authenticated shop context and server-side permission checks. A failed submission will not be treated as posted.</span></div>
  </div>;
 }
