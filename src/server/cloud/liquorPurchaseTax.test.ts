@@ -13,7 +13,7 @@ test("purchase tax uses saved rule rate and computes separate and inclusive amou
   const result = calculateLiquorPurchaseTax(1000, [
     { ruleId: "gst-5", taxCreditable: true }, { ruleId: "excise-10", taxCreditable: false }
   ], [rule(), rule({ id: "excise-10", name: "Excise embedded", kind: "excise", ratePercent: 10, productTypes: [], priceInclusive: true, collectFromBuyer: false })], "mixer", "2026-06-01");
-  assert.equal(result.taxTotal, 95.45);
+  assert.equal(result.taxTotal, 140.91);
   assert.equal(result.embeddedTaxTotal, 90.91);
   assert.equal(result.separatelyCollectedTaxTotal, 50);
   assert.equal(result.nonCreditableTaxTotal, 0);
