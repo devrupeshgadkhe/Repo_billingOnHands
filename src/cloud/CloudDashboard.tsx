@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useState} from "react";
 import {Activity,ArrowDownLeft,ArrowRight,ArrowUpRight,AlertTriangle,BarChart3,ClipboardList,Package,RefreshCw,ShoppingCart,Wallet} from "lucide-react";
 import {getJson} from "./cloudApi";
 
-type Props={tenantId:string;shopId:string;onNavigate:(tab:any)=>void};
+type Props={tenantId:string;shopId:string;shopName:string;onNavigate:(tab:any)=>void};
 type Item={id:string;name:string;baseUnit:string;purchasePrice:string;minStockAlert:string;trackStock:boolean};
 type StockRow={item_id:string;name:string;godown_id:string;godown_name:string;quantity:string};
 type Invoice={id:string;invoice_number:string;document_type:string;document_date:string;party_name_snapshot:string;total_amount:string;paid_amount:string;remaining_amount:string;status:string};
@@ -10,7 +10,7 @@ type Report={from:string;to:string;outstanding:Array<{party_id:string;name:strin
 const iso=(date:Date)=>{const y=date.getFullYear(),m=String(date.getMonth()+1).padStart(2,"0"),d=String(date.getDate()).padStart(2,"0");return y+"-"+m+"-"+d;};
 const money=(value:unknown)=>"₹"+Number(value||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 const number=(value:unknown)=>Number(value||0);
-export default function CloudDashboard({tenantId,shopId,onNavigate}:Props){
+export default function CloudDashboard({tenantId,shopId,shopName,onNavigate}:Props){
  const [report,setReport]=useState<Report|null>(null),[items,setItems]=useState<Item[]>([]),[stock,setStock]=useState<StockRow[]>([]),[invoices,setInvoices]=useState<Invoice[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState("");
  const base="/api/v2/tenants/"+encodeURIComponent(tenantId)+"/shops/"+encodeURIComponent(shopId);
@@ -47,7 +47,7 @@ export default function CloudDashboard({tenantId,shopId,onNavigate}:Props){
   return{receivables,payables,sales,purchases,stockValue:(report?.stockValuation||[]).reduce((sum,row)=>sum+number(row.stock_value),0),lowStock,trend,max,recent:invoices.slice(0,8)};
  },[report,items,stock,invoices]);
  return <div className="co-wrap cloud-dashboard">
-  <div className="co-heading"><div><h2>Business Dashboard</h2><p>Live overview · Month to date {report?report.from+" to "+report.to:""}</p></div><button className="cw-ghost" onClick={()=>void refresh()} disabled={busy}><RefreshCw size={14}/>{busy?"Refreshing…":"Refresh"}</button></div>
+  <div className="co-heading"><div><h2>{shopName}</h2><p>Business Dashboard · Live overview · Month to date {report?report.from+" to "+report.to:""}</p></div><button className="cw-ghost" onClick={()=>void refresh()} disabled={busy}><RefreshCw size={14}/>{busy?"Refreshing…":"Refresh"}</button></div>
   {error&&<div className="cw-error">{error}</div>}
   <div className="cloud-dashboard-kpis">
    <article><span><ArrowUpRight size={16}/> To Receive</span><strong>{money(metrics.receivables)}</strong><small>Outstanding customer balances</small></article>
