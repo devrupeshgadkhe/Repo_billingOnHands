@@ -220,3 +220,14 @@ Preserve Developer Login, Developer Owner Creation, Owner Login, Cloud Authentic
 - Latest CI runs: Cloud Frontend `52235624596` QUEUED; PostgreSQL Integration `52235624615` QUEUED; Windows Electron `52235624601` PENDING. Older in-progress runs were superseded by later main commits and cancelled; do not count as passes.
 - Production alias remains READY on older deployment `dpl_B8TPaZKftgNJskCuASC3MYUgiKwc`, source `873ee994`; newer Vercel Git checks reported `build-rate-limit`. Do not claim latest Purchase Return/UI code is live; no manual deploy/promotion.
 - Next: finish latest CI, verify Vercel after build limit clears, then test purchase + partial return only in an authorized test tenant and reconcile supplier ledger, stock, landed cost and tax report.
+
+
+## 2026-12-28 — Liquor Purchase Tax + Purchase Return reversal handoff refresh
+
+- Latest main HEAD `479510409b0d8c3090ca4a9ccd48f420e098e613`; latest implementation source `5164046ec3a9229e1784290648eca92c8244c568`.
+- Purchase tax implementation mirrors Offline: per-line configured rule, operator rate override validated 0–1000%, ITC flag; server calculates tax from validated rule attributes. Smart Scan preselects only a unique exact active GST rule when product is matched; ambiguous/unmatched lines remain manual review.
+- Purchase line snapshots, receipt totals, non-creditable landed-cost treatment, immutable snapshot-based proportional Purchase Return reversal, tax component reporting and daily purchase summary fields are implemented.
+- Supabase migration `liquor_purchase_tax_snapshots` applied and repository history registered; live schema test 020 passed. No customer transaction/stock/ledger/tax-setting/secret writes.
+- Cloud Frontend run `52236644914`: TypeScript, tax tests, Cloud API tests, production builds and server bundles passed; browser E2E in progress. The previous E2E failure on `5164046` was a missing mocked response for the new protected purchase-tax-rules GET; added it to `tests/e2e/cloud/returns.spec.ts` in `4795104`. Rerun PG integration on latest main is required.
+- Latest Windows Electron run `52236644886` pending. Production alias remains on older READY deployment `dpl_B8TPaZKftgNJskCuASC3MYUgiKwc` (source `873ee994`); newer Vercel Git checks report `build-rate-limit`. Do not claim latest code is deployed.
+- Next: complete latest browser E2E, rerun PostgreSQL 15/16/17 integration on latest main, verify Electron, recheck Vercel when rate limit clears, then perform a safe test-tenant purchase/partial-return reconciliation.
