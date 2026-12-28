@@ -979,3 +979,10 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Windows Electron run `52282328613` SUCCESS: Windows executable packaging, SQLite smoke test, `latest.yml` metadata and GitHub Release upload all completed. The workflow refreshed to current `main` before building.
 - Code commit `5d602b4fae2f406171f0f1e7a770d9a448d2e197`: Cloud Frontend `52282635931` SUCCESS; PostgreSQL integration `52282636351` SUCCESS across PG15/16/17. Cloud Frontend includes Offline Liquor clean-install acceptance and Cloud browser E2E.
 - Remaining production-only blockers: migration 032 explicit approval/application, production `GEMINI_API_KEY` configuration and smoke test, live stock/cash/tax/party-ledger reconciliation, and Maharashtra licence/excise/tax/receipt/retention review. No production DB migration or secret change has been made.
+
+
+## Read-only production audit — 2026-12-28
+- Supabase project migration history is through 031; 032 absent. Production Liquor profile, purchase receipt, counter sale and closing tables currently contain zero rows; sale_return/purchase_return invoices also zero. There is no real Liquor dataset to reconcile until the first tenant's opening stock and operations are entered.
+- Vercel production env metadata has no `GEMINI_API_KEY` (decryption was not requested). Ask owner to add it in Vercel Project Settings; never ask them to paste the secret into chat.
+- Supabase advisor findings: four INFO-only RLS-enabled/no-policy internal tables (deny-by-default), plus INFO-level unindexed Liquor foreign keys. Review an additive index migration separately before scaling; do not alter production schema without approval.
+- No live migration, secret edit, or production data mutation was performed during this audit.
