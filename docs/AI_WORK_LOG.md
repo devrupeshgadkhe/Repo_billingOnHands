@@ -726,3 +726,14 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Supabase project `eopbuxayflecxeusvhyi`: migration `liquor_purchase_tax_snapshots` applied successfully; repository migration history entry `031_liquor_purchase_tax_snapshots.sql` registered. Read-only schema inspection confirmed all new columns/defaults/constraints. No customer transaction or stock/ledger rows were written.
 - Latest observed main HEAD `239878dd6ff832d6e437ac9c23fa3df943e1f104`. Cloud Frontend Validation `52235147016` in progress at TypeScript validation; Cloud PostgreSQL Integration `52235146982` in progress; Windows Electron `52235146937` pending. Do not claim final verification until all three finish.
 - Vercel production deployment for this HEAD not yet verified. No manual production promotion or secret change was performed.
+
+
+## 2026-12-28 — Cloud Liquor Purchase Tax + Purchase Return Tax Reversal (latest handoff)
+
+- Latest main source: `1745cebfd23642997693df99a49456e978ddf6f9`.
+- Added saved-rule server calculation, purchase-manage protected tax-rule endpoint, Cloud line selectors/ITC flag, Smart Scan exact unique GST rule matching, immutable purchase line snapshots, receipt tax totals, non-creditable landed-cost treatment, original-snapshot proportional Purchase Return reversal, and purchase/return tax report components.
+- Added helper tests for inclusive/separate tax, disabled/scope/product/effective-date rejection, duplicate selections, non-creditable tax, TCS and original-snapshot proration. Added viewer-denial test for the purchase tax rules endpoint.
+- Supabase `eopbuxayflecxeusvhyi`: migration `liquor_purchase_tax_snapshots` applied; `031_liquor_purchase_tax_snapshots.sql` registered in `boh_migrations.schema_migrations`. Live schema test 020 passed. No customer transactions/stock/ledger/tax settings/secrets changed.
+- Latest CI runs: Cloud Frontend `52235624596` QUEUED; PostgreSQL Integration `52235624615` QUEUED; Windows Electron `52235624601` PENDING. Older in-progress runs were superseded by later main commits and cancelled; do not count as passes.
+- Production alias remains READY on older deployment `dpl_B8TPaZKftgNJskCuASC3MYUgiKwc`, source `873ee994`; newer Vercel Git checks reported `build-rate-limit`. Do not claim latest Purchase Return/UI code is live; no manual deploy/promotion.
+- Next: finish latest CI, verify Vercel after build limit clears, then test purchase + partial return only in an authorized test tenant and reconcile supplier ledger, stock, landed cost and tax report.
