@@ -57,7 +57,7 @@ test("creates a flexible service job, posts its GST invoice and manages warranty
  await page.getByLabel("Work performed").fill("Display replaced and tested");
  await page.getByRole("button",{name:"Save work details"}).click();
  await expect(page.getByText("Inspection and repair details updated.")).toBeVisible();
- await page.getByRole("button",{name:/Bill/}).click();
+ await page.getByRole("button",{name:"Bill",exact:true}).click();
  await page.getByLabel("Stock location").selectOption(godownId);
  await page.getByRole("button",{name:"Post GST invoice"}).click();
  await expect(page.getByText(/Invoice .* posted/)).toBeVisible();
