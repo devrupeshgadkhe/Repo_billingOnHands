@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { calculateLiquorPurchaseTax, prorateLiquorPurchaseTaxSnapshot } from "./liquorPurchaseTax.ts";
+import type { CloudLiquorTaxRule } from "./liquorTaxSettingsRoutes.ts";
+
+const rule = (overrides: Partial<CloudLiquorTaxRule> = {}): CloudLiquorTaxRule => ({
+  id: "gst-5", name: "GST 5%", kind: "gst", ratePercent: 5, productTypes: ["mixer"],
+  appliesTo: ["purchase"], effectiveFrom: "2026-01-01", enabled: true,
+  priceInclusive: false, collectFromBuyer: true, ...overrides
+});
+
+test("purchase tax uses saved rule rate and computes separate and inclusive amounts", () => {
+  const result = calculateLiquorPurchaseTax(1000, [
+    { ruleId: "gst-5", taxCreditable: true }, { ruleId: "excise-10", taxCreditable: false }
+  ], [rule(), rule({ id: "excise-10", name: "Excise embedded", kind: "excise", ratePercent: 10, productTypes: [], priceInclusive: true, collectFromBuyer: false })], "mixer", "2026-06-01");
+  assert.equal(result.taxTotal, 95.45);
+  assert.equal(result.embeddedTaxTotal, 90.91);
+  assert.equal(result.separatelyCollectedTaxTotal, 50);
+  assert.equal(result.nonCreditableTaxTotal, 0);
+});
+
+test("purchase tax rejects disabled, wrong-scope, wrong-product and out-of-date rules", () => {
+  assert.throws(() => calculateLiquorPurchaseTax(100, [{ ruleId: "x" }], [rule({ id: "x", enabled: false })], "mixer", "2026-06-01"), /no longer active/);
+  assert.throws(() => calculateLiquorPurchaseTax(100, [{ ruleId: "x" }], [rule({ id: "x", appliesTo: ["counter_sale"] })], "mixer", "2026-06-01"), /not configured for purchases/);
+  assert.throws(() => calculateLiquorPurchaseTax(100, [{ ruleId: "x" }], [rule({ id: "x", productTypes: ["spirit"] })], "mixer", "2026-06-01"), /does not apply/);
+  assert.throws(() => calculateLiquorPurchaseTax(100, [{ ruleId: "x" }], [rule({ id: "x", effectiveFrom: "2027-01-01" })], "mixer", "2026-06-01"), /not effective/);
+});
+
+test("purchase tax rejects duplicate rule selections and client-provided rates are not accepted", () => {
+  assert.throws(() => calculateLiquorPurchaseTax(100, [{ ruleId: "gst-5" }, { ruleId: "gst-5" }], [rule()], "mixer", "2026-06-01"), /duplicated/);
+  assert.equal(calculateLiquorPurchaseTax(100, [{ ruleId: "gst-5", taxCreditable: true }], [rule({ ratePercent: 7 })], "mixer", "2026-06-01").components[0]?.ratePercent, 7);
+});
+
+test("purchase return prorates the original snapshot and never needs current tax rules", () => {
+  const original = calculateLiquorPurchaseTax(1000, [{ ruleId: "gst-5", taxCreditable: true }], [rule()], "mixer", "2026-06-01");
+  const partial = prorateLiquorPurchaseTaxSnapshot(original, 0.25);
+  assert.equal(partial.separatelyCollectedTaxTotal, 12.5);
+  assert.equal(partial.taxTotal, 12.5);
+  assert.equal(partial.components[0]?.taxableBase, 250);
+  assert.throws(() => prorateLiquorPurchaseTaxSnapshot(original, 1.1), /between zero and one/);
+});
