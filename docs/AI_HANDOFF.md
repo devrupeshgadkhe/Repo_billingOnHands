@@ -973,3 +973,9 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Production Vercel latest READY deployment observed at commit `76bce1d3e7ed4618ecabda332c5be3ed88a764c0`; no new production deployment was manually requested. Vercel production env metadata has no `GEMINI_API_KEY`; do not request or print secret values. User must configure it in Vercel or explicitly authorize a safe secret setup workflow.
 - Supabase project `eopbuxayflecxeusvhyi` migration list currently has migrations through 031; migration `032_liquor_counter_sale_returns.sql` is absent. Production aggregate query returned zero existing sale_return/purchase_return records. Still do not apply 032 without explicit user approval.
 - Estimated Liquor technical implementation ~92%, not 100% production/legal readiness. Remaining: Electron SUCCESS; explicit migration approval/application; production Gemini key and smoke test; real production reconciliation; Maharashtra licence/excise/tax/receipt/retention source documents and qualified review. No production DB change, secret change or destructive action was made.
+
+
+## Final CI follow-up — Liquor / Windows Electron (2026-12-28)
+- Windows Electron run `52282328613` SUCCESS: Windows executable packaging, SQLite smoke test, `latest.yml` metadata and GitHub Release upload all completed. The workflow refreshed to current `main` before building.
+- Code commit `5d602b4fae2f406171f0f1e7a770d9a448d2e197`: Cloud Frontend `52282635931` SUCCESS; PostgreSQL integration `52282636351` SUCCESS across PG15/16/17. Cloud Frontend includes Offline Liquor clean-install acceptance and Cloud browser E2E.
+- Remaining production-only blockers: migration 032 explicit approval/application, production `GEMINI_API_KEY` configuration and smoke test, live stock/cash/tax/party-ledger reconciliation, and Maharashtra licence/excise/tax/receipt/retention review. No production DB migration or secret change has been made.
