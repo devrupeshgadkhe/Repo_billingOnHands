@@ -5,6 +5,7 @@ import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
 import { hasShopCapability } from "./shopAuthorization.ts";
 import { calculateLiquorSaleTax, prorateLiquorTaxBreakdown } from "./liquorSaleTax.ts";
+import { applyLiquorPurchaseDiscount } from "./liquorPurchaseMath.ts";
 import { readCloudLiquorTaxRules } from "./liquorTaxSettingsRoutes.ts";
 import type { LiquorTaxBreakdown } from "../liquorTaxEngine.ts";
 
@@ -279,8 +280,8 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
             : received * Number(line.unitRate);
           const roundedGross = Number(grossLineCost.toFixed(2));
           const discountAmount = Number(line.discountAmount);
-          if (discountAmount > roundedGross) throw new TypeError("Purchase line discount cannot exceed the line amount.");
-          const lineCost = Number((roundedGross - discountAmount).toFixed(2));
+          const discounted = applyLiquorPurchaseDiscount(roundedGross, discountAmount);
+          const lineCost = discounted.lineCost;
           return { ...line, profile, received, grossLineCost: roundedGross, discountAmount, lineCost };
         });
         const grossSubtotal = Number(prepared.reduce((sum,line)=>sum+line.grossLineCost,0).toFixed(2));
