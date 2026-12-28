@@ -3,6 +3,7 @@ import { Bot, Send, X, LoaderCircle, Languages, Sparkles } from "lucide-react";
 import { sendCloudMunimjiCommand, type CloudMunimjiLanguage, type CloudMunimjiMessage } from "./cloudApi";
 
 type Props = { tenantId: string; shopId: string; shopName: string };
+type ChatMessage = CloudMunimjiMessage & { cards?: Array<{ type: string; title: string; data: unknown }> };
 
 const labels: Record<CloudMunimjiLanguage, { title: string; welcome: string; placeholder: string; send: string }> = {
   mr: { title: "डिजिटल मुनीमजी", welcome: "राम राम मालक! मी तुमचा डिजिटल मुनीमजी. दुकानातील वस्तू, भाव आणि उपलब्ध साठ्याबद्दल विचारा.", placeholder: "मुनीमजींना काही विचारा...", send: "पाठवा" },
@@ -16,7 +17,7 @@ export default function CloudMunimji({ tenantId, shopId, shopName }: Props) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [messages, setMessages] = useState<CloudMunimjiMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const t = labels[language];
 
@@ -38,9 +39,9 @@ export default function CloudMunimji({ tenantId, shopId, shopName }: Props) {
     setBusy(true);
     try {
       const response = await sendCloudMunimjiCommand(tenantId, shopId, {
-        text, language, history: messages.slice(-6)
+        text, language, history: messages.slice(-6).map(({ sender, text }) => ({ sender, text }))
       });
-      setMessages(current => [...current, { sender: "munimji", text: response.replyText }].slice(-14));
+      setMessages(current => [...current, { sender: "munimji", text: response.replyText, cards: response.displayCards }].slice(-14));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Munimji is temporarily unavailable.");
     } finally {
@@ -66,7 +67,7 @@ export default function CloudMunimji({ tenantId, shopId, shopName }: Props) {
       </div>
       <div aria-live="polite" style={{ flex: 1, overflowY: "auto", padding: 13, display: "flex", flexDirection: "column", gap: 10, background: "#f8faf8" }}>
         {messages.length === 0 && <div style={{ alignSelf: "flex-start", maxWidth: "92%", padding: 12, borderRadius: "14px 14px 14px 4px", background: "#fff", color: "#263b31", boxShadow: "0 1px 4px #142e2012", fontSize: 14 }}>{t.welcome}<div style={{ marginTop: 8, color: "#718078", fontSize: 11 }}>Read-only assistant · No transaction is saved automatically</div></div>}
-        {messages.map((message, index) => <div key={index} style={{ alignSelf: message.sender === "user" ? "flex-end" : "flex-start", maxWidth: "90%", padding: "10px 12px", borderRadius: message.sender === "user" ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: message.sender === "user" ? "#dcece2" : "#fff", color: "#20352b", whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.45, boxShadow: "0 1px 4px #142e2010" }}>{message.text}</div>)}
+        {messages.map((message, index) => <div key={index} style={{ alignSelf: message.sender === "user" ? "flex-end" : "flex-start", maxWidth: "90%", padding: "10px 12px", borderRadius: message.sender === "user" ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: message.sender === "user" ? "#dcece2" : "#fff", color: "#20352b", whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.45, boxShadow: "0 1px 4px #142e2010" }}>{message.text}{message.sender === "munimji" && message.cards?.map((card, cardIndex) => <article key={cardIndex} style={{ marginTop: 8, padding: 9, border: "1px solid #dfe8e1", borderRadius: 9, background: "#f7faf8" }}><strong style={{ display: "block", marginBottom: 5, fontSize: 12 }}>{card.title}</strong><pre style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, color: "#52665d" }}>{JSON.stringify(card.data, null, 2)}</pre></article>)}</div>)}
         {busy && <div style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 7, padding: 10, color: "#52665d", fontSize: 13 }}><LoaderCircle size={15}/> {language === "mr" ? "मुनीमजी हिशोब करत आहेत..." : language === "hi" ? "मुनीमजी हिसाब कर रहे हैं..." : "Munimji is thinking..."}</div>}
         {error && <div role="alert" style={{ color: "#9f3328", background: "#fff0ed", padding: 9, borderRadius: 8, fontSize: 12 }}>{error}</div>}
       </div>
