@@ -15,6 +15,7 @@ export default function CloudParties({tenantId,shopId,canManage,canManageSetting
  const refresh=async()=>{setBusy(true);setError("");try{const r=await getJson<{items:Party[]}>(base+"?q="+encodeURIComponent(search));setItems(r.items||[]);}catch(e){setError(e instanceof Error?e.message:"Unable to load parties.");}finally{setBusy(false);}};
  const loadLoyaltySettings=async()=>{setSettingsBusy(true);try{const r=await getJson<{config:LoyaltyConfig}>(base.slice(0,-"/parties".length)+"/settings/loyalty");setLoyaltyConfig(r.config);setSettingsLoaded(true);}catch(e){setError(e instanceof Error?e.message:"Unable to load loyalty settings.");}finally{setSettingsBusy(false);}};
  const saveLoyaltySettings=async(e:React.FormEvent)=>{e.preventDefault();setSettingsBusy(true);setError("");setSuccess("");try{const r=await patchJson<{config:LoyaltyConfig}>(base.slice(0,-"/parties".length)+"/settings/loyalty",{...loyaltyConfig});setLoyaltyConfig(r.config);setSuccess("Loyalty settings saved successfully.");}catch(e){setError(e instanceof Error?e.message:"Unable to save loyalty settings.");}finally{setSettingsBusy(false);}};
+ useEffect(()=>{setForm(empty(initialPartyType));setEditing("");setOpen(false);setLoyalty(null);},[initialPartyType]);
  useEffect(()=>{void refresh();},[tenantId,shopId,search]);
  useEffect(()=>{setSettingsLoaded(false);if(initialPartyType!=="supplier")void loadLoyaltySettings();},[tenantId,shopId,initialPartyType]);
  const visibleItems=items.filter(p=>initialPartyType==="both"||p.partyType==="both"||p.partyType===initialPartyType);
