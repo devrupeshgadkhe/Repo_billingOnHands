@@ -14,7 +14,7 @@ const MAX_HISTORY = 6;
 type MunimjiLanguage = "mr" | "hi" | "en";
 type CloudMunimjiContext = {
   shop: { name: string; businessType: string; timezone: string };
-  products: Array<{ name: string; brand: string | null; unit: string; salePrice: string; purchasePrice: string; stock: string; volumeMl: number | null; bottlesPerCase: number | null }>;
+  products: Array<{ name: string; brand: string | null; unit: string; salePrice: string; purchasePrice?: string; stock: string; volumeMl: number | null; bottlesPerCase: number | null }>;
   productCount: number;
   liquor?: {
     recentPurchases?: Array<{ date: string; receiptNumber: string; supplier: string; total: string }>;
@@ -22,7 +22,7 @@ type CloudMunimjiContext = {
     recentWholesaleSales?: Array<{ date: string; invoiceNumber: string; party: string; total: string; outstanding: string; status: string }>;
     recentReturns?: Array<{ date: string; documentNumber: string; type: string; party: string; total: string; originalDocument: string | null; settlementMode: string | null }>;
     dailyClosings?: Array<{ date: string; shift: string; status: string; calculated: string; physical: string; variance: string }>;
-    partyBalances?: Array<{ name: string; phone: string | null; balance: string }>;
+    partyBalances?: Array<{ name: string; balance: string }>;
   };
 };
 
@@ -134,6 +134,13 @@ export function createCloudMunimjiRouter(
           );
           const shop = shopResult.rows[0];
           if (!shop) return null;
+          const member = await client.query<{ role: string; permissions: unknown }>(
+            "SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",
+            [tenantId, shopId, String(res.locals.cloudUserId)]
+          );
+          const role = member.rows[0]?.role;
+          const permissions = member.rows[0]?.permissions;
+          const canReadFinance = hasShopCapability(role, permissions, "reports.financial.read");
           const [count, products] = await Promise.all([
             client.query<{ total: string }>(
               "SELECT count(*)::text AS total FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND is_active=true",
@@ -159,20 +166,13 @@ export function createCloudMunimjiRouter(
             productCount: Number(count.rows[0]?.total ?? 0),
             products: products.rows.map(item => ({
               name: item.name, brand: item.brand, unit: item.base_unit,
-              salePrice: item.sale_price, purchasePrice: item.purchase_price,
+              salePrice: item.sale_price, ...(canReadFinance ? { purchasePrice: item.purchase_price } : {}),
               stock: item.stock, volumeMl: item.volume_ml, bottlesPerCase: item.bottles_per_case
             }))
           };
 
           if (shop.business_type === "wine_shop" || shop.business_type === "liquor_shop") {
-            const member = await client.query<{ role: string; permissions: unknown }>(
-              "SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",
-              [tenantId, shopId, String(res.locals.cloudUserId)]
-            );
-            const role = member.rows[0]?.role;
-            const permissions = member.rows[0]?.permissions;
             const canReadParty = hasShopCapability(role, permissions, "party.read");
-            const canReadFinance = hasShopCapability(role, permissions, "reports.financial.read");
             const canReadOperations = hasShopCapability(role, permissions, "reports.operational.read");
 
             const [purchases, sales, wholesale, returns, closings, parties] = await Promise.all([
@@ -196,10 +196,10 @@ export function createCloudMunimjiRouter(
                 "SELECT business_date::text,shift_name,status,calculated_closing_value::text,physical_closing_value::text,variance_value::text FROM public.liquor_daily_closings WHERE tenant_id=$1 AND shop_id=$2 ORDER BY business_date DESC,finalized_at DESC NULLS LAST LIMIT 8",
                 [tenantId, shopId]
               ) : Promise.resolve({ rows: [] as Array<{ business_date: string; shift_name: string; status: string; calculated_closing_value: string; physical_closing_value: string; variance_value: string }> }),
-              canReadParty && canReadFinance ? client.query<{ name: string; phone: string | null; balance: string }>(
-                "SELECT p.name,p.phone,COALESCE(sum(e.signed_amount),0)::numeric(18,2)::text AS balance FROM public.parties p LEFT JOIN public.party_ledger_entries e ON e.tenant_id=p.tenant_id AND e.shop_id=p.shop_id AND e.party_id=p.id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.is_active=true GROUP BY p.id,p.name,p.phone HAVING COALESCE(sum(e.signed_amount),0)<>0 ORDER BY abs(COALESCE(sum(e.signed_amount),0)) DESC LIMIT 20",
+              canReadParty && canReadFinance ? client.query<{ name: string; balance: string }>(
+                "SELECT p.name,COALESCE(sum(e.signed_amount),0)::numeric(18,2)::text AS balance FROM public.parties p LEFT JOIN public.party_ledger_entries e ON e.tenant_id=p.tenant_id AND e.shop_id=p.shop_id AND e.party_id=p.id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.is_active=true GROUP BY p.id,p.name HAVING COALESCE(sum(e.signed_amount),0)<>0 ORDER BY abs(COALESCE(sum(e.signed_amount),0)) DESC LIMIT 20",
                 [tenantId, shopId]
-              ) : Promise.resolve({ rows: [] as Array<{ name: string; phone: string | null; balance: string }> })
+              ) : Promise.resolve({ rows: [] as Array<{ name: string; balance: string }> })
             ]);
             context.liquor = {
               ...(canReadOperations ? {
@@ -210,7 +210,7 @@ export function createCloudMunimjiRouter(
                 dailyClosings: closings.rows.map(row => ({ date: row.business_date, shift: row.shift_name, status: row.status, calculated: row.calculated_closing_value, physical: row.physical_closing_value, variance: row.variance_value }))
               } : {}),
               ...(canReadParty && canReadFinance ? {
-                partyBalances: parties.rows.map(row => ({ name: row.name, phone: row.phone, balance: row.balance }))
+                partyBalances: parties.rows.map(row => ({ name: row.name, balance: row.balance }))
               } : {})
             };
           }
