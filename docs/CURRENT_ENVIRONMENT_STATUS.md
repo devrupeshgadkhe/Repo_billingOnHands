@@ -1,3 +1,13 @@
+## Authoritative current status — 2026-12-28
+
+- Canonical repository: `devrupeshgadkhe/Repo_billingOnHands`, branch `main`; current HEAD: `8fb63c4fb52158a30b09ed0f3f8391038bcd251c`. Do not switch to the scratch repository.
+- Liquor Cloud now supports formal Counter Sale Returns linked to original counter receipts/lines, cumulative return caps, immutable tax reversal, stock restoration, Cash/UPI/Bank refund mode, no fictitious party ledger, and reporting. Purchase/Counter/Wholesale/Return/Stock Event writes enforce finalized-day locks; Daily Close and reversal use exclusive advisory locks.
+- Cloud and Offline Liquor acceptance are wired into CI. Cloud Frontend run `52253425615` SUCCESS (production bundles, Offline Liquor clean-install acceptance, demo sample isolation, Cloud browser E2E). Cloud Authentication PostgreSQL run `52251940653` SUCCESS on PostgreSQL 15/16/17 (Liquor schema test 021, Cloud browser return tests and real PostgreSQL lifecycle API test).
+- Latest added concurrent Counter Return race test: run `52253425627` failed only on a stale final stock expectation (`4.000` instead of the correct `5.000` after the additional successful return). The expectation was corrected in HEAD `8fb63c4`; rerun `52253869239` is in progress. Latest Windows Electron run `52253869224` is pending; prior feature build `52251940658` succeeded.
+- Migration `docs/sql/032_liquor_counter_sale_returns.sql` is source-controlled but NOT applied to live Supabase. No production deployment, production transaction write, destructive DB action or secret change was performed.
+- Remaining gates: finish the latest CI matrix; add explicit Cloud role-specific rate-override and multiple shift/godown regression coverage; confirm actual Maharashtra licence/excise/tax/receipt requirements from source documents or qualified review. Do not invent statutory rates. Do not claim production-certified/100% complete before these gates close.
+- Older status/failure notes below are chronological history; this block is the current source of truth.
+
 
 
 ## Liquor Shop progress batch — 2026-12-28
