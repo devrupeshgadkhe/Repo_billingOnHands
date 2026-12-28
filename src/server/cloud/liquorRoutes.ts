@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { getConfiguredGeminiApiKey } from "../geminiKey.ts";
 import { Router, type RequestHandler } from "express";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
@@ -164,7 +165,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         "liquor.purchase.manage",
         async client => { await assertWineShop(client, tenantId, shopId); }
       );
-      const apiKey = process.env.GEMINI_API_KEY?.trim() || "";
+      const apiKey = getConfiguredGeminiApiKey() || "";
       const invoice = await parseLiquorPurchaseInvoice(input, apiKey);
       res.setHeader("Cache-Control", "no-store");
       res.json({ invoice, reviewRequired: true, posted: false });
