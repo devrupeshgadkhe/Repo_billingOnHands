@@ -253,14 +253,35 @@ test("general business mode supports shared product, party and stock workflows",
 });
 
 
-test("Cloud Digital Munimji sends shop-scoped commands and renders Offline-style cards", async ({ page }) => {
+test("Cloud Digital Munimji supports voice typing, shop-scoped commands and Offline-style cards", async ({ page }) => {
+  await page.addInitScript(() => {
+    class FakeRecognition {
+      continuous = false;
+      interimResults = false;
+      lang = "";
+      onresult: ((event: any) => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      start() {
+        const phrase: any = [{ transcript: "आजचा साठा सांगा" }];
+        phrase.isFinal = true;
+        this.onresult?.({ resultIndex: 0, results: [phrase] });
+        this.onend?.();
+      }
+      stop() { this.onend?.(); }
+    }
+    (window as any).SpeechRecognition = FakeRecognition;
+  });
   await mockCloudApi(page);
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
   await page.getByRole("button", { name: "Open Digital Munimji" }).click();
   await expect(page.getByRole("dialog", { name: "Digital Munimji assistant" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start voice input" })).toBeVisible();
-  await page.getByPlaceholder("मुनीमजींना काही विचारा...").fill("Reserve Whisky चा स्टॉक किती आहे?");
+  const composer = page.getByPlaceholder("मुनीमजींना काही विचारा...");
+  await page.getByRole("button", { name: "Start voice input" }).click();
+  await expect(composer).toHaveValue("आजचा साठा सांगा");
+  await composer.fill("Reserve Whisky चा स्टॉक किती आहे?");
   await page.getByRole("button", { name: "पाठवा" }).click();
   await expect(page.getByText("Reserve Whisky चे 12 बाटल्या उपलब्ध आहेत.")).toBeVisible();
   await expect(page.getByText("उपलब्ध साठा")).toBeVisible();
