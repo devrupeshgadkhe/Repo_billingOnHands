@@ -330,25 +330,30 @@ async function writeDiagnostics(page, failed) {
       invoices: [],
       users: [{ username: "admin", passwordHash: "admin123", name: "Owner", role: "owner" }]
     };
-    const restoreStatus = await page.evaluate(async (payload) => {
+    const restoreResult = await page.evaluate(async (payload) => {
       const response = await fetch("/api/db/restore", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
-      return response.status;
+      return { status: response.status, body: await response.json() };
     }, restorePayload);
-    assert.equal(restoreStatus, 200, "Existing JSON backup restore API must persist into SQLite.");
+    assert.equal(restoreResult.status, 200, "Existing JSON backup restore API must persist into SQLite.");
+    assert.ok(restoreResult.body.safetyBackup?.fileName, "Uploaded restore must return its local pre-restore safety snapshot.");
     const restoredState = await page.evaluate(async () => (await fetch("/api/db", { cache: "no-store" })).json());
     assert.equal(restoredState.business.name, "SQLite Restored E2E Shop");
     assert.equal(restoredState.items.find((item) => item.id === "restored-item-1")?.stockQuantity, 41);
 
-    // Exercise the actual Electron app-data backup directory and the backup-file
-    // download/restore routes, not only the uploaded JSON restore endpoint.
+    // Verify the exact safety snapshot returned by the upload-restore API. Other
+    // automatic backups may already exist in this directory, so do not assume
+    // that this restore must be the only JSON file present.
     const backupDirectory = path.join(dataDir, "backups");
-    const uploadedRestoreSafetyFiles = fs.readdirSync(backupDirectory).filter(name => name.endsWith(".json"));
-    assert.equal(uploadedRestoreSafetyFiles.length, 1, "Uploaded restore must create one local pre-restore safety snapshot.");
-    const uploadedRestoreSafety = JSON.parse(fs.readFileSync(path.join(backupDirectory, uploadedRestoreSafetyFiles[0]), "utf8"));
+    const uploadedRestoreSafetyName = restoreResult.body.safetyBackup.fileName;
+    assert.equal(path.basename(uploadedRestoreSafetyName), uploadedRestoreSafetyName, "Safety snapshot name must not escape the app-data backup directory.");
+    assert.match(uploadedRestoreSafetyName, /\.json$/i, "Safety snapshot must be a JSON backup.");
+    const uploadedRestoreSafetyPath = path.join(backupDirectory, uploadedRestoreSafetyName);
+    assert.ok(fs.existsSync(uploadedRestoreSafetyPath), "Uploaded restore safety snapshot must exist in the Electron app-data backup directory.");
+    const uploadedRestoreSafety = JSON.parse(fs.readFileSync(uploadedRestoreSafetyPath, "utf8"));
     assert.equal(uploadedRestoreSafety.business.name, "SQLite Migration E2E Shop");
     assert.equal(uploadedRestoreSafety.items[0].stockQuantity, 23);
 
