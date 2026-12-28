@@ -86,6 +86,37 @@ async function assertWineShop(client: { query<T>(sql: string, values?: readonly 
   }
 }
 
+type LiquorDateLockClient = { query<T>(sql: string, values?: readonly unknown[]): Promise<{ rows: T[] }> };
+
+async function acquireLiquorBusinessDateLock(
+  client: LiquorDateLockClient, tenantId: string, shopId: string, businessDate: string, mode: "shared" | "exclusive"
+) {
+  const lockSql = mode === "exclusive"
+    ? "SELECT pg_advisory_xact_lock(hashtextextended($1,0))"
+    : "SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))";
+  await client.query(lockSql, ["liquor-business-date:" + tenantId + ":" + shopId + ":" + businessDate]);
+}
+
+async function rejectClosedLiquorBusinessDate(
+  client: LiquorDateLockClient, tenantId: string, shopId: string, businessDate: string, idempotencyKey: string
+) {
+  const closed = await client.query<{ id: string; shift_name: string }>(
+    "SELECT id,shift_name FROM public.liquor_daily_closings WHERE tenant_id=$1 AND shop_id=$2 AND business_date=$3 AND status='finalized' ORDER BY finalized_at DESC LIMIT 1",
+    [tenantId,shopId,businessDate]
+  );
+  const row = closed.rows[0];
+  if (!row) return null;
+  const body = {
+    error: "Business date " + businessDate + " is already finalized under Daily Closing (" + row.shift_name + "). Reverse the close with authorization before posting or modifying transactions.",
+    closingId: row.id
+  };
+  await client.query(
+    "UPDATE public.idempotency_keys SET response_status=409,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",
+    [tenantId,shopId,idempotencyKey,JSON.stringify(body)]
+  );
+  return { status: 409, body };
+}
+
 export function summarizeLiquorPurchaseCharges(charges: Array<{ amount: string | number; taxTreatment: string }>) {
   const sum = (rows: typeof charges) => Number(rows.reduce((total, row) => total + Number(row.amount), 0).toFixed(2));
   return {
@@ -323,6 +354,9 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           return { status: 409, body: { error: "Idempotency key is already used or processing." } };
         }
         await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')", [tenantId,shopId,key,hash]);
+        await acquireLiquorBusinessDateLock(client,tenantId,shopId,receiptDate,"shared");
+        const dateClosed=await rejectClosedLiquorBusinessDate(client,tenantId,shopId,receiptDate,key);
+        if(dateClosed)return dateClosed;
         const godown = await client.query<{ id: string }>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3", [tenantId,shopId,body.godownId]);
         if (!godown.rows[0]) return { status: 400, body: { error: "Stock location was not found for this shop." } };
         let supplierSnapshot = supplierName;
@@ -663,6 +697,9 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           return{status:409,body:{error:"Idempotency key is already used or processing."}};
         }
         await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
+        await acquireLiquorBusinessDateLock(client,tenantId,shopId,businessDate,"shared");
+        const dateClosed=await rejectClosedLiquorBusinessDate(client,tenantId,shopId,businessDate,key);
+        if(dateClosed)return dateClosed;
         const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,body.godownId]);
         if(!godown.rows[0])return{status:400,body:{error:"Stock location was not found for this shop."}};
         const profiles=await client.query<{item_id:string;product_type:string}>(
@@ -784,6 +821,9 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           return{status:409,body:{error:"Idempotency key is already used or processing."}};
         }
         await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
+        await acquireLiquorBusinessDateLock(client,tenantId,shopId,invoiceDate,"shared");
+        const dateClosed=await rejectClosedLiquorBusinessDate(client,tenantId,shopId,invoiceDate,key);
+        if(dateClosed)return dateClosed;
         const party=await client.query<{name:string;party_type:string;gstin:string}>(
           "SELECT name,party_type,gstin FROM public.parties WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND is_active=true",[tenantId,shopId,partyId]);
         if(!party.rows[0]||!["customer","both"].includes(party.rows[0].party_type))return{status:400,body:{error:"Selected party is not an active customer/wholesale party."}};
@@ -902,7 +942,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         await assertWineShop(client,tenantId,shopId);
         if(returnType==="sale_return"){
           const docs=await client.query<Record<string,unknown>>(
-            "SELECT inv.id,inv.invoice_number AS document_number,inv.document_date,inv.party_name_snapshot AS party_name,inv.total_amount::text AS total_amount "+
+            "SELECT inv.id,'wholesale_invoice'::text AS source_type,inv.invoice_number AS document_number,inv.document_date,inv.party_name_snapshot AS party_name,inv.total_amount::text AS total_amount "+
             "FROM public.invoices inv WHERE inv.tenant_id=$1 AND inv.shop_id=$2 AND inv.document_type='sale' AND inv.status IN ('posted','part_paid','paid') "+
             "AND EXISTS(SELECT 1 FROM public.party_ledger_entries e WHERE e.tenant_id=inv.tenant_id AND e.shop_id=inv.shop_id AND e.source_id=inv.id AND e.source_type='liquor_wholesale_invoice') "+
             "AND EXISTS(SELECT 1 FROM public.invoice_lines l WHERE l.tenant_id=inv.tenant_id AND l.shop_id=inv.shop_id AND l.invoice_id=inv.id AND l.item_id IS NOT NULL AND l.quantity>COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.document_type='sale_return' AND ri.status='posted' AND ri.original_document_id=inv.id AND rl.extra_snapshot->>'originalLineId'=l.id::text),0)) "+
@@ -915,10 +955,22 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
               "FROM public.invoice_lines l WHERE l.tenant_id=$1 AND l.shop_id=$2 AND l.invoice_id=$3 AND l.item_id IS NOT NULL ORDER BY l.line_number",[tenantId,shopId,doc.id]);
             result.push({...doc,lines:lines.rows.map(line=>({...line,remaining:(Number(line.quantity)-Number(line.returned)).toFixed(3)})).filter(line=>Number(line.remaining)>0)});
           }
+          const counterDocs=await client.query<Record<string,unknown>>(
+            "SELECT cs.id,'counter_sale'::text AS source_type,cs.sale_number AS document_number,cs.business_date AS document_date,'Counter Customer'::text AS party_name,cs.grand_total::text AS total_amount "+
+            "FROM public.liquor_counter_sales cs WHERE cs.tenant_id=$1 AND cs.shop_id=$2 AND cs.status='posted' "+
+            "AND EXISTS(SELECT 1 FROM public.liquor_counter_sale_lines cl WHERE cl.tenant_id=cs.tenant_id AND cl.shop_id=cs.shop_id AND cl.counter_sale_id=cs.id AND cl.bottle_quantity>COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.document_type='sale_return' AND ri.status='posted' AND ri.original_counter_sale_id=cs.id AND rl.extra_snapshot->>'originalLineId'=cl.id::text),0)) "+
+            "ORDER BY cs.business_date DESC,cs.created_at DESC LIMIT 100",[tenantId,shopId]);
+          for(const doc of counterDocs.rows){
+            const lines=await client.query<Record<string,unknown>>(
+              "SELECT l.id,l.item_id,i.name AS item_name,l.bottle_quantity::text AS quantity,l.unit_rate::text AS unit_price,l.line_total::text AS total_amount,l.tax_snapshot,"+
+              "COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.document_type='sale_return' AND ri.status='posted' AND ri.original_counter_sale_id=$3 AND rl.extra_snapshot->>'originalLineId'=l.id::text),0)::text AS returned "+
+              "FROM public.liquor_counter_sale_lines l JOIN public.items i ON i.tenant_id=l.tenant_id AND i.shop_id=l.shop_id AND i.id=l.item_id WHERE l.tenant_id=$1 AND l.shop_id=$2 AND l.counter_sale_id=$3 ORDER BY l.id",[tenantId,shopId,doc.id]);
+            result.push({...doc,lines:lines.rows.map(line=>({...line,remaining:(Number(line.quantity)-Number(line.returned)).toFixed(3)})).filter(line=>Number(line.remaining)>0)});
+          }
           return result;
         }
         const docs=await client.query<Record<string,unknown>>(
-          "SELECT r.id,r.receipt_number AS document_number,r.receipt_date AS document_date,r.supplier_name_snapshot AS party_name,r.grand_total::text AS total_amount "+
+          "SELECT r.id,'purchase_receipt'::text AS source_type,r.receipt_number AS document_number,r.receipt_date AS document_date,r.supplier_name_snapshot AS party_name,r.grand_total::text AS total_amount "+
           "FROM public.liquor_purchase_receipts r WHERE r.tenant_id=$1 AND r.shop_id=$2 AND r.status='posted' AND r.supplier_party_id IS NOT NULL "+
           "AND EXISTS(SELECT 1 FROM public.liquor_purchase_lines pl WHERE pl.tenant_id=r.tenant_id AND pl.shop_id=r.shop_id AND pl.receipt_id=r.id AND pl.received_bottles>COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.document_type='purchase_return' AND ri.status='posted' AND ri.original_purchase_receipt_id=r.id AND rl.extra_snapshot->>'originalLineId'=pl.id::text),0)) "+
           "ORDER BY r.receipt_date DESC,r.created_at DESC LIMIT 100",[tenantId,shopId]);
@@ -944,16 +996,23 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       if(!key||!IDEMPOTENCY.test(key)){res.status(400).json({error:"A valid Idempotency-Key header is required."});return;}
       const body=req.body as Record<string,unknown>|null;
       if(!body||typeof body!=="object"||Array.isArray(body)){res.status(400).json({error:"A return document is required."});return;}
-      const allowed=new Set(["returnType","returnNumber","returnDate","originalDocumentId","godownId","reason","notes","lines"]);
+      const allowed=new Set(["returnType","returnNumber","returnDate","originalDocumentId","originalSourceType","settlementMode","godownId","reason","notes","lines"]);
       if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Return document contains unsupported properties."});return;}
       const returnType=String(body.returnType??"");
       if(returnType!=="sale_return"&&returnType!=="purchase_return"){res.status(400).json({error:"Return type must be sale_return or purchase_return."});return;}
       const returnNumber=typeof body.returnNumber==="string"?body.returnNumber.trim():"";
       const returnDate=typeof body.returnDate==="string"?body.returnDate:"";
       const originalDocumentId=String(body.originalDocumentId??"");
+      if(body.originalSourceType!==undefined&&typeof body.originalSourceType!=="string"){res.status(400).json({error:"Return source type must be text."});return;}
+      if(body.settlementMode!==undefined&&typeof body.settlementMode!=="string"){res.status(400).json({error:"Return settlement mode must be text."});return;}
+      const originalSourceType=typeof body.originalSourceType==="string"?body.originalSourceType:(returnType==="purchase_return"?"purchase_receipt":"wholesale_invoice");
+      const settlementMode=typeof body.settlementMode==="string"?body.settlementMode:(originalSourceType==="counter_sale"?"cash":"adjust_ledger");
+      const validSource=returnType==="purchase_return"?originalSourceType==="purchase_receipt":originalSourceType==="wholesale_invoice"||originalSourceType==="counter_sale";
+      const validSettlement=originalSourceType==="counter_sale"?["cash","upi","bank"].includes(settlementMode):settlementMode==="adjust_ledger";
       const godownId=String(body.godownId??"");
       const reason=typeof body.reason==="string"?body.reason.trim():"";
       const notes=typeof body.notes==="string"?body.notes.trim():"";
+      if(!validSource||!validSettlement){res.status(400).json({error:"Return source or settlement mode is invalid."});return;}
       if(!returnNumber||returnNumber.length>80||!isValidLiquorDate(returnDate)||!UUID.test(originalDocumentId)||!UUID.test(godownId)||reason.length<5||reason.length>300||notes.length>2000){res.status(400).json({error:"Return number, date, original document, stock location and a reason of 5 to 300 characters are required."});return;}
       if(!Array.isArray(body.lines)||body.lines.length<1||body.lines.length>100){res.status(400).json({error:"At least one and at most 100 return lines are required."});return;}
       let lines:Array<{originalLineId:string;quantity:string}>;
@@ -967,7 +1026,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         });
         if(new Set(lines.map(x=>x.originalLineId)).size!==lines.length)throw new TypeError("An original document line can appear only once per return.");
       }catch(error){res.status(400).json({error:error instanceof Error?error.message:"Return lines are invalid."});return;}
-      const canonical={returnType,returnNumber,returnDate,originalDocumentId,godownId,reason,notes,lines};
+      const canonical={returnType,returnNumber,returnDate,originalDocumentId,originalSourceType,settlementMode,godownId,reason,notes,lines};
       const hash=createHash("sha256").update(JSON.stringify(canonical)).digest("hex"),userId=String(res.locals.cloudUserId);
       const capability=returnType==="sale_return"?"sales.create":"liquor.purchase.manage";
       const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},capability,async client=>{
@@ -983,12 +1042,42 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           if(row?.request_hash===hash&&row.response_status&&row.response_body)return{status:row.response_status,body:row.response_body};
           return{status:409,body:{error:"Idempotency key is already used or processing."}};
         }
+        await acquireLiquorBusinessDateLock(client,tenantId,shopId,returnDate,"shared");
+        const dateClosed=await rejectClosedLiquorBusinessDate(client,tenantId,shopId,returnDate,key);
+        if(dateClosed)return dateClosed;
         const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,godownId]);
         if(!godown.rows[0])return{status:400,body:{error:"Stock location was not found for this shop."}};
-        let partyId:string,partyName:string,partyGstin:string,originalNumber:string;
+        let partyId:string|null,partyName:string,partyGstin:string,originalNumber:string;
+        let originalCounterSaleId:string|null=null;
         let prepared:Array<{originalLineId:string;itemId:string;itemName:string;hsn:string;quantity:number;unitPrice:number;amount:number;baseAmount:number;taxAmount:number;taxSnapshot:any;unitCost:number}>=[];
 
-        if(returnType==="sale_return"){
+        if(returnType==="sale_return"&&originalSourceType==="counter_sale"){
+          const original=await client.query<{id:string;sale_number:string;status:string}>(
+            "SELECT id,sale_number,status FROM public.liquor_counter_sales WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND status='posted' FOR UPDATE",
+            [tenantId,shopId,originalDocumentId]);
+          const originalDoc=original.rows[0];
+          if(!originalDoc)return{status:404,body:{error:"Original posted Wine Shop counter receipt was not found."}};
+          originalCounterSaleId=originalDoc.id;partyId=null;partyName="Counter Customer";partyGstin="";originalNumber=originalDoc.sale_number;
+          const sourceLines=await client.query<{id:string;item_id:string;item_name:string;hsn_snapshot:string;quantity:string;total_amount:string;unit_price:string;tax_snapshot:unknown;returned:string;unit_cost:string}>(
+            "SELECT l.id,l.item_id,i.name AS item_name,COALESCE(i.hsn,'') AS hsn_snapshot,l.bottle_quantity::text AS quantity,l.line_total::text AS total_amount,l.unit_rate::text AS unit_price,l.tax_snapshot,"+
+            "COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.tenant_id=l.tenant_id AND ri.shop_id=l.shop_id AND ri.document_type='sale_return' AND ri.status='posted' AND ri.original_counter_sale_id=$3 AND rl.extra_snapshot->>'originalLineId'=l.id::text),0)::text AS returned,"+
+            "COALESCE((SELECT sm.unit_cost::text FROM public.stock_movements sm WHERE sm.tenant_id=l.tenant_id AND sm.shop_id=l.shop_id AND sm.source_id=$3 AND sm.source_line_id=l.id AND sm.source_type='liquor_counter_sale' LIMIT 1),'0') AS unit_cost "+
+            "FROM public.liquor_counter_sale_lines l JOIN public.items i ON i.tenant_id=l.tenant_id AND i.shop_id=l.shop_id AND i.id=l.item_id WHERE l.tenant_id=$1 AND l.shop_id=$2 AND l.counter_sale_id=$3 ORDER BY l.id FOR UPDATE OF l",
+            [tenantId,shopId,originalDocumentId]);
+          const map=new Map(sourceLines.rows.map(x=>[x.id,x]));
+          for(const line of lines){
+            const source=map.get(line.originalLineId);
+            if(!source)return{status:400,body:{error:"A return line does not belong to the selected original counter receipt."}};
+            const remaining=Number(source.quantity)-Number(source.returned);
+            if(Number(line.quantity)>remaining+0.000001)return{status:409,body:{error:"Return quantity exceeds the unreturned quantity on the original counter receipt.",originalLineId:line.originalLineId,remaining:remaining.toFixed(3)}};
+            const fraction=Number(line.quantity)/Number(source.quantity);
+            const baseAmount=Number((Number(source.unit_price)*Number(line.quantity)).toFixed(2));
+            const taxSnapshot=prorateLiquorTaxBreakdown(source.tax_snapshot,fraction);
+            const taxAmount=Number(Number(taxSnapshot.amountToCollect||0).toFixed(2));
+            const amount=Number((baseAmount+taxAmount).toFixed(2));
+            prepared.push({originalLineId:line.originalLineId,itemId:source.item_id,itemName:source.item_name,hsn:source.hsn_snapshot,quantity:Number(line.quantity),unitPrice:Number(source.unit_price),amount,baseAmount,taxAmount,taxSnapshot,unitCost:Number(source.unit_cost)});
+          }
+        }else if(returnType==="sale_return"){
           const original=await client.query<{id:string;invoice_number:string;party_id:string;party_name_snapshot:string;party_gstin_snapshot:string;status:string}>(
             "SELECT id,invoice_number,party_id,party_name_snapshot,party_gstin_snapshot,status FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 AND document_type='sale' AND status IN ('posted','part_paid','paid') AND EXISTS(SELECT 1 FROM public.party_ledger_entries e WHERE e.tenant_id=invoices.tenant_id AND e.shop_id=invoices.shop_id AND e.source_id=invoices.id AND e.source_type='liquor_wholesale_invoice') FOR UPDATE",
             [tenantId,shopId,originalDocumentId]);
@@ -1057,9 +1146,9 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         const taxTotal=Number(prepared.reduce((sum,x)=>sum+x.taxAmount,0).toFixed(2));
         const total=Number(prepared.reduce((sum,x)=>sum+x.amount,0).toFixed(2));
         const invoice=await client.query<{id:string}>(
-          "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,tax_total,total_amount,paid_amount,remaining_amount,status,payment_type,notes,original_invoice_number,original_document_id,original_purchase_receipt_id,created_by,posted_at) "+
-          "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,0,$11,'posted','unpaid',$12,$13,$14,$15,$16,now()) RETURNING id",
-          [tenantId,shopId,returnNumber,returnType,returnDate,partyId,partyName,partyGstin,subtotal.toFixed(2),taxTotal.toFixed(2),total.toFixed(2),notes,originalNumber,returnType==="sale_return"?originalDocumentId:null,returnType==="purchase_return"?originalDocumentId:null,userId]);
+          "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,tax_total,total_amount,paid_amount,remaining_amount,status,payment_type,notes,original_invoice_number,original_document_id,original_purchase_receipt_id,original_counter_sale_id,liquor_return_settlement_mode,created_by,posted_at) "+
+          "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,0,$11,'posted','unpaid',$12,$13,$14,$15,$16,$17,$18,now()) RETURNING id",
+          [tenantId,shopId,returnNumber,returnType,returnDate,partyId,partyName,partyGstin,subtotal.toFixed(2),taxTotal.toFixed(2),total.toFixed(2),notes,originalNumber,returnType==="sale_return"&&originalSourceType==="wholesale_invoice"?originalDocumentId:null,returnType==="purchase_return"?originalDocumentId:null,originalCounterSaleId,settlementMode,userId]);
         const returnId=invoice.rows[0]?.id;if(!returnId)throw new Error("Return document could not be created.");
         const saved=[];
         for(let index=0;index<prepared.length;index++){
@@ -1083,11 +1172,11 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         }
         const entryType=returnType==="sale_return"?"sale_return":"purchase_return";
         const signed=returnType==="sale_return"?-total:total;
-        await client.query(
+        if(partyId&&settlementMode==="adjust_ledger")await client.query(
           "INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'liquor_return_document',$9,$10,$11)",
           [tenantId,shopId,partyId,returnDate,entryType,returnType==="purchase_return"?total.toFixed(2):"0",returnType==="sale_return"?total.toFixed(2):"0",signed.toFixed(2),returnId,returnType==="sale_return"?"Sale return "+returnNumber:"Purchase return "+returnNumber,userId]);
-        const taxReversedTotal=Number(prepared.reduce((sum,line)=>sum+(returnType==="purchase_return"?Number(line.taxSnapshot?.taxTotal||0)+Number(line.taxSnapshot?.tcsTotal||0):line.taxAmount),0).toFixed(2));
-        const responseBody={returnDocument:{id:returnId,returnNumber,returnType,returnDate,originalDocumentId,originalDocumentNumber:originalNumber,partyId,partyName,status:"posted",subtotal:subtotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:total.toFixed(2),taxReversed:taxReversedTotal.toFixed(2),separatelyCollectedTaxReversed:taxTotal.toFixed(2),reason,lines:saved}};
+        const taxReversedTotal=Number(prepared.reduce((sum,line)=>sum+(returnType==="purchase_return"?Number(line.taxSnapshot?.taxTotal||0)+Number(line.taxSnapshot?.tcsTotal||0):Number(line.taxSnapshot?.totalTax??line.taxAmount)),0).toFixed(2));
+        const responseBody={returnDocument:{id:returnId,returnNumber,returnType,returnDate,originalDocumentId,originalSourceType,originalDocumentNumber:originalNumber,partyId,partyName,settlementMode,status:"posted",subtotal:subtotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:total.toFixed(2),taxReversed:taxReversedTotal.toFixed(2),separatelyCollectedTaxReversed:taxTotal.toFixed(2),reason,lines:saved}};
         await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,reason,after_snapshot,request_id) VALUES($1,$2,$3,$4,'invoice',$5,$6,$7::jsonb,$8)",
           [tenantId,shopId,userId,"liquor."+returnType+".posted",returnId,reason,JSON.stringify(responseBody),randomUUID()]);
         await client.query("UPDATE public.idempotency_keys SET response_status=201,response_body=$4::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND idempotency_key=$3",[tenantId,shopId,key,JSON.stringify(responseBody)]);
@@ -1144,6 +1233,9 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           return{status:409,body:{error:"Idempotency key is already used or processing."}};
         }
         await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
+        await acquireLiquorBusinessDateLock(client,tenantId,shopId,eventDate,"shared");
+        const dateClosed=await rejectClosedLiquorBusinessDate(client,tenantId,shopId,eventDate,key);
+        if(dateClosed)return dateClosed;
         const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,body.godownId]);
         if(!godown.rows[0])return{status:400,body:{error:"Stock location was not found for this shop."}};
         if(partyId){
@@ -1231,6 +1323,9 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           return{status:409,body:{error:"Idempotency key is already used or processing."}};
         }
         await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
+        await acquireLiquorBusinessDateLock(client,tenantId,shopId,businessDate,"exclusive");
+        const dateClosed=await rejectClosedLiquorBusinessDate(client,tenantId,shopId,businessDate,key);
+        if(dateClosed)return dateClosed;
         const shop=await client.query<{timezone:string}>("SELECT timezone FROM public.shops WHERE tenant_id=$1 AND id=$2 AND business_type IN ('wine_shop','liquor_shop')",[tenantId,shopId]);
         const timezone=shop.rows[0]?.timezone??"Asia/Kolkata";
         const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,body.godownId]);
@@ -1318,6 +1413,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           [tenantId,shopId,closingId]);
         const current=selected.rows[0];
         if(!current)return{status:404,body:{error:"Daily closing was not found."}};
+        await acquireLiquorBusinessDateLock(client,tenantId,shopId,current.business_date,"exclusive");
         if(current.status!=="finalized")return{status:409,body:{error:"Only a finalized daily closing can be reversed."}};
         await client.query(
           "UPDATE public.liquor_daily_closings SET status='reversed',reversed_by=$4,reversed_at=now(),reversal_reason=$5 WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",
@@ -1347,7 +1443,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         const wholesaleSales = await client.query<Record<string,unknown>>("SELECT inv.document_date,inv.invoice_number,p.id AS party_id,p.name AS party_name,inv.total_amount::numeric(18,2)::text AS total_amount FROM public.invoices inv JOIN public.parties p ON p.tenant_id=inv.tenant_id AND p.shop_id=inv.shop_id AND p.id=inv.party_id WHERE inv.tenant_id=$1 AND inv.shop_id=$2 AND inv.document_type='sale' AND inv.status='posted' AND inv.document_date BETWEEN $3::date AND $4::date AND EXISTS(SELECT 1 FROM public.party_ledger_entries ple WHERE ple.tenant_id=inv.tenant_id AND ple.shop_id=inv.shop_id AND ple.source_id=inv.id AND ple.source_type='liquor_wholesale_invoice') ORDER BY inv.document_date,inv.invoice_number",[tenantId,shopId,from,to]);
         const partySales = await client.query<Record<string,unknown>>("SELECT p.id AS party_id,p.name AS party_name,count(*)::int AS invoice_count,sum(inv.total_amount)::numeric(18,2)::text AS sales_total,sum(inv.remaining_amount)::numeric(18,2)::text AS outstanding_total FROM public.invoices inv JOIN public.parties p ON p.tenant_id=inv.tenant_id AND p.shop_id=inv.shop_id AND p.id=inv.party_id WHERE inv.tenant_id=$1 AND inv.shop_id=$2 AND inv.document_type='sale' AND inv.status IN ('posted','part_paid','paid') AND inv.document_date BETWEEN $3::date AND $4::date AND EXISTS(SELECT 1 FROM public.party_ledger_entries ple WHERE ple.tenant_id=inv.tenant_id AND ple.shop_id=inv.shop_id AND ple.source_id=inv.id AND ple.source_type='liquor_wholesale_invoice') GROUP BY p.id,p.name ORDER BY sum(inv.total_amount) DESC",[tenantId,shopId,from,to]);
         const returns = await client.query<Record<string,unknown>>(
-          "SELECT id,invoice_number,document_type,document_date,party_name_snapshot,original_invoice_number,total_amount::numeric(18,2)::text AS total_amount,notes FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND document_type IN ('sale_return','purchase_return') AND status='posted' AND document_date BETWEEN $3::date AND $4::date ORDER BY document_date DESC,created_at DESC",
+          "SELECT id,invoice_number,document_type,document_date,party_name_snapshot,original_invoice_number,CASE WHEN original_counter_sale_id IS NOT NULL THEN 'counter_sale' WHEN original_document_id IS NOT NULL THEN 'wholesale_invoice' ELSE 'purchase_receipt' END AS original_source_type,liquor_return_settlement_mode,total_amount::numeric(18,2)::text AS total_amount,notes FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND document_type IN ('sale_return','purchase_return') AND status='posted' AND document_date BETWEEN $3::date AND $4::date ORDER BY document_date DESC,created_at DESC",
           [tenantId,shopId,from,to]);
         const stock = await client.query<Record<string,unknown>>("SELECT i.id AS item_id,i.brand,i.name,p.volume_ml,p.bottles_per_case,COALESCE(sum(sb.quantity),0)::numeric(18,3)::text AS stock_bottles,COALESCE((SELECT pl.landed_cost_per_bottle FROM public.liquor_purchase_lines pl JOIN public.liquor_purchase_receipts pr ON pr.tenant_id=pl.tenant_id AND pr.shop_id=pl.shop_id AND pr.id=pl.receipt_id WHERE pl.tenant_id=p.tenant_id AND pl.shop_id=p.shop_id AND pl.item_id=p.item_id AND pr.status='posted' ORDER BY pr.receipt_date DESC,pr.created_at DESC LIMIT 1),0)::numeric(18,4)::text AS unit_cost,(COALESCE(sum(sb.quantity),0)*COALESCE((SELECT pl.landed_cost_per_bottle FROM public.liquor_purchase_lines pl JOIN public.liquor_purchase_receipts pr ON pr.tenant_id=pl.tenant_id AND pr.shop_id=pl.shop_id AND pr.id=pl.receipt_id WHERE pl.tenant_id=p.tenant_id AND pl.shop_id=p.shop_id AND pl.item_id=p.item_id AND pr.status='posted' ORDER BY pr.receipt_date DESC,pr.created_at DESC LIMIT 1),0))::numeric(18,2)::text AS stock_value FROM public.liquor_item_profiles p JOIN public.items i ON i.tenant_id=p.tenant_id AND i.shop_id=p.shop_id AND i.id=p.item_id LEFT JOIN public.stock_balances sb ON sb.tenant_id=p.tenant_id AND sb.shop_id=p.shop_id AND sb.item_id=p.item_id AND sb.batch_id IS NULL WHERE p.tenant_id=$1 AND p.shop_id=$2 AND i.is_active=true GROUP BY i.id,p.volume_ml,p.bottles_per_case,p.tenant_id,p.shop_id,p.item_id ORDER BY lower(i.brand),p.volume_ml",[tenantId,shopId]);
         const closings = await client.query<Record<string,unknown>>("SELECT id,business_date,shift_name,status,calculated_closing_value,physical_closing_value,variance_value,cash_total,upi_total,card_total FROM public.liquor_daily_closings WHERE tenant_id=$1 AND shop_id=$2 AND business_date BETWEEN $3::date AND $4::date ORDER BY business_date,shift_name",[tenantId,shopId,from,to]);
@@ -1371,7 +1467,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           "AND EXISTS(SELECT 1 FROM public.party_ledger_entries ple WHERE ple.tenant_id=inv.tenant_id AND ple.shop_id=inv.shop_id AND ple.source_id=inv.id AND ple.source_type='liquor_wholesale_invoice') "+
           "UNION ALL "+
           "SELECT inv.document_date,t->>'name',t->>'kind',CASE WHEN COALESCE((t->>'includedInPrice')::boolean,false) THEN 'informational' ELSE 'collected' END,"+
-          "-COALESCE((t->>'taxableBase')::numeric,0),-COALESCE((t->>'amount')::numeric,0),COALESCE((t->>'ratePercent')::numeric,0),'wholesale_sale_return'::text "+
+          "-COALESCE((t->>'taxableBase')::numeric,0),-COALESCE((t->>'amount')::numeric,0),COALESCE((t->>'ratePercent')::numeric,0),'sale_return'::text "+
           "FROM public.invoice_lines l JOIN public.invoices inv ON inv.tenant_id=l.tenant_id AND inv.shop_id=l.shop_id AND inv.id=l.invoice_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(l.extra_snapshot->'liquorTaxBreakdown'->'lines','[]'::jsonb)) t "+
           "WHERE inv.tenant_id=$1 AND inv.shop_id=$2 AND inv.document_type='sale_return' AND inv.status='posted' AND inv.document_date BETWEEN $3::date AND $4::date "+
           "UNION ALL "+

@@ -1631,6 +1631,20 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     });
     assert.equal(liquorClosingReplay.status, 201);
     assert.deepEqual(await liquorClosingReplay.json(), liquorClosingBody);
+    const blockedSaleAfterClose = await fetch(liquorCounterSaleUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-counter-closed-date-001"
+      },
+      body: JSON.stringify({
+        saleNumber: "LIQ-COUNTER-CLOSED-001", businessDate: "2026-12-03", shiftName: "DAY",
+        godownId: godownBody.godown.id,
+        lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "1", unitRate: "1.00", paymentMode: "cash" }]
+      })
+    });
+    assert.equal(blockedSaleAfterClose.status, 409);
     const liquorReportResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/reports/summary?from=2026-12-03&to=2026-12-03",
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
@@ -1682,20 +1696,6 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     });
     assert.equal(reverseClosingReplay.status, 200);
     assert.deepEqual(await reverseClosingReplay.json(), reversedClosingBody);
-    const recloseResponse = await fetch(liquorClosingUrl, {
-      method: "POST",
-      headers: {
-        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
-        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
-        "Idempotency-Key": "liquor-closing-reclose-001"
-      },
-      body: JSON.stringify(liquorClosingPayload)
-    });
-    assert.equal(recloseResponse.status, 201, await recloseResponse.clone().text());
-    const reclosedBody = await recloseResponse.json() as { closing: { status: string; reversalOf: string | null } };
-    assert.equal(reclosedBody.closing.status, "finalized");
-    assert.equal(reclosedBody.closing.reversalOf, liquorClosingBody.closing.id);
-
     const saleReturnSources = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/return-sources?returnType=sale_return",
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
@@ -1814,6 +1814,20 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.equal(returnedStock.rows[0]?.quantity, "11.000");
 
+    const recloseResponse = await fetch(liquorClosingUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-closing-reclose-001"
+      },
+      body: JSON.stringify(liquorClosingPayload)
+    });
+    assert.equal(recloseResponse.status, 201, await recloseResponse.clone().text());
+    const reclosedBody = await recloseResponse.json() as { closing: { status: string; reversalOf: string | null } };
+    assert.equal(reclosedBody.closing.status, "finalized");
+    assert.equal(reclosedBody.closing.reversalOf, liquorClosingBody.closing.id);
+
     const returnsReportResponse = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/reports/summary?from=2026-12-03&to=2026-12-03",
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
@@ -1835,7 +1849,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     const taxedCounterPayload = {
       saleNumber: "LIQ-COUNTER-TAX-001", businessDate: "2026-12-04", shiftName: "DAY",
       godownId: godownBody.godown.id,
-      lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "1", unitRate: "100.00", paymentMode: "upi" }]
+      lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "2", unitRate: "100.00", paymentMode: "upi" }]
     };
     const taxedCounterResponse = await fetch(liquorCounterSaleUrl, {
       method: "POST",
@@ -1848,25 +1862,104 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     });
     assert.equal(taxedCounterResponse.status, 201, await taxedCounterResponse.clone().text());
     const taxedCounterBody = await taxedCounterResponse.json() as { sale: { id: string; grandTotal: string; taxTotal: string; taxToCollectTotal: string; lines: Array<{ id: string }> } };
-    assert.equal(taxedCounterBody.sale.grandTotal, "105.00");
-    assert.equal(taxedCounterBody.sale.taxTotal, "5.00");
-    assert.equal(taxedCounterBody.sale.taxToCollectTotal, "5.00");
+    assert.equal(taxedCounterBody.sale.grandTotal, "210.00");
+    assert.equal(taxedCounterBody.sale.taxTotal, "10.00");
+    assert.equal(taxedCounterBody.sale.taxToCollectTotal, "10.00");
     const persistedSaleTax = await adminPool.query<{ tax_snapshot: { lines: Array<{ kind: string; amount: number; ratePercent: number }> } }>(
       "SELECT tax_snapshot FROM public.liquor_counter_sale_lines WHERE tenant_id=$1 AND shop_id=$2 AND counter_sale_id=$3",
       [tenantId,shopId,taxedCounterBody.sale.id]
     );
     assert.equal(persistedSaleTax.rows[0]?.tax_snapshot.lines[0]?.kind, "vat");
-    assert.equal(persistedSaleTax.rows[0]?.tax_snapshot.lines[0]?.amount, 5);
+    assert.equal(persistedSaleTax.rows[0]?.tax_snapshot.lines[0]?.amount, 10);
     const taxedCounterReport = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/reports/summary?from=2026-12-04&to=2026-12-04",
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
     );
     assert.equal(taxedCounterReport.status, 200, await taxedCounterReport.clone().text());
     const taxedCounterReportBody = await taxedCounterReport.json() as { counterSales: Array<{ grand_total: string }>; taxComponents: Array<{ source: string; component_code: string; tax_amount: string }> };
-    assert.equal(taxedCounterReportBody.counterSales[0]?.grand_total, "105.00");
+    assert.equal(taxedCounterReportBody.counterSales[0]?.grand_total, "210.00");
     const counterTaxRegisterLine = taxedCounterReportBody.taxComponents.find(line => line.source === "counter_sale");
     assert.equal(counterTaxRegisterLine?.component_code, "Integration VAT 5%");
-    assert.equal(counterTaxRegisterLine?.tax_amount, "5.00");
+    assert.equal(counterTaxRegisterLine?.tax_amount, "10.00");
+
+    const counterReturnSourcesResponse = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/return-sources?returnType=sale_return",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(counterReturnSourcesResponse.status, 200);
+    const counterReturnSourcesBody = await counterReturnSourcesResponse.json() as { items: Array<{ id: string; source_type: string; lines: Array<{ id: string; remaining: string }> }> };
+    const counterReturnSource = counterReturnSourcesBody.items.find(item => item.id === taxedCounterBody.sale.id && item.source_type === "counter_sale");
+    assert.equal(counterReturnSource?.lines[0]?.remaining, "2.000");
+    const counterReturnPayload = {
+      returnType: "sale_return", returnNumber: "LIQ-CSR-001", returnDate: "2026-12-04",
+      originalDocumentId: taxedCounterBody.sale.id, originalSourceType: "counter_sale", settlementMode: "cash",
+      godownId: godownBody.godown.id, reason: "Counter customer returned one sealed bottle",
+      lines: [{ originalLineId: counterReturnSource!.lines[0]!.id, bottleQuantity: "1" }]
+    };
+    const counterReturnResponse = await fetch(saleReturnUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-counter-return-001"
+      },
+      body: JSON.stringify(counterReturnPayload)
+    });
+    assert.equal(counterReturnResponse.status, 201, await counterReturnResponse.clone().text());
+    const counterReturnBody = await counterReturnResponse.json() as { returnDocument: { id: string; totalAmount: string; taxReversed: string; partyId: string | null; settlementMode: string; originalSourceType: string } };
+    assert.equal(counterReturnBody.returnDocument.totalAmount, "105.00");
+    assert.equal(counterReturnBody.returnDocument.taxReversed, "5.00");
+    assert.equal(counterReturnBody.returnDocument.partyId, null);
+    assert.equal(counterReturnBody.returnDocument.settlementMode, "cash");
+    assert.equal(counterReturnBody.returnDocument.originalSourceType, "counter_sale");
+    const counterReturnReplay = await fetch(saleReturnUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-counter-return-001"
+      },
+      body: JSON.stringify(counterReturnPayload)
+    });
+    assert.equal(counterReturnReplay.status, 201);
+    assert.deepEqual(await counterReturnReplay.json(), counterReturnBody);
+    const stockAfterCounterReturn = await adminPool.query<{ quantity: string }>(
+      "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+      [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
+    );
+    assert.equal(stockAfterCounterReturn.rows[0]?.quantity, "10.000");
+    const persistedCounterReturn = await adminPool.query<{ original_counter_sale_id: string; liquor_return_settlement_mode: string; party_id: string | null }>(
+      "SELECT original_counter_sale_id,liquor_return_settlement_mode,party_id FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",
+      [tenantId,shopId,counterReturnBody.returnDocument.id]
+    );
+    assert.equal(persistedCounterReturn.rows[0]?.original_counter_sale_id, taxedCounterBody.sale.id);
+    assert.equal(persistedCounterReturn.rows[0]?.liquor_return_settlement_mode, "cash");
+    assert.equal(persistedCounterReturn.rows[0]?.party_id, null);
+    const counterReturnLedger = await adminPool.query<{ id: string }>(
+      "SELECT id FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='liquor_return_document' AND source_id=$3",
+      [tenantId,shopId,counterReturnBody.returnDocument.id]
+    );
+    assert.equal(counterReturnLedger.rows.length, 0);
+    const excessiveCounterReturn = await fetch(saleReturnUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-counter-return-excess-001"
+      },
+      body: JSON.stringify({ ...counterReturnPayload, returnNumber: "LIQ-CSR-EXCESS-001", lines: [{ originalLineId: counterReturnSource!.lines[0]!.id, bottleQuantity: "2" }] })
+    });
+    assert.equal(excessiveCounterReturn.status, 409);
+    const counterReturnsReport = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/reports/summary?from=2026-12-04&to=2026-12-04",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(counterReturnsReport.status, 200);
+    const counterReturnsReportBody = await counterReturnsReport.json() as { returns: Array<{ document_type: string; total_amount: string }>; profitAndLoss: { sales_revenue: string }; taxComponents: Array<{ source: string; tax_amount: string }> };
+    assert.ok(counterReturnsReportBody.returns.some(item => item.document_type === "sale_return" && item.total_amount === "105.00"));
+    assert.equal(counterReturnsReportBody.profitAndLoss.sales_revenue, "105.00");
+    const reversedCounterTax = counterReturnsReportBody.taxComponents.find(line => line.source === "sale_return");
+    assert.equal(reversedCounterTax?.tax_amount, "-5.00");
 
     const concurrentCounterPayload = (saleNumber: string) => ({
       saleNumber, businessDate: "2026-12-05", shiftName: "RACE", godownId: godownBody.godown.id,

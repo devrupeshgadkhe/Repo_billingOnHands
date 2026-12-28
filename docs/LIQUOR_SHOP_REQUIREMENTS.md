@@ -103,7 +103,7 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 ### Implemented on main
 
 - Cloud Liquor UI is present in src/cloud/CloudOperations.tsx: Purchase Inward (including reviewed Smart Scan), Rate Cards, Wholesale Sales, Counter Sales, Stock Events, formal Sale/Purchase Returns, Daily Closing and Reports.
-- Tenant/shop-scoped Cloud APIs in src/server/cloud/liquorRoutes.ts cover product master, purchases, rate cards, wholesale/counter sales, return source discovery and formal returns, stock events, closing/reversal and reporting. Writes use capability checks, active Wine/Liquor shop validation, idempotency and audit logs.
+- Tenant/shop-scoped Cloud APIs in src/server/cloud/liquorRoutes.ts cover product master, purchases, rate cards, wholesale/counter sales, return source discovery and formal returns, stock events, closing/reversal and reporting. Writes use capability checks, active Wine/Liquor shop validation, idempotency and audit logs. Purchase, Counter Sale, Wholesale Sale, formal Return and Stock Event posting now obey finalized-day locks; close uses an exclusive advisory lock and reversal reopens the date.
 - Purchase-side configurable tax components and line tax snapshots are validated server-side. Purchase returns prorate the original immutable tax snapshot; they do not recalculate using today's rules.
 - Sale-side configured tax rules are applied server-side to counter and wholesale sales. Immutable line snapshots are used for return reversals and tax reporting. No arbitrary OCR tax value is trusted as a statutory rule.
 - Cloud Purchase Smart Scan uses the existing Gemini scanner and human review; it populates a draft and never posts automatically.
@@ -125,9 +125,8 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 
 ### Delivery order
 
-1. Strictly validate every Liquor date parser and keep date regression tests green.
-2. Keep the existing PostgreSQL 15/16/17 lifecycle test green and extend tax-snapshot/report and stock-concurrency assertions.
-3. Decide whether aggregate counter sales need a formal return workflow from the actual Offline process and receipt/licence requirements; do not invent customer-level receipts for shift aggregates.
-4. Complete role-specific rate-override, multiple shift/godown and return-concurrency regression coverage.
-5. Keep non-Liquor mode isolation and all existing Offline acceptance tests green.
-6. Obtain the actual licence/compliance inputs before enabling production statutory settings.
+1. Verify the Counter Sale Return + finalized-day lock batch across Cloud Frontend, PostgreSQL 15/16/17 and Windows Electron.
+2. Complete role-specific rate-override, multiple shift/godown and simultaneous return-concurrency regression coverage.
+3. Keep non-Liquor mode isolation and all existing Offline acceptance tests green.
+4. Reconcile tax, stock, cash/refund and party-ledger outputs for all configured tax treatments.
+5. Obtain the actual licence/compliance inputs before enabling production statutory settings.
