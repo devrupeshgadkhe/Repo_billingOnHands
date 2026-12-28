@@ -9,6 +9,7 @@ import { calculateLiquorSaleTax, prorateLiquorTaxBreakdown } from "./liquorSaleT
 import { applyLiquorPurchaseDiscount } from "./liquorPurchaseMath.ts";
 import { calculateLiquorPurchaseTax, prorateLiquorPurchaseTaxSnapshot } from "./liquorPurchaseTax.ts";
 import { LiquorInvoiceScannerError, parseLiquorPurchaseInvoice, validateLiquorInvoiceScanInput } from "./liquorInvoiceScanner.ts";
+import { LiquorProductScanError, parseLiquorProductList, validateLiquorProductScanInput } from "./liquorProductScanner.ts";
 import { readCloudLiquorTaxRules } from "./liquorTaxSettingsRoutes.ts";
 import type { LiquorTaxBreakdown } from "../liquorTaxEngine.ts";
 
@@ -174,6 +175,23 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         res.status(error.status).json({ error: error.message });
         return;
       }
+      next(error);
+    }
+  });
+
+  router.post("/tenants/:tenantId/shops/:shopId/liquor/products/scan", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      if (!UUID.test(tenantId) || !UUID.test(shopId)) { res.status(400).json({ error: "Valid tenant and shop IDs are required." }); return; }
+      let input;
+      try { input = validateLiquorProductScanInput(req.body); }
+      catch (error) { res.status(error instanceof LiquorProductScanError ? error.status : 400).json({ error: error instanceof Error ? error.message : "Product scan request is invalid." }); return; }
+      await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "liquor.purchase.manage", async client => { await assertWineShop(client, tenantId, shopId); });
+      const items = await parseLiquorProductList(input, getConfiguredGeminiApiKey() || "");
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ items: items.items, reviewRequired: true, created: false });
+    } catch (error) {
+      if (error instanceof LiquorProductScanError) { res.status(error.status).json({ error: error.message }); return; }
       next(error);
     }
   });
