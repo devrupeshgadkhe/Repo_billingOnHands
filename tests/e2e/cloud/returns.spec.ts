@@ -148,10 +148,10 @@ test("restores a cloud session and posts a formal sale return", async ({ page })
   await page.goto("/cloud.html");
 
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
-  await page.getByRole("navigation").getByRole("button", { name: "Product Master" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Liquor Products" }).click();
   await expect(page.getByText("Reserve Whisky")).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Sales / Purchase Returns" }).click();
   await expect(page.getByRole("heading", { name: "Sale / Purchase Returns" })).toBeVisible();
   await page.getByLabel("Original wholesale invoice / counter receipt").selectOption("wholesale_invoice:" + invoiceId);
   await page.getByLabel("Return qty").fill("1");
@@ -166,7 +166,7 @@ test("posts a counter sale return with a selected refund settlement mode", async
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Sales / Purchase Returns" }).click();
   await page.getByLabel("Original wholesale invoice / counter receipt").selectOption("counter_sale:cccccccc-cccc-4ccc-8ccc-cccccccccccc");
   await expect(page.getByLabel("Refund settlement")).toBeVisible();
   await page.getByLabel("Refund settlement").selectOption("upi");
@@ -185,7 +185,7 @@ test("posts a purchase with a saved tax rule and reverses the original tax on pa
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Purchase Inward" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Purchase Entry & Bills" }).click();
   await page.locator(".co-form select").nth(0).selectOption("99999999-9999-4999-8999-999999999998");
   await page.locator(".co-form select").nth(2).selectOption(productId);
   await page.getByLabel("Cases").fill("1");
@@ -197,7 +197,7 @@ test("posts a purchase with a saved tax rule and reverses the original tax on pa
   await expect(page.getByText(/Purchase receipt posted and stock updated/)).toBeVisible();
   expect(state.postedPurchase?.lines?.[0]?.taxComponents).toEqual([{ ruleId: "gst-5", ratePercent: 5, taxCreditable: false }]);
 
-  await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Sales / Purchase Returns" }).click();
   await page.getByLabel("Return type").selectOption("purchase_return");
   await page.getByLabel("Original purchase receipt").selectOption("purchase_receipt:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   await page.getByLabel("Return qty").fill("6");
@@ -212,11 +212,12 @@ test("edits a Wine Shop product without changing its bottle conversion", async (
   await mockCloudApi(page);
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
-  await page.getByRole("navigation").getByRole("button", { name: "Product Master" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Liquor Products" }).click();
+  await expect(page.getByRole("button", { name: "Smart Scan" })).toBeVisible();
   await page.getByRole("button", { name: "Edit" }).click();
   await page.getByLabel("Sale price per bottle").fill("700");
   await page.getByRole("button", { name: "Update product" }).click();
-  await expect(page.getByText("Product updated successfully.")).toBeVisible();
+  await expect(page.getByText("Product updated.")).toBeVisible();
 });
 
 test("general business mode supports shared product, party and stock workflows", async ({ page }) => {
@@ -224,7 +225,7 @@ test("general business mode supports shared product, party and stock workflows",
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E General Store" })).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Product Master" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Liquor Products" }).click();
   await page.getByRole("button", { name: "Add product" }).click();
   await page.getByLabel("Product name").fill("General Store Rice");
   await page.getByLabel("Base unit").fill("kg");
@@ -328,7 +329,7 @@ test("Cloud Wine Shop browser journey posts counter sale, counter return, daily 
   await expect(page.getByText("Counter sale posted.")).toBeVisible();
   expect(state.postedCounterSale?.lines?.[0]?.paymentMode).toBe("upi");
 
-  await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Sales / Purchase Returns" }).click();
   await page.getByLabel("Original wholesale invoice / counter receipt").selectOption("counter_sale:cccccccc-cccc-4ccc-8ccc-cccccccccccc");
   await page.getByLabel("Refund settlement").selectOption("upi");
   await page.getByLabel("Return qty").fill("1");
@@ -359,6 +360,6 @@ test("Cloud Munimji navigates only to a role-visible Cloud tab", async ({ page }
   await page.getByRole("button", { name: "Open Digital Munimji" }).click();
   await page.getByPlaceholder("मुनीमजींना काही विचारा...").fill("Reports उघडा");
   await page.getByRole("button", { name: "पाठवा" }).click();
-  await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Liquor Reports", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Digital Munimji assistant" })).toHaveCount(0);
 });
