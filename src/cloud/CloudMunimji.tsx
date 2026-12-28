@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Bot, Send, X, LoaderCircle, Languages, Sparkles } from "lucide-react";
+import { Bot, Send, X, LoaderCircle, Languages, Sparkles, Mic, MicOff, Volume2 } from "lucide-react";
 import { sendCloudMunimjiCommand, type CloudMunimjiLanguage, type CloudMunimjiMessage } from "./cloudApi";
 
 type Props = { tenantId: string; shopId: string; shopName: string };
@@ -18,6 +18,8 @@ export default function CloudMunimji({ tenantId, shopId, shopName }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<any>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const t = labels[language];
 
@@ -28,6 +30,45 @@ export default function CloudMunimji({ tenantId, shopId, shopName }: Props) {
     setOpen(false);
   }, [tenantId, shopId]);
 
+  const stopVoice = () => {
+    try { recognitionRef.current?.stop(); } catch { /* already stopped */ }
+    recognitionRef.current = null;
+    setListening(false);
+  };
+
+  const startVoice = () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) { setError("Voice typing is not available in this browser. Please type your message."); return; }
+    stopVoice();
+    setError("");
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = language === "hi" ? "hi-IN" : language === "en" ? "en-IN" : "mr-IN";
+    recognition.onresult = (event: any) => {
+      let transcript = "";
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const phrase = String(event.results[index]?.[0]?.transcript || "").trim();
+        if (event.results[index]?.isFinal && phrase) transcript += (transcript ? " " : "") + phrase;
+      }
+      if (transcript) setDraft(current => (current ? current + " " : "") + transcript);
+    };
+    recognition.onerror = () => { setError("Microphone recognition failed. Check permission or type your message."); setListening(false); };
+    recognition.onend = () => { setListening(false); recognitionRef.current = null; };
+    recognitionRef.current = recognition;
+    setListening(true);
+    try { recognition.start(); } catch { setListening(false); recognitionRef.current = null; setError("Voice input could not start. Please try again."); }
+  };
+
+  const speakText = (text: string) => {
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text.slice(0, 3000));
+    utterance.lang = language === "mr" ? "mr-IN" : language === "hi" ? "hi-IN" : "en-IN";
+    utterance.rate = 0.96;
+    utterance.pitch = 0.92;
+    window.speechSynthesis.speak(utterance);
+  };
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
@@ -67,14 +108,15 @@ export default function CloudMunimji({ tenantId, shopId, shopName }: Props) {
       </div>
       <div aria-live="polite" style={{ flex: 1, overflowY: "auto", padding: 13, display: "flex", flexDirection: "column", gap: 10, background: "#f8faf8" }}>
         {messages.length === 0 && <div style={{ alignSelf: "flex-start", maxWidth: "92%", padding: 12, borderRadius: "14px 14px 14px 4px", background: "#fff", color: "#263b31", boxShadow: "0 1px 4px #142e2012", fontSize: 14 }}>{t.welcome}<div style={{ marginTop: 8, color: "#718078", fontSize: 11 }}>Read-only assistant · No transaction is saved automatically</div></div>}
-        {messages.map((message, index) => <div key={index} style={{ alignSelf: message.sender === "user" ? "flex-end" : "flex-start", maxWidth: "90%", padding: "10px 12px", borderRadius: message.sender === "user" ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: message.sender === "user" ? "#dcece2" : "#fff", color: "#20352b", whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.45, boxShadow: "0 1px 4px #142e2010" }}>{message.text}{message.sender === "munimji" && message.cards?.map((card, cardIndex) => <article key={cardIndex} style={{ marginTop: 8, padding: 9, border: "1px solid #dfe8e1", borderRadius: 9, background: "#f7faf8" }}><strong style={{ display: "block", marginBottom: 5, fontSize: 12 }}>{card.title}</strong><pre style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, color: "#52665d" }}>{JSON.stringify(card.data, null, 2)}</pre></article>)}</div>)}
+        {messages.map((message, index) => <div key={index} style={{ alignSelf: message.sender === "user" ? "flex-end" : "flex-start", maxWidth: "90%", padding: "10px 12px", borderRadius: message.sender === "user" ? "14px 14px 4px 14px" : "14px 14px 14px 4px", background: message.sender === "user" ? "#dcece2" : "#fff", color: "#20352b", whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.45, boxShadow: "0 1px 4px #142e2010" }}>{message.text}{message.sender === "munimji" && <button type="button" onClick={() => speakText(message.text)} aria-label="Read reply aloud" title="Read aloud" style={{ display: "inline-flex", marginLeft: 7, border: 0, borderRadius: 6, padding: 4, background: "#edf4ef", color: "#315c48", cursor: "pointer", verticalAlign: "middle" }}><Volume2 size={14}/></button>}{message.sender === "munimji" && message.cards?.map((card, cardIndex) => <article key={cardIndex} style={{ marginTop: 8, padding: 9, border: "1px solid #dfe8e1", borderRadius: 9, background: "#f7faf8" }}><strong style={{ display: "block", marginBottom: 5, fontSize: 12 }}>{card.title}</strong><pre style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, color: "#52665d" }}>{JSON.stringify(card.data, null, 2)}</pre></article>)}</div>)}
         {busy && <div style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 7, padding: 10, color: "#52665d", fontSize: 13 }}><LoaderCircle size={15}/> {language === "mr" ? "मुनीमजी हिशोब करत आहेत..." : language === "hi" ? "मुनीमजी हिसाब कर रहे हैं..." : "Munimji is thinking..."}</div>}
         {error && <div role="alert" style={{ color: "#9f3328", background: "#fff0ed", padding: 9, borderRadius: 8, fontSize: 12 }}>{error}</div>}
       </div>
-      <form onSubmit={send} style={{ display: "flex", gap: 8, padding: 11, borderTop: "1px solid #e7ece8", background: "#fff" }}>
+      <form onSubmit={send} style={{ display: "flex", gap: 7, padding: 11, borderTop: "1px solid #e7ece8", background: "#fff" }}>
+        <button type="button" onClick={listening ? stopVoice : startVoice} disabled={busy} aria-label={listening ? "Stop voice input" : "Start voice input"} title="Voice input" style={{ width: 40, flexShrink: 0, border: "1px solid #d6e0d9", borderRadius: 10, color: listening ? "#fff" : "#173f35", background: listening ? "#b83a31" : "#f7faf8", cursor: "pointer" }}>{listening ? <MicOff size={17}/> : <Mic size={17}/>}</button>
         <input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} placeholder={t.placeholder} maxLength={1200} disabled={busy}
           style={{ minWidth: 0, flex: 1, border: "1px solid #d6e0d9", borderRadius: 10, padding: "11px 12px", outlineColor: "#477b65", fontSize: 14 }}/>
-        <button type="submit" disabled={busy || !draft.trim()} aria-label={t.send} style={{ width: 44, border: 0, borderRadius: 10, color: "#fff", background: busy || !draft.trim() ? "#9aaba2" : "#173f35", cursor: busy || !draft.trim() ? "not-allowed" : "pointer" }}><Send size={17}/></button>
+        <button type="submit" disabled={busy || !draft.trim()} aria-label={t.send} style={{ width: 42, flexShrink: 0, border: 0, borderRadius: 10, color: "#fff", background: busy || !draft.trim() ? "#9aaba2" : "#173f35", cursor: busy || !draft.trim() ? "not-allowed" : "pointer" }}><Send size={17}/></button>
       </form>
     </section>}
   </>;
