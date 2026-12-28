@@ -68,12 +68,14 @@ test("Cloud Munimji uses authenticated tenant/shop context and never returns exe
     assert.equal(received.apiKey, "test-server-side-gemini-key");
     assert.equal(received.context.shop.name, "Test Wine Shop");
     assert.equal(received.context.products[0].name, "Test Whisky");
+    assert.equal(received.context.products[0].purchasePrice, "350.00");
     assert.equal(received.context.liquor.recentPurchases[0].receiptNumber, "PUR-001");
     assert.equal(received.context.liquor.recentCounterSales[0].shift, "NIGHT");
     assert.equal(received.context.liquor.recentWholesaleSales[0].outstanding, "2500.00");
     assert.equal(received.context.liquor.recentReturns[0].originalDocument, "WS-001");
     assert.equal(received.context.liquor.dailyClosings[0].variance, "0.00");
     assert.equal(received.context.liquor.partyBalances[0].balance, "2500.00");
+    assert.equal("phone" in received.context.liquor.partyBalances[0], false);
     assert.ok(sql.some(entry => entry.query.includes("has_active_shop_membership") && entry.values?.[1] === shopId));
     assert.ok(sql.some(entry => entry.query.includes("FROM public.items i LEFT JOIN") && entry.values?.[1] === shopId));
   } finally {
@@ -174,6 +176,7 @@ test("Cloud Munimji omits liquor operations and party balances when the employee
     assert.equal(received.context.liquor.recentCounterSales, undefined);
     assert.equal(received.context.liquor.dailyClosings, undefined);
     assert.equal(received.context.liquor.partyBalances, undefined);
+    assert.equal(received.context.products[0].purchasePrice, undefined);
     assert.equal(sql.some(entry => entry.query.includes("FROM public.liquor_purchase_receipts")), false);
     assert.equal(sql.some(entry => entry.query.includes("FROM public.parties p LEFT JOIN")), false);
   } finally {
