@@ -1729,6 +1729,63 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     });
     assert.equal(reverseClosingReplay.status, 200);
     assert.deepEqual(await reverseClosingReplay.json(), reversedClosingBody);
+
+    // A NIGHT-only trading date must still produce one FULL_DAY close with the full-day cash totals.
+    const nightOnlySaleResponse = await fetch(liquorCounterSaleUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-counter-night-only-001"
+      },
+      body: JSON.stringify({
+        saleNumber: "LIQ-NIGHT-ONLY-001", businessDate: "2026-12-04", shiftName: "NIGHT",
+        godownId: godownBody.godown.id,
+        lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "1", unitRate: "50.00", paymentMode: "cash" }]
+      })
+    });
+    assert.equal(nightOnlySaleResponse.status, 201, await nightOnlySaleResponse.clone().text());
+    const nightOnlySaleBody = await nightOnlySaleResponse.json() as { sale: { shiftName: string; cashTotal: string } };
+    assert.equal(nightOnlySaleBody.sale.shiftName, "NIGHT");
+    assert.equal(nightOnlySaleBody.sale.cashTotal, "50.00");
+
+    const nightOnlyClosingResponse = await fetch(liquorClosingUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-full-day-night-only-close-001"
+      },
+      body: JSON.stringify({
+        businessDate: "2026-12-04", shiftName: "NIGHT", godownId: godownBody.godown.id,
+        physicalCounts: [{ itemId: liquorProductBody.product.id, physicalBottles: "9" }],
+        notes: "Full-day close must include NIGHT-only trading"
+      })
+    });
+    assert.equal(nightOnlyClosingResponse.status, 201, await nightOnlyClosingResponse.clone().text());
+    const nightOnlyClosingBody = await nightOnlyClosingResponse.json() as {
+      closing: { shiftName: string; calculatedClosingValue: string; cashTotal: string; items: Array<{ calculated: number; physical: number }> };
+    };
+    assert.equal(nightOnlyClosingBody.closing.shiftName, "FULL_DAY");
+    assert.equal(nightOnlyClosingBody.closing.items[0]?.calculated, 9);
+    assert.equal(nightOnlyClosingBody.closing.items[0]?.physical, 9);
+    assert.equal(nightOnlyClosingBody.closing.cashTotal, "50.00");
+
+    const blockedNightSaleAfterFullDayClose = await fetch(liquorCounterSaleUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-counter-night-after-full-day-close-001"
+      },
+      body: JSON.stringify({
+        saleNumber: "LIQ-NIGHT-AFTER-CLOSE-001", businessDate: "2026-12-04", shiftName: "NIGHT",
+        godownId: godownBody.godown.id,
+        lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "1", unitRate: "50.00", paymentMode: "cash" }]
+      })
+    });
+    assert.equal(blockedNightSaleAfterFullDayClose.status, 409);
+
     const saleReturnSources = await fetch(
       baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/return-sources?returnType=sale_return",
       { headers: { cookie: "__Host-boh_session=" + sessionToken } }
