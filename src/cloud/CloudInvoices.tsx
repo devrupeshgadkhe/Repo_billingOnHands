@@ -33,17 +33,20 @@ export default function CloudInvoices({tenantId,shopId,businessType,canSale,canP
  const applyScannedInvoice=(data:ParsedInvoiceData)=>{
   const clean=(value:string)=>value.trim().toLowerCase();
   const partyType=documentType==="sale"?"customer":"supplier";
-  const matchedParty=parties.find(p=>(p.partyType===partyType||p.partyType==="both")&&(
-   (data.supplierGstin&&p.gstin&&p.gstin.trim().toUpperCase()===data.supplierGstin.trim().toUpperCase())||
-   (data.supplierName&&clean(p.name).includes(clean(data.supplierName)))||
-   (data.supplierName&&clean(data.supplierName).includes(clean(p.name))
-  ));
+  const scannedPartyName=clean(data.supplierName||"");
+  const scannedGstin=(data.supplierGstin||"").trim().toUpperCase();
+  const matchedParty=parties.find(p=>{
+   if(p.partyType!==partyType&&p.partyType!=="both")return false;
+   const partyName=clean(p.name);
+   const gstin=(p.gstin||"").trim().toUpperCase();
+   return Boolean((scannedGstin&&gstin===scannedGstin)||(scannedPartyName&&partyName&&(partyName.includes(scannedPartyName)||scannedPartyName.includes(partyName))));
+  });
   setPartyId(matchedParty?.id??"");
   if(data.invoiceNumber)setInvoiceNumber(data.invoiceNumber);
   if(data.invoiceDate)setInvoiceDate(data.invoiceDate);
   setLines((data.items||[]).map(extracted=>{
    const name=clean(extracted.name||"");
-   const match=items.find(item=>clean(item.name)===name||clean(item.name).includes(name)||name.includes(clean(item.name))||(extracted.hsn&&item.hsn===extracted.hsn));
+   const match=items.find(item=>{const itemName=clean(item.name);return Boolean(itemName&&(itemName===name||itemName.includes(name)||name.includes(itemName)||(extracted.hsn&&item.hsn===extracted.hsn)));});
    return {itemId:match?.id??"",quantity:String(extracted.quantity||1),unitPrice:String(extracted.rate||0),discountAmount:String(extracted.discount||0),gstRate:String(extracted.gstRate??match?.gstRate??"0")};
   }));
   setBillingMode("gst");
