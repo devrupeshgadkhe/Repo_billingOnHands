@@ -53,3 +53,11 @@ This replaces the stale 2026-12-21 matrix. A source component or route is not, b
 - Local Express server remains loopback-only. LAN Host/Client is deliberately not production-ready and must not be enabled until route-level device authorization, tenant/branch RBAC, origin/host/CORS, firewall/subnet policy, multi-client concurrency, reconnect, backup/restore and host-shutdown E2E gates all pass.
 - No production DB/schema/customer data, Vercel deployment, Supabase migration, secret rotation or LAN exposure was changed during this audit.
 - Quotations are already implemented across local and cloud surfaces; they are not a pending new feature.
+
+
+## Verified Cloud UI / Electron CI checkpoint — 2026-12-28 20:29 IST
+
+- Current handoff checkpoint: canonical `main` at `73ceaaec25575fa19b00a51775bdd98e25d7941b` before this documentation update; last source/UI commit `817ee51cd10e10a7d1aded637a7fb111f70a4a8c`, app v1.1.397.
+- Verified CI: Cloud Frontend `52313382644` SUCCESS; PostgreSQL integration `52313382654` SUCCESS on 15/16/17; Windows Electron `52313382821` SUCCESS.
+- Do not mislabel selected CI/E2E coverage as complete feature parity. Remaining Cloud work includes granular User Access permission UI, complete Wine bill/expense detail-edit-print workflows, Settings parity beyond business profile, Godown edit/delete/advanced transfers, and responsive end-to-end acceptance across all business modes.
+- Production gate remains active. No Vercel Production deployment/rollback or production Supabase mutation occurred. Keep this restriction until the gaps and expanded CI are resolved and the user explicitly approves release.
