@@ -153,3 +153,8 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 - Added a real PostgreSQL race test that fires two simultaneous one-bottle returns against the last one-bottle balance on the same original counter receipt. Exactly one must post (201) and the other must be rejected (409); stock must be restored only once, with no fictitious party-ledger entry.
 - The report reconciliation now expects two partial returns to reverse the full 10.00 sale tax and reduce net revenue to zero before the existing concurrent counter-sale stock race runs.
 - Baseline runs before this additional assertion: PostgreSQL lifecycle run 52251940653 SUCCESS on 15/16/17; Cloud Frontend run 52252861474 SUCCESS with Offline Liquor acceptance and Cloud browser E2E; Windows Electron run 52251940658 SUCCESS. The new simultaneous-return assertion is pending a fresh PostgreSQL matrix.
+
+## Concurrent counter-return expected-stock correction — 2026-12-28
+
+- The concurrent return race behaved correctly in PostgreSQL 15/16/17: exactly one of two simultaneous returns posted, the other was rejected, stock was restored once, no party-ledger entry was created, and report totals reconciled to two returns / -10.00 tax / zero net revenue. The concurrent sale race also returned one success and one stock-conflict response.
+- The run failed only because the final stock assertion still expected 4.000 after the new second successful return. The correct expected final stock is 5.000; the test assertion is corrected. Fresh PostgreSQL matrix pending. Cloud Frontend run 52253425615 passed Offline Liquor acceptance and Cloud browser E2E.
