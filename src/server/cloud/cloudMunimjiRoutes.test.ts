@@ -20,6 +20,7 @@ function createPool(role = "shop_owner", permissions: Record<string, boolean> = 
       if (query.includes("count(*)::text AS total")) return { rows: [{ total: "1" }] as Row[] };
       if (query.includes("FROM public.items i LEFT JOIN")) return { rows: [{ name: "Test Whisky", brand: "Test", base_unit: "BTL", sale_price: "500.00", purchase_price: "350.00", stock: "12.000", volume_ml: 750, bottles_per_case: 12 }] as Row[] };
       if (query.includes("FROM public.liquor_purchase_receipts")) return { rows: [{ receipt_date: "2026-12-27", receipt_number: "PUR-001", supplier: "Test Supplier", total: "12000.00" }] as Row[] };
+      if (query.includes("GROUP BY business_date") && query.includes("FROM public.liquor_counter_sales")) return { rows: [{ business_date: "2026-12-27", transaction_count: "14", total: "12500.00", cash: "5000.00", upi: "6500.00", card: "1000.00" }] as Row[] };
       if (query.includes("FROM public.liquor_counter_sales")) return { rows: [{ business_date: "2026-12-27", sale_number: "CS-001", shift_name: "NIGHT", grand_total: "3500.00", cash_total: "1500.00", upi_total: "2000.00", card_total: "0.00" }] as Row[] };
       if (query.includes("document_type='sale'") && query.includes("FROM public.invoices")) return { rows: [{ document_date: "2026-12-26", invoice_number: "WS-001", party: "Test Retailer", total: "8000.00", outstanding: "2500.00", status: "part_paid" }] as Row[] };
       if (query.includes("document_type IN ('sale_return','purchase_return')")) return { rows: [{ document_date: "2026-12-25", invoice_number: "SR-001", document_type: "sale_return", party: "Test Retailer", total: "500.00", original_invoice_number: "WS-001", settlement_mode: "adjust_ledger" }] as Row[] };
@@ -77,6 +78,7 @@ test("Cloud Munimji uses authenticated tenant/shop context and never returns exe
     assert.equal(received.context.liquor.recentWholesaleSales[0].outstanding, "2500.00");
     assert.equal(received.context.liquor.recentReturns[0].originalDocument, "WS-001");
     assert.equal(received.context.liquor.dailyClosings[0].variance, "0.00");
+    assert.deepEqual(received.context.liquor.dailySettlementSummary[0], { date: "2026-12-27", transactionCount: "14", total: "12500.00", cash: "5000.00", upi: "6500.00", card: "1000.00" });
     assert.equal(received.context.liquor.partyBalances[0].balance, "2500.00");
     assert.equal("phone" in received.context.liquor.partyBalances[0], false);
     assert.ok(sql.some(entry => entry.query.includes("has_active_shop_membership") && entry.values?.[1] === shopId));
@@ -179,6 +181,7 @@ test("Cloud Munimji omits liquor operations and party balances when the employee
     assert.equal(received.context.liquor.recentPurchases, undefined);
     assert.equal(received.context.liquor.recentCounterSales, undefined);
     assert.equal(received.context.liquor.dailyClosings, undefined);
+    assert.equal(received.context.liquor.dailySettlementSummary, undefined);
     assert.equal(received.context.liquor.partyBalances, undefined);
     assert.equal(received.context.products[0].purchasePrice, undefined);
     assert.deepEqual(received.context.recentDocuments, []);
