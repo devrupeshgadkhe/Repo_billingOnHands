@@ -43,7 +43,12 @@ export default function CloudOperations({tenantId,shop,tab,onChanged,canSale,can
    });
    const unit=(item.unit||"").toLowerCase();
    const isCase=/case|carton|cs\b|box/.test(unit);
-   return {itemId:matched?.id||"",caseQuantity:isCase?String(item.quantity):"0",looseBottles:isCase?"0":String(item.quantity),bottleQuantity:"1",unitRate:String(item.rate),discountAmount:String(item.discount||0),taxComponents:[],rateBasis:isCase?"case" as const:"bottle" as const,paymentMode:"cash" as const,overrideReason:""};
+   const scanDate=/^\d{4}-\d{2}-\d{2}$/.test(invoice.invoiceDate||"")?invoice.invoiceDate:businessDate;
+   const productType=String(matched?.productCategory||matched?.product_category||"liquor").trim().toLowerCase();
+   const detectedRate=Number(item.gstRate)||0;
+   const exactRules=purchaseTaxRules.filter(rule=>rule.kind==="gst"&&Number(rule.ratePercent)===detectedRate&&scanDate>=rule.effectiveFrom&&(!rule.effectiveTo||scanDate<=rule.effectiveTo)&&(!rule.productTypes?.length||rule.productTypes.some((type:string)=>type.trim().toLowerCase()===productType)));
+   const taxComponents=exactRules.length===1?[{ruleId:exactRules[0].id,taxCreditable:false}]:[];
+   return {itemId:matched?.id||"",caseQuantity:isCase?String(item.quantity):"0",looseBottles:isCase?"0":String(item.quantity),bottleQuantity:"1",unitRate:String(item.rate),discountAmount:String(item.discount||0),taxComponents,rateBasis:isCase?"case" as const:"bottle" as const,paymentMode:"cash" as const,overrideReason:""};
   });
   setLines(mapped.length?mapped:[blankLine()]);
   const supplier=parties.find(p=>["supplier","both"].includes(p.partyType)&&normalize(p.name)===normalize(invoice.supplierName||""));
@@ -54,9 +59,10 @@ export default function CloudOperations({tenantId,shop,tab,onChanged,canSale,can
   const unmatched=mapped.filter(x=>!x.itemId).length;
   const fractional=invoice.items.some(item=>!Number.isInteger(item.quantity));
   const detectedRates=Array.from(new Set(invoice.items.map(item=>Number(item.gstRate)||0).filter(rate=>rate>0))).sort((a,b)=>a-b);
+  const unmatchedTaxLines=mapped.filter((line,index)=>Number(invoice.items[index]?.gstRate)>0&&line.taxComponents.length===0).length;
   const taxText=detectedRates.length
-   ?" OCR detected tax of "+money(invoice.taxAmount)+" at line rate(s) "+detectedRates.map(rate=>rate+"%").join(", ")+". Cloud does not auto-map line-level tax rules yet; add and verify the correct purchase tax components below before posting."
-   :" No non-zero GST rate was extracted; check the bill for VAT, excise or TCS and add the applicable purchase tax components manually.";
+   ?" OCR detected tax of "+money(invoice.taxAmount)+" at line rate(s) "+detectedRates.map(rate=>rate+"%").join(", ")+". Unique exact matches to active purchase GST rules were preselected where possible; "+unmatchedTaxLines+" line(s) still need manual tax-rule review."
+   :" No non-zero GST rate was extracted; check the bill for VAT, excise or TCS and select the applicable purchase tax components manually.";
   const supplierMeta=[invoice.invoiceNumber?"Supplier invoice: "+invoice.invoiceNumber:"",invoice.supplierGstin?"Supplier GSTIN: "+invoice.supplierGstin:"",invoice.supplierPhone?"Supplier phone: "+invoice.supplierPhone:"",invoice.supplierAddress?"Supplier address: "+invoice.supplierAddress:""].filter(Boolean).join(" | ");
   setScanNotice("Smart Scan draft loaded. "+unmatched+" product line(s) need manual product matching."+(fractional?" One or more quantities are fractional; correct the case/bottle quantities before posting.":"")+" Verify supplier, quantities, units, rates and discounts before posting."+taxText);
   const scanNote="Smart Scan draft — verify supplier, products, quantities, rates, discounts and tax components before posting."+(supplierMeta?" "+supplierMeta:"");
