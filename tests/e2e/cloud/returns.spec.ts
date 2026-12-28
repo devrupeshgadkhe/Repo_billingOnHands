@@ -14,25 +14,41 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
   await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
     json: { shops: [{ shop_id: shopId, shop_name: "E2E Wine Shop", shop_code: "E2E-WINE", business_type: "wine_shop", operation_mode: "both", currency_code: "INR", shop_role: "shop_owner" }] }
   }));
+  let postedPurchase: any = null;
+  let postedPurchaseReturn: any = null;
   await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
+    const method = route.request().method();
     if (path.endsWith("/liquor/products/" + productId) && route.request().method() === "PATCH") return route.fulfill({ status: 200, json: { product: { id: productId, name: "Reserve Whisky", brand: "Test Brand", volumeMl: 750, bottlesPerCase: 12, salePrice: "700.00" } } });
     if (path.endsWith("/liquor/products")) {
-      return route.fulfill({ json: { items: [{ id: productId, name: "Reserve Whisky", brand: "Test Brand", volume_ml: 750, bottles_per_case: 12, purchase_price: "500.00", sale_price: "660.00", sku: "E2E-750" }] } });
+      return route.fulfill({ json: { items: [{ id: productId, name: "Reserve Whisky", brand: "Test Brand", product_category: "liquor", volume_ml: 750, bottles_per_case: 12, purchase_price: "500.00", sale_price: "660.00", sku: "E2E-750" }] } });
     }
     if (path.endsWith("/liquor/rate-cards")) return route.fulfill({ json: { items: [] } });
-    if (path.endsWith("/liquor/purchase-tax-rules")) return route.fulfill({ json: { rules: [] } });
+    if (path.endsWith("/liquor/purchase-tax-rules")) return route.fulfill({ json: { rules: [{ id: "gst-5", name: "GST 5%", kind: "gst", ratePercent: 5, productTypes: ["liquor"], appliesTo: ["purchase"], effectiveFrom: "2026-01-01", enabled: true, priceInclusive: false, collectFromBuyer: true }] } });
     if (path.endsWith("/godowns")) return route.fulfill({ json: { items: [{ id: "66666666-6666-4666-8666-666666666666", name: "Main Store", is_default: true }] } });
-    if (path.endsWith("/parties")) return route.fulfill({ json: { items: [{ id: "77777777-7777-4777-8777-777777777777", name: "E2E Customer", partyType: "customer" }] } });
+    if (path.endsWith("/parties")) return route.fulfill({ json: { items: [{ id: "77777777-7777-4777-8777-777777777777", name: "E2E Customer", partyType: "customer" }, { id: "99999999-9999-4999-8999-999999999998", name: "E2E Supplier", partyType: "supplier" }] } });
     if (path.endsWith("/stock")) return route.fulfill({ json: { items: [] } });
+    if (path.endsWith("/liquor/purchases") && method === "POST") {
+      postedPurchase = route.request().postDataJSON();
+      return route.fulfill({ status: 201, json: { receipt: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", receiptNumber: "E2E-PUR-001", lineTaxTotal: "60.00", embeddedTaxTotal: "0.00", separatelyCollectedTaxTotal: "60.00", lineTcsTotal: "0.00", grandTotal: "1260.00", status: "posted" } } });
+    }
     if (path.endsWith("/liquor/return-sources")) {
+      const purchaseReturn = url.searchParams.get("returnType") === "purchase_return";
       return route.fulfill({ json: { items: [{
-        id: invoiceId, document_number: "E2E-INV-001", document_date: "2026-12-04", party_name: "E2E Customer",
-        lines: [{ id: invoiceLineId, item_id: productId, item_name: "Reserve Whisky", quantity: "2.000", returned: "0.000", remaining: "2.000" }]
+        id: purchaseReturn ? "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" : invoiceId,
+        document_number: purchaseReturn ? "E2E-PUR-001" : "E2E-INV-001",
+        document_date: "2026-12-04",
+        party_name: purchaseReturn ? "E2E Supplier" : "E2E Customer",
+        lines: [{ id: purchaseReturn ? "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" : invoiceLineId, item_id: productId, item_name: "Reserve Whisky", quantity: "12.000", returned: "0.000", remaining: "12.000" }]
       }] } });
     }
-    if (path.endsWith("/liquor/returns") && route.request().method() === "POST") {
+    if (path.endsWith("/liquor/returns") && method === "POST") {
+      const body = route.request().postDataJSON();
+      if (body.returnType === "purchase_return") {
+        postedPurchaseReturn = body;
+        return route.fulfill({ status: 201, json: { returnDocument: { id: "88888888-8888-4888-8888-888888888888", returnNumber: "E2E-PR-001", returnType: "purchase_return", totalAmount: "630.00", taxReversed: "30.00", separatelyCollectedTaxReversed: "30.00", status: "posted" } } });
+      }
       return route.fulfill({ status: 201, json: { returnDocument: { id: "88888888-8888-4888-8888-888888888888", returnNumber: "E2E-SR-001", returnType: "sale_return", totalAmount: "660.00", status: "posted" } } });
     }
     return route.fulfill({ status: 404, json: { error: "Unexpected E2E API request: " + path } });
@@ -94,6 +110,34 @@ test("restores a cloud session and posts a formal sale return", async ({ page })
 
   await page.getByRole("button", { name: "Post return document" }).click();
   await expect(page.getByText("Formal return document posted; stock and party ledger updated.")).toBeVisible();
+});
+
+test("posts a purchase with a saved tax rule and reverses the original tax on partial purchase return", async ({ page }) => {
+  await mockCloudApi(page);
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Purchase Inward" }).click();
+  await page.getByLabel("Supplier").selectOption("99999999-9999-4999-8999-999999999998");
+  await page.getByLabel("Product").selectOption(productId);
+  await page.getByLabel("Cases").fill("1");
+  await page.getByLabel("Loose bottles").fill("0");
+  await page.getByLabel("Rate basis").selectOption("bottle");
+  await page.getByLabel("Rate", { exact: true }).fill("100");
+  await page.getByLabel("GST 5%").check();
+  await page.getByRole("button", { name: "Post Purchase Inward" }).click();
+  await expect(page.getByText(/Purchase receipt posted and stock updated/)).toBeVisible();
+  expect(postedPurchase?.lines?.[0]?.taxComponents).toEqual([{ ruleId: "gst-5", ratePercent: 5, taxCreditable: false }]);
+
+  await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
+  await page.getByLabel("Return type").selectOption("purchase_return");
+  await page.getByLabel("Original purchase receipt").selectOption("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  await page.getByLabel("Return qty").fill("6");
+  await page.getByLabel("Reason (minimum 5 characters)").fill("Supplier accepted sealed stock");
+  await page.getByRole("button", { name: "Post return document" }).click();
+  await expect(page.getByText(/Original purchase tax reversed/)).toBeVisible();
+  expect(postedPurchaseReturn?.returnType).toBe("purchase_return");
+  expect(postedPurchaseReturn?.lines?.[0]?.bottleQuantity).toBe("6");
 });
 
 test("edits a Wine Shop product without changing its bottle conversion", async ({ page }) => {
