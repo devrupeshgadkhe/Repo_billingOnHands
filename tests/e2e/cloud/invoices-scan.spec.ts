@@ -67,7 +67,9 @@ test("Cloud Smart Scan reuses Offline review and populates invoice draft without
   });
   await page.getByRole("button", { name: "Scan Bill" }).click();
   await expect(page.getByRole("heading", { name: "Review Supplier Bill Details" })).toBeVisible();
-  await expect(page.getByDisplayValue("E2E-SCAN-001")).toBeVisible();
+  await expect.poll(() => page.locator("input").evaluateAll(inputs =>
+    inputs.some(input => (input as HTMLInputElement).value === "E2E-SCAN-001")
+  )).toBe(true);
   await page.getByRole("button", { name: "Confirm Details & Load into Bill" }).click();
   await expect(page.getByLabel("Invoice number")).toHaveValue("E2E-SCAN-001");
   await expect(page.getByLabel("Invoice date")).toHaveValue("2026-12-20");
