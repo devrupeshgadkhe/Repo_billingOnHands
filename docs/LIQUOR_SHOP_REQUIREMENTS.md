@@ -168,3 +168,9 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 - Digital Munimji can answer from selected-shop Liquor purchase/sales/returns/closing context and authorized party balances; it cannot post transactions.
 - Remaining: multi-shift close/reconciliation policy; production stock/cash/tax/ledger reconciliation; migration 032 approval/application; server-side production Gemini configuration; official Maharashtra licence/excise/tax/receipt/retention source documents and qualified review. No statutory/legal 100% claim until confirmed.
 - Current code CI: Cloud Frontend `52269774762` SUCCESS; PostgreSQL 15/16/17 `52269774735` SUCCESS; Windows Electron `52269774643` pending.
+
+
+## Liquor + Munimji follow-up verification — 2026-12-28
+- Cloud browser journey coverage now includes Counter Sale → Counter Return (UPI) → Daily Closing → Reports. Offline Liquor clean-install E2E still passes, including all 19 reports, desktop/mobile views and non-liquor isolation.
+- Cloud Frontend run `52271364985` SUCCESS on `e6a2403b0af35a22ba08ef9266a7d9252786150d`. It includes all Cloud E2E, including Munimji voice, response cards and safe Reports navigation. A previous run failed only on a non-exact Playwright heading selector and was corrected.
+- Liquor remains ~90% technical coverage, not 100% legal/production certification. Still open: one-day/multi-shift close policy and reconciliation, live production stock/cash/tax/party ledger reconciliation, explicit approval/application of migration 032, production Gemini configuration and Maharashtra official licence/excise/tax/receipt/retention review.
