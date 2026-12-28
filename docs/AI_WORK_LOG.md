@@ -1059,3 +1059,9 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Received explicit user approval and applied `docs/sql/032_liquor_counter_sale_returns.sql` to Supabase project `eopbuxayflecxeusvhyi` as migration `liquor_counter_sale_returns` (version `20261228113357`).
 - Verified both new columns and all three constraints after application. No existing return rows required backfill; no transaction rows were modified/deleted.
 - Confirmed Smart Scan and Cloud Digital Munimji both read `GEMINI_API_KEY` from the same server-side environment variable. No alternate secret store is being introduced. Production Vercel env currently lacks the variable, so configure it in the existing project before production smoke testing.
+
+
+## Work log — shared Gemini resolver and Liquor Munimji full-day totals (2026-12-28)
+- Centralized the existing server `GEMINI_API_KEY` env resolution in `src/server/geminiKey.ts`; Offline server, Cloud Munimji and Cloud Liquor Smart Scan now call the same helper. It only reads the existing server environment variable and does not persist the key elsewhere.
+- Added permission-gated `dailySettlementSummary` to Liquor Munimji context: last seven posted business dates, grouped across all shifts, with transaction count and full-day gross/cash/UPI/card sums. Updated the model instruction and unit tests; cashier without `reports.operational.read` receives no summary.
+- CI on main commit `b9f3d695e7fc78e693f749fe995f6991aa6afe35`: Cloud Frontend `52286958920` SUCCESS; PostgreSQL 15/16/17 integration `52286958925` SUCCESS. Windows Electron `52286958897` pending at the time of this log update.
