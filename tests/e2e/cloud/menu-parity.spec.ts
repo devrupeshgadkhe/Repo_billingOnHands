@@ -27,7 +27,7 @@ test("general Offline menu is represented in Cloud and Godown/Profile workflows 
   return route.fulfill({status:404,json:{error:"Unexpected request "+m+" "+p}});
  });
  await page.goto("/cloud.html");await expect(page.getByRole("heading",{name:"Menu E2E Shop"})).toBeVisible();const nav=page.getByRole("navigation");
- for(const label of ["Dashboard","Items & Stock","Parties","Godowns & Stock","Sales & POS","Income & Expenses","Purchase Bills","Reports & GST","User Access","Settings","Quotations","Delivery Challans","Offers & Schemes"])await expect(nav.getByRole("button",{name:label})).toBeVisible();
+ for(const label of ["Dashboard","Items & Stock","Parties","Godowns & Stock","Sales & POS","Income & Expenses","Purchases","Reports & GST","User Access","Settings","Quotations","Delivery Challans","Offers & Schemes"])await expect(nav.getByRole("button",{name:label})).toBeVisible();
  await nav.getByRole("button",{name:"Items & Stock"}).click();await expect(page.getByRole("heading",{name:"Product / Menu Master"})).toBeVisible();await page.getByRole("button",{name:"Details"}).click();await expect(page.getByRole("heading",{name:"Test Product"})).toBeVisible();
  await page.getByLabel("Barcode",{exact:true}).fill("8901234567890");await page.getByLabel("Barcode type").selectOption("manufacturer");await page.getByLabel("Label").fill("Retail pack");await page.getByRole("button",{name:"Add barcode"}).click();await expect(page.getByText("8901234567890")).toBeVisible();
  await page.getByLabel("Batch number").fill("BATCH-2026-01");await page.getByLabel("Expiry date").fill("2027-12-31");await page.getByRole("button",{name:"Add batch"}).click();await expect(page.getByText("BATCH-2026-01")).toBeVisible();
@@ -35,4 +35,27 @@ test("general Offline menu is represented in Cloud and Godown/Profile workflows 
  await page.getByLabel("New godown name").fill("Secondary Store");await page.getByRole("button",{name:"Add godown"}).click();await expect(page.getByRole("cell",{name:"Secondary Store"})).toBeVisible();
  await page.getByRole("button",{name:"Stock Transfer"}).click();await page.getByLabel("To godown").selectOption(secondaryId);await page.getByLabel("Quantity").fill("3");await page.getByLabel("Reason").fill("Move replenishment stock");await page.getByRole("button",{name:"Confirm stock transfer"}).click();await expect(page.getByText(/Stock transferred successfully/)).toBeVisible();
  await nav.getByRole("button",{name:"Settings"}).click();await expect(page.getByRole("heading",{name:"Business Settings"})).toBeVisible();await page.getByLabel("Display / trade name").fill("Updated Cloud Shop");await page.getByRole("button",{name:"Save business profile"}).click();await expect(page.getByText("Business profile saved successfully.")).toBeVisible();expect(profile.displayName).toBe("Updated Cloud Shop");
+});
+
+
+test("Sales and Purchases are separate Cloud workspaces matching Offline navigation",async({page})=>{
+ await page.route("**/api/auth/csrf",r=>r.fulfill({json:{csrfToken:"split-workspace-csrf"}}));
+ await page.route("**/api/context/tenants",r=>r.fulfill({json:{tenants:[{tenant_id:tenantId,tenant_name:"Split E2E",tenant_slug:"split-e2e",tenant_role:"owner"}]}}));
+ await page.route("**/api/context/tenants/"+tenantId+"/shops",r=>r.fulfill({json:{shops:[{shop_id:shopId,shop_name:"Split E2E Shop",shop_code:"SPLIT-E2E",business_type:"general",operation_mode:"retail",currency_code:"INR",shop_role:"shop_owner"}]}}));
+ await page.route("**/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/**",async route=>{
+  const u=new URL(route.request().url()),p=u.pathname;
+  if(p.endsWith("/sync/status"))return route.fulfill({json:{clientId:"SPLIT-E2E",tenantId,shopId,planTier:"remote",cloudSyncEnabled:true,subscriptionStatus:"active",eligibleForCloudSync:true,migrationStatus:"completed",expiresAt:null,initialMigratedAt:null,latestSeq:0,lastBootstrapAt:null}});
+  if(p.endsWith("/items")||p.endsWith("/parties")||p.endsWith("/godowns")||p.endsWith("/invoices"))return route.fulfill({json:{items:[]}});
+  if(p.endsWith("/invoices/scan-status"))return route.fulfill({json:{available:false}});
+  return route.fulfill({status:404,json:{error:"Unexpected request "+p}});
+ });
+ await page.goto("/cloud.html");
+ const nav=page.getByRole("navigation");
+ await nav.getByRole("button",{name:"Sales & POS"}).click();
+ await expect(page.getByRole("heading",{name:"Sales Invoices"})).toBeVisible();
+ await expect(page.getByLabel("Document type")).toHaveCount(0);
+ await nav.getByRole("button",{name:"Purchases"}).click();
+ await expect(page.getByRole("heading",{name:"Purchase Invoices"})).toBeVisible();
+ await expect(page.getByLabel("Document type")).toHaveCount(0);
+ await expect(page.getByText("Create and manage supplier purchases, payments, GST and stock-in movements.")).toBeVisible();
 });

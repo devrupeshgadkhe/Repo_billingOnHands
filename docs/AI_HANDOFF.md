@@ -1086,3 +1086,13 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Keep Vercel Production gate active; do not deploy until parity gaps, regression/E2E tests and CI are complete and the user explicitly authorizes release. Do not rollback the last known partial Production deployment without explicit instruction.
 - No production Supabase migration/data write, destructive action, secret change or Production deployment was performed.
 - Next: least-privilege capability matrix API/UI + tests; full Wine bill/expense workflows; settings/godown parity; expanded business-mode/device E2E. Liquor statutory rates/compliance still require source documents and qualified review.
+
+
+## 2026-12-28 — Sales/Purchases separation requirement and implementation
+
+- User confirmed Cloud must preserve the Offline application's separate Sales and Purchases workspaces; a combined Sales & Purchase screen is not acceptable.
+- General Cloud navigation now labels the purchase destination **Purchases** (not the ambiguous duplicate **Purchase Bills** label).
+- Cloud invoice workspace headings and descriptions are now transaction-specific: **Sales Invoices** vs **Purchase Invoices**.
+- When CloudApp routes into Sales or Purchases, the workspace is locked to that document type; the combined Document type selector is hidden. Existing API separation, permissions, customer/supplier party filtering, scan endpoint documentType, and invoice listing remain keyed to the selected workspace.
+- Added Playwright coverage asserting distinct navigation, headings, and absence of a document-type switcher in each workspace.
+- This is a focused separation correction, not completion of overall Offline-to-Cloud parity. Smart Scan re-analysis/review behavior and the remaining seven-mode/device parity matrix still require implementation and verification. No production deployment or database mutation performed.
