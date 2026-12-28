@@ -137,3 +137,8 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 - Liquor SQL schema tests 018–021 now run before Cloud browser E2E in cloud-auth-integration.yml, preventing a browser failure from skipping schema checks. The full Offline Liquor acceptance runner scripts/verify-liquor-shop-e2e.ts is now wired into cloud-frontend-validation.yml after Chromium installation.
 - PostgreSQL Schema Draft Validation run 52251100815 passed PostgreSQL 15/16/17. Cloud Authentication integration run 52251100633 failed at the existing return browser tests because of the stale selectors; SQL tests and API integration were skipped by step ordering. Selector/mocks and workflow ordering are fixed in the follow-up batch; fresh CI is pending.
 - Do not weaken tests or mark the Liquor mode 100% complete until the fresh Cloud browser tests, SQL test 021, PostgreSQL lifecycle API test, Windows Electron build and Offline Liquor acceptance runner all pass.
+
+## Offline Liquor RBAC acceptance harness correction — 2026-12-28
+
+- The first CI execution of scripts/verify-liquor-shop-e2e.ts failed at staff1 creation because the script called POST /api/users without the admin Bearer token. The harness now sends adminLogin.token; it does not weaken or bypass the route's authorization.
+- Cloud Authentication PostgreSQL Integration run 52251940653 passed on PostgreSQL 15/16/17, including Liquor schema test 021, the full real-PostgreSQL API lifecycle test and Cloud browser return tests. Cloud Frontend run 52251940654 failed only in the Offline Liquor acceptance runner at the missing-token harness step; Cloud browser tests were skipped after that failure. Windows Electron run 52251940658 was still building. The harness fix requires a fresh full CI rerun.

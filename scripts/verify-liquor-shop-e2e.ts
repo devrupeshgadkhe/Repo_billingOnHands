@@ -180,7 +180,7 @@ async function runFullLiquorShopE2E(browser: any, port: number) {
     const adminLogin = await loginApi(url, "admin", "admin123");
     const createStaffRes = await fetch(`${url}/api/users`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminLogin.token}` },
       body: JSON.stringify({
         username: "staff1",
         password: "staff123",
