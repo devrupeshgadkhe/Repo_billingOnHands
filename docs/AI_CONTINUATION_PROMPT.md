@@ -197,3 +197,10 @@ Keep the previously audited Wine Shop sales-tax parity task as the next separate
 - Frontend run `52238297144` queued; Electron `52238297208` pending. Run `52237978118` for previous selector version was still in progress when corrected; treat it as superseded.
 - PostgreSQL run `52237536605` passed all three versions; baseline frontend `52237150283` passed. Migration 031 is applied and SQL test 020 passed.
 - No test tenant was found in Supabase by read-only slug/name search; do not post test transactions to customer books. Vercel exact source still not confirmed; no manual deploy.
+
+
+## 2026-12-28 — Latest CI state after stable E2E selectors
+
+- Latest source/test commit `c65b5836a04e874d21bdd0c7093c10d48940c29b`. Cloud Frontend run `52238297144` is IN PROGRESS; TypeScript, unit tests, Cloud API tests, production builds and server bundles passed; browser E2E currently running. Windows Electron `52238297208` is in progress at environment setup; installer and SQLite smoke test not yet complete.
+- Supabase migration 031 and schema test 020 are verified. Prior PostgreSQL run `52237536605` passed PG15/16/17; baseline Cloud Frontend `52237150283` passed.
+- No test/e2e tenant found in read-only Supabase search. Do not create/post production test transactions without explicit approval. Vercel latest source not confirmed deployed; no manual promotion.
