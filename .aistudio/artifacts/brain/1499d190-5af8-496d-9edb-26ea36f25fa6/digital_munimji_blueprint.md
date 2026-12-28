@@ -178,3 +178,8 @@
 ---
 *दस्तऐवज तयार दिनांक: २९ सप्टेंबर २०२६*
 *आर्किटेक्ट: AI Studio Engineering*
+
+
+## Implementation reality check — 2026-12-28
+
+This document is the target architecture/aspirational blueprint, not a claim that every autonomous feature is deployed. Offline Munimji exists locally. Cloud now shares the Offline system prompt, has Marathi/Hindi/English chat, browser voice typing and speech playback, and tenant/shop/capability-scoped read-only context for products, stock and Liquor purchases/sales/returns/closings/authorized party balances. Cloud actions are disabled. Cloud parity estimate is approximately 65%; safe action confirmation/navigation, offers/quotations, supplier comparison, expense/P&L analytics, self-tests and continuous audio remain open. Never expose the Offline bundled fallback key in Cloud or connect Cloud to the Local JSON database.
