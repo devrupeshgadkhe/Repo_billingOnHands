@@ -1,3 +1,4 @@
+import { getConfiguredGeminiApiKey } from "./src/server/geminiKey.js";
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -238,9 +239,8 @@ export function getGeminiApiKey(): string {
   }
 
   // Fallback to process.env
-  if (process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY.includes("MY_GEMINI_API_KEY")) {
-    return process.env.GEMINI_API_KEY.trim();
-  }
+  const configuredKey = getConfiguredGeminiApiKey();
+  if (configuredKey) return configuredKey;
 
   // Reliable bundled fallback for packaged Windows desktop application
   return BUNDLED_GEMINI_API_KEY;
