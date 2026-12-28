@@ -155,17 +155,17 @@ test("restores a cloud session and posts a formal sale return", async ({ page })
     await expect(wineNav.getByRole("button", { name: label, exact: true })).toBeVisible();
   }
   await wineNav.getByRole("button", { name: "Wholesale Parties", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Wholesale Parties" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Wholesale Parties", exact: true }).last()).toBeVisible();
   await wineNav.getByRole("button", { name: "Suppliers", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Suppliers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Suppliers", exact: true }).last()).toBeVisible();
   await wineNav.getByRole("button", { name: "Purchase Bills", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Purchase Bills" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Purchase Bills", exact: true }).last()).toBeVisible();
   await wineNav.getByRole("button", { name: "Purchase Expenses & TCS", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Purchase Expenses & TCS" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Purchase Expenses & TCS", exact: true }).last()).toBeVisible();
   await wineNav.getByRole("button", { name: "Sales Bills", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Sales Bills" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sales Bills", exact: true }).last()).toBeVisible();
   await wineNav.getByRole("button", { name: "Stock Ledger", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Stock Ledger" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Stock Ledger", exact: true }).last()).toBeVisible();
   await wineNav.getByRole("button", { name: "Products / Brand Master" }).click();
   await expect(page.getByText("Reserve Whisky")).toBeVisible();
 
@@ -203,7 +203,7 @@ test("posts a purchase with a saved tax rule and reverses the original tax on pa
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Purchase" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Purchase", exact: true }).click();
   await page.locator(".co-form select").nth(0).selectOption("99999999-9999-4999-8999-999999999998");
   await page.locator(".co-form select").nth(2).selectOption(productId);
   await page.getByLabel("Cases").fill("1");
@@ -365,7 +365,7 @@ test("Cloud Wine Shop browser journey posts counter sale, counter return, daily 
 
   await page.getByRole("navigation").getByRole("button", { name: "Reports" }).click();
   await page.getByRole("button", { name: "Run report" }).click();
-  await expect(page.getByRole("heading", { name: "Business reports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reports", exact: true }).last()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Daily closings" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Profit and loss" })).toBeVisible();
   await expect(page.getByText("5500.00")).toBeVisible();
