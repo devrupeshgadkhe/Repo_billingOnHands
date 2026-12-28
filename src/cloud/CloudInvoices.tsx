@@ -30,27 +30,67 @@ export default function CloudInvoices({tenantId,shopId,businessType,canSale,canP
  const chooseItem=(index:number,id:string)=>{const item=items.find(x=>x.id===id);changeLine(index,{itemId:id,unitPrice:item?(documentType==="sale"?item.salePrice:item.purchasePrice):"0",gstRate:item?.gstRate??"0"});};
  const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");setSuccess("");try{const payload={documentType,invoiceNumber,invoiceDate,partyId,godownId,billingMode,notes,pointsToRedeem:documentType==="sale"?pointsToRedeem:"0",lines:lines.map(line=>({...line,gstRate:billingMode==="non_gst"?"0":line.gstRate})),payments:paymentAmount&&Number(paymentAmount)>0?[{amount:paymentAmount,paymentMode,referenceNumber:"",notes:""}]:[]};const result=await postJson<{invoice:{invoiceNumber:string;totalAmount:string;remainingAmount:string;pointsEarned?:string;pointsRedeemed?:string;pointsDiscount?:string}}>(base+"/invoices",payload);setSuccess("Invoice "+result.invoice.invoiceNumber+" posted successfully. Total ₹"+result.invoice.totalAmount+" · Balance ₹"+result.invoice.remainingAmount+(Number(result.invoice.pointsEarned??0)>0?" · Loyalty earned "+result.invoice.pointsEarned+" points":"")+(Number(result.invoice.pointsRedeemed??0)>0?" · Redeemed "+result.invoice.pointsRedeemed+" points (₹"+result.invoice.pointsDiscount+")":""));setInvoiceNumber((documentType==="sale"?"SALE-":"PUR-")+Date.now().toString().slice(-7));setLines([newLine()]);setPaymentAmount("");setPointsToRedeem("0");setNotes("");await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to post invoice.");}finally{setBusy(false);}};
 
- const applyScannedInvoice=(data:ParsedInvoiceData)=>{
+ const applyScannedInvoice=async(data:ParsedInvoiceData)=>{
+  setBusy(true);setError("");setSuccess("");
   const clean=(value:string)=>value.trim().toLowerCase();
   const partyType=documentType==="sale"?"customer":"supplier";
-  const scannedPartyName=clean(data.supplierName||"");
-  const scannedGstin=(data.supplierGstin||"").trim().toUpperCase();
-  const matchedParty=parties.find(p=>{
-   if(p.partyType!==partyType&&p.partyType!=="both")return false;
-   const partyName=clean(p.name);
-   const gstin=(p.gstin||"").trim().toUpperCase();
-   return Boolean((scannedGstin&&gstin===scannedGstin)||(scannedPartyName&&partyName&&(partyName.includes(scannedPartyName)||scannedPartyName.includes(partyName))));
-  });
-  setPartyId(matchedParty?.id??"");
-  if(data.invoiceNumber)setInvoiceNumber(data.invoiceNumber);
-  if(data.invoiceDate)setInvoiceDate(data.invoiceDate);
-  setLines((data.items||[]).map(extracted=>{
-   const name=clean(extracted.name||"");
-   const match=items.find(item=>{const itemName=clean(item.name);return Boolean(itemName&&(itemName===name||itemName.includes(name)||name.includes(itemName)||(extracted.hsn&&item.hsn===extracted.hsn)));});
-   return {itemId:match?.id??"",quantity:String(extracted.quantity||1),unitPrice:String(extracted.rate||0),discountAmount:String(extracted.discount||0),gstRate:String(extracted.gstRate??match?.gstRate??"0")};
-  }));
-  setBillingMode("gst");
-  setSuccess("Smart Scan details loaded into the draft. Verify the party, every product and all amounts before posting.");
+  try{
+   const scannedPartyName=clean(data.supplierName||"");
+   const scannedGstin=(data.supplierGstin||"").trim().toUpperCase();
+   let matchedParty=parties.find(p=>{
+    if(p.partyType!==partyType&&p.partyType!=="both")return false;
+    const partyName=clean(p.name),gstin=(p.gstin||"").trim().toUpperCase();
+    return Boolean((scannedGstin&&gstin===scannedGstin)||(scannedPartyName&&partyName&&(partyName.includes(scannedPartyName)||scannedPartyName.includes(partyName))));
+   });
+   let nextParties=[...parties];
+   if(!matchedParty&&(data.supplierName?.trim()||scannedGstin)){
+    const created=await postJson<{party:Party}>(base+"/parties",{
+     name:data.supplierName?.trim()||data.supplierGstin?.trim()||"Scanned "+partyType,
+     partyType, gstin:data.supplierGstin||"", address:data.supplierAddress||"",
+     state:data.supplierState||"", phone:data.supplierPhone||"", email:data.supplierEmail||""
+    });
+    matchedParty=created.party;
+    nextParties=[...nextParties,created.party];
+    setParties(nextParties);
+   }
+   const nextItems=[...items];
+   const nextLines:Line[]=[];
+   for(const extracted of data.items||[]){
+    const name=clean(extracted.name||"");
+    let match=nextItems.find(item=>{
+     const itemName=clean(item.name);
+     return Boolean(itemName&&(itemName===name||itemName.includes(name)||name.includes(itemName)||(extracted.hsn&&item.hsn===extracted.hsn)));
+    });
+    if(!match&&extracted.name?.trim()){
+     const rate=Number(extracted.rate)||0;
+     const trackStock=extracted.trackStock!==false;
+     const created=await postJson<{item:Item}>(base+"/items",{
+      name:extracted.name.trim(),hsn:extracted.hsn||"",baseUnit:extracted.unit||"Nos",
+      purchasePrice:String(rate),
+      salePrice:String(businessType==="restaurant"&&documentType==="purchase"&&!trackStock?0:Math.round(rate*1.15*100)/100),
+      gstRate:String(extracted.gstRate??0),minStockAlert:"5",trackStock
+     });
+     match=created.item;
+     nextItems.push(created.item);
+    }
+    nextLines.push({
+     itemId:match?.id??"",quantity:String(extracted.quantity||1),
+     unitPrice:String(extracted.rate||0),discountAmount:String(extracted.discount||0),
+     gstRate:String(extracted.gstRate??match?.gstRate??"0")
+    });
+   }
+   setItems(nextItems);
+   setPartyId(matchedParty?.id??"");
+   if(data.invoiceNumber)setInvoiceNumber(data.invoiceNumber);
+   if(data.invoiceDate)setInvoiceDate(data.invoiceDate);
+   if(nextLines.length)setLines(nextLines);
+   setBillingMode("gst");
+   const scanNote="Scanned from "+(data.supplierName||"Supplier")+" Bill #"+(data.invoiceNumber||"");
+   setNotes(previous=>previous?previous+" | "+scanNote:scanNote);
+   setSuccess("Smart Scan details loaded into the draft. "+(matchedParty?"Party matched/registered. ":"")+"Products matched/registered. Verify every field before posting.");
+  }catch(e){
+   setError(e instanceof Error?e.message:"Unable to register scanned party or products. Review the draft and retry.");
+  }finally{setBusy(false);}
  };
  const switchType=(value:"sale"|"purchase")=>{setDocumentType(value);setInvoiceNumber((value==="sale"?"SALE-":"PUR-")+Date.now().toString().slice(-7));setLines([newLine()]);setPaymentAmount("");};
  const loadPaymentHistory=async(invoice:Invoice)=>{setBusy(true);setError("");setPaymentHistoryInvoice(null);setPaymentHistory([]);setReversingPayment(null);setReversingPayment(null);try{const result=await getJson<{items:PaymentHistoryItem[]}>(base+"/invoices/"+invoice.id+"/payments");setPaymentHistory(result.items||[]);setPaymentHistoryInvoice(invoice);}catch(e){setError(e instanceof Error?e.message:"Unable to load payment history.");}finally{setBusy(false);}};
