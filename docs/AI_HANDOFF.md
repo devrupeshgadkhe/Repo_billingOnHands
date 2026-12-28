@@ -476,3 +476,13 @@ Finish Windows Runs #555 (`51538339883`) and #557 (`51538698060`); verify the El
 - Important schema constraint: inspect current migrations and SQLite migration chain before choosing persistence. Do not assume counter sale lines support tax JSON. If a new migration is required, add reviewed PostgreSQL + SQLite migrations and regression tests; do not apply any production Supabase migration or write customer data without explicit approval.
 - No sales tax integration code was changed in this audit. No production DB/deployment/customer data was changed. Do not claim Wine Shop tax module complete. Preserve this exact gap as the next task; do not restart purchase implementation.
 - TCS legal rule supersedes older contradictory historical notes in this file: from 2026-04-01, section 394 TCS on alcoholic liquor is 2%; the Form 127 declaration exception is restricted to qualifying manufacturing/processing/production/power-generation use, not ordinary personal retail. Keep date-scoped historical treatment and do not reintroduce a general personal-use exemption.
+
+
+# Continuation update — 2026-12-28: Tax Settings CI/deployment verification
+
+- Latest observed `main` HEAD: `2b5919e5c23acd8172ddc460bbfeb749b362751f` (automated version v1.1.333).
+- Owner-only Cloud Liquor Tax Settings UI source commits: `3a695243319aea43f0a9cf31eded97acab2c2ca9` and `54a505900a62e54ba7ecfd4d94f256618e980d44`.
+- Cloud Frontend Validation run `52218188400`: SUCCESS; Windows Electron run `52218188435`: SUCCESS.
+- Latest Vercel production deployment `dpl_HBc27MzEwQoVVAzJVsh51rRXrdHC` for current main SHA `2b5919e5c23acd8172ddc460bbfeb749b362751f`: READY. Deployment for the earlier `54a5059` source was CANCELED as a superseded deployment; current main is deployed.
+- Re-read the live sale routes: Cloud Counter Sale remains untaxed (payment mode totals are based on quantity × unit rate; no line tax snapshot), and Cloud Wholesale Sale remains untaxed (`invoice_lines.tax_amount=0`, `total_amount=amount_before_tax`, ledger debit equals subtotal). Existing tax engine/settings persistence are not yet consumed by sale posting.
+- No production DB migration, customer data write, secret change, or manual deployment action was performed. Sales-tax posting, immutable snapshots, returns/reports/daily-close reconciliation remain the next implementation priority.
