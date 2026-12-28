@@ -1135,3 +1135,5 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Rate-card Cloud read endpoint now joins party, rate-card lines and product names and groups lines per card; UI renders effective period, status, assignment and per-product rates above the create form.
 - Edit/deactivate/history actions are not yet implemented. Verify successful seeded-row SQL execution in PostgreSQL integration before considering this parity complete.
 - User scope remains Wine/Liquor Shop only; keep other business modes deferred and do not deploy Production.
+
+- Schema verification correction: rate-card line table has no `created_at`; ordering changed to `l.id` before CI acceptance.

@@ -62,3 +62,5 @@ Scope: **Wine/Liquor Shop only** until this checklist is complete and regression
 - Cloud Rate Cards now shows the saved card register with generic/party-specific assignment, effective period, active status and each product rate; the existing create form remains separate below the register.
 - This is list/detail parity only. Rate-card edit, safe deactivation/versioning and historical override audit UI remain open; no destructive delete was introduced.
 - Route SQL and UI changes require Cloud Frontend, PostgreSQL 15/16/17 and Windows Electron CI before marking the batch verified.
+
+- Schema cross-check: `liquor_rate_card_lines` has no `created_at` column; line ordering uses its stable UUID `id` instead. The follow-up fix was made before accepting CI results.

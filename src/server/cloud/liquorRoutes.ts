@@ -590,7 +590,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           "LEFT JOIN public.liquor_rate_card_lines l ON l.tenant_id=c.tenant_id AND l.shop_id=c.shop_id AND l.rate_card_id=c.id " +
           "LEFT JOIN public.items i ON i.tenant_id=l.tenant_id AND i.shop_id=l.shop_id AND i.id=l.item_id " +
           "WHERE c.tenant_id=$1 AND c.shop_id=$2 AND ($3='' OR c.party_id=$3::uuid) " +
-          "ORDER BY c.effective_from DESC,c.created_at DESC,l.created_at ASC LIMIT 2000",
+          "ORDER BY c.effective_from DESC,c.created_at DESC,l.id ASC LIMIT 2000",
           [tenantId,shopId,partyId]
         );
         const grouped = new Map<string, Record<string, unknown>>();
