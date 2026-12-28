@@ -21,6 +21,8 @@ function createPool(role = "shop_owner", permissions: Record<string, boolean> = 
       if (query.includes("FROM public.items i LEFT JOIN")) return { rows: [{ name: "Test Whisky", brand: "Test", base_unit: "BTL", sale_price: "500.00", purchase_price: "350.00", stock: "12.000", volume_ml: 750, bottles_per_case: 12 }] as Row[] };
       if (query.includes("FROM public.liquor_purchase_receipts")) return { rows: [{ receipt_date: "2026-12-27", receipt_number: "PUR-001", supplier: "Test Supplier", total: "12000.00" }] as Row[] };
       if (query.includes("FROM public.liquor_counter_sales")) return { rows: [{ business_date: "2026-12-27", sale_number: "CS-001", shift_name: "NIGHT", grand_total: "3500.00", cash_total: "1500.00", upi_total: "2000.00", card_total: "0.00" }] as Row[] };
+      if (query.includes("document_type='sale'") && query.includes("FROM public.invoices")) return { rows: [{ document_date: "2026-12-26", invoice_number: "WS-001", party: "Test Retailer", total: "8000.00", outstanding: "2500.00", status: "part_paid" }] as Row[] };
+      if (query.includes("document_type IN ('sale_return','purchase_return')")) return { rows: [{ document_date: "2026-12-25", invoice_number: "SR-001", document_type: "sale_return", party: "Test Retailer", total: "500.00", original_invoice_number: "WS-001", settlement_mode: "adjust_ledger" }] as Row[] };
       if (query.includes("FROM public.liquor_daily_closings")) return { rows: [{ business_date: "2026-12-27", shift_name: "NIGHT", status: "finalized", calculated_closing_value: "3500.00", physical_closing_value: "3500.00", variance_value: "0.00" }] as Row[] };
       if (query.includes("FROM public.parties p LEFT JOIN")) return { rows: [{ name: "Test Retailer", phone: "9999999999", balance: "2500.00" }] as Row[] };
       return { rows: [] as Row[] };
@@ -68,6 +70,8 @@ test("Cloud Munimji uses authenticated tenant/shop context and never returns exe
     assert.equal(received.context.products[0].name, "Test Whisky");
     assert.equal(received.context.liquor.recentPurchases[0].receiptNumber, "PUR-001");
     assert.equal(received.context.liquor.recentCounterSales[0].shift, "NIGHT");
+    assert.equal(received.context.liquor.recentWholesaleSales[0].outstanding, "2500.00");
+    assert.equal(received.context.liquor.recentReturns[0].originalDocument, "WS-001");
     assert.equal(received.context.liquor.dailyClosings[0].variance, "0.00");
     assert.equal(received.context.liquor.partyBalances[0].balance, "2500.00");
     assert.ok(sql.some(entry => entry.query.includes("has_active_shop_membership") && entry.values?.[1] === shopId));
