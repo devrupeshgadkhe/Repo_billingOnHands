@@ -26,9 +26,10 @@ test("purchase tax rejects disabled, wrong-scope, wrong-product and out-of-date 
   assert.throws(() => calculateLiquorPurchaseTax(100, [{ ruleId: "x" }], [rule({ id: "x", effectiveFrom: "2027-01-01" })], "mixer", "2026-06-01"), /not effective/);
 });
 
-test("purchase tax rejects duplicate rule selections and client-provided rates are not accepted", () => {
+test("purchase tax validates operator rate overrides and rejects duplicate selections", () => {
   assert.throws(() => calculateLiquorPurchaseTax(100, [{ ruleId: "gst-5" }, { ruleId: "gst-5" }], [rule()], "mixer", "2026-06-01"), /duplicated/);
-  assert.equal(calculateLiquorPurchaseTax(100, [{ ruleId: "gst-5", taxCreditable: true }], [rule({ ratePercent: 7 })], "mixer", "2026-06-01").components[0]?.ratePercent, 7);
+  assert.equal(calculateLiquorPurchaseTax(100, [{ ruleId: "gst-5", ratePercent: 7, taxCreditable: true }], [rule()], "mixer", "2026-06-01").components[0]?.ratePercent, 7);
+  assert.throws(() => calculateLiquorPurchaseTax(100, [{ ruleId: "gst-5", ratePercent: 1001 }], [rule()], "mixer", "2026-06-01"), /between 0 and 1000/);
 });
 
 test("non-creditable tax is added to landed cost while TCS is tracked separately", () => {
