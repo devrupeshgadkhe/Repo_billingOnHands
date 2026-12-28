@@ -966,19 +966,21 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
             if(Number(balance.rows[0]?.quantity??0)<quantity)return{status:409,body:{error:"Insufficient stock to post this purchase return.",itemId,available:Number(balance.rows[0]?.quantity??0).toFixed(3),required:quantity.toFixed(3)}};
           }
         }
+        const subtotal=Number(prepared.reduce((sum,x)=>sum+x.baseAmount,0).toFixed(2));
+        const taxTotal=Number(prepared.reduce((sum,x)=>sum+x.taxAmount,0).toFixed(2));
         const total=Number(prepared.reduce((sum,x)=>sum+x.amount,0).toFixed(2));
         const invoice=await client.query<{id:string}>(
-          "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,total_amount,paid_amount,remaining_amount,status,payment_type,notes,original_invoice_number,original_document_id,original_purchase_receipt_id,created_by,posted_at) "+
-          "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,0,$9,'posted','unpaid',$10,$11,$12,$13,$14,now()) RETURNING id",
-          [tenantId,shopId,returnNumber,returnType,returnDate,partyId,partyName,partyGstin,total.toFixed(2),notes,originalNumber,returnType==="sale_return"?originalDocumentId:null,returnType==="purchase_return"?originalDocumentId:null,userId]);
+          "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,tax_total,total_amount,paid_amount,remaining_amount,status,payment_type,notes,original_invoice_number,original_document_id,original_purchase_receipt_id,created_by,posted_at) "+
+          "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,0,$11,'posted','unpaid',$12,$13,$14,$15,$16,now()) RETURNING id",
+          [tenantId,shopId,returnNumber,returnType,returnDate,partyId,partyName,partyGstin,subtotal.toFixed(2),taxTotal.toFixed(2),total.toFixed(2),notes,originalNumber,returnType==="sale_return"?originalDocumentId:null,returnType==="purchase_return"?originalDocumentId:null,userId]);
         const returnId=invoice.rows[0]?.id;if(!returnId)throw new Error("Return document could not be created.");
         const saved=[];
         for(let index=0;index<prepared.length;index++){
           const line=prepared[index]!,quantity=line.quantity.toFixed(3),lineAmount=line.amount.toFixed(2);
           const inserted=await client.query<{id:string}>(
             "INSERT INTO public.invoice_lines(tenant_id,shop_id,invoice_id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity,unit,unit_price,amount_before_tax,tax_amount,total_amount,extra_snapshot) "+
-            "VALUES($1,$2,$3,$4,$5,$6,$7,$8,'BTL',$9,$10,0,$10,$11::jsonb) RETURNING id",
-            [tenantId,shopId,returnId,index+1,line.itemId,line.itemName,line.hsn,quantity,line.unitPrice.toFixed(4),lineAmount,JSON.stringify({originalLineId:line.originalLineId,returnQuantity:quantity,reason})]);
+            "VALUES($1,$2,$3,$4,$5,$6,$7,$8,'BTL',$9,$10,$11,$12,$13::jsonb) RETURNING id",
+            [tenantId,shopId,returnId,index+1,line.itemId,line.itemName,line.hsn,quantity,line.unitPrice.toFixed(4),line.baseAmount.toFixed(2),line.taxAmount.toFixed(2),lineAmount,JSON.stringify({originalLineId:line.originalLineId,returnQuantity:quantity,reason,liquorTaxBreakdown:line.taxSnapshot})]);
           const lineId=inserted.rows[0]?.id;if(!lineId)throw new Error("Return document line could not be created.");
           const delta=returnType==="sale_return"?line.quantity:-line.quantity;
           if(returnType==="sale_return"){
