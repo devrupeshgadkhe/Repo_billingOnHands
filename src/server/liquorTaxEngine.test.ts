@@ -76,3 +76,29 @@ test("rejects invalid bases and dates", () => {
     transaction: "counter_sale", productType: "Wine", date: "01-01-2026"
   }), TypeError);
 });
+
+
+test("liquor tax engine rejects impossible calendar dates", () => {
+  const baseRule: LiquorTaxRule = {
+    id: "date-check", name: "Date check", kind: "vat", ratePercent: 5,
+    productTypes: [], appliesTo: ["counter_sale"], effectiveFrom: "2026-01-01",
+    enabled: true, priceInclusive: false, collectFromBuyer: true
+  };
+  for (const date of ["2026-02-30", "2026-13-01", "2026-00-10", "not-a-date"]) {
+    assert.throws(() => calculateLiquorTaxBreakdown(100, [baseRule], {
+      transaction: "counter_sale", productType: "IMFL", date
+    }), /real calendar date/);
+  }
+});
+
+test("liquor tax engine accepts a valid leap-day date", () => {
+  const baseRule: LiquorTaxRule = {
+    id: "leap-day", name: "Leap day", kind: "vat", ratePercent: 5,
+    productTypes: [], appliesTo: ["counter_sale"], effectiveFrom: "2024-01-01",
+    enabled: true, priceInclusive: false, collectFromBuyer: true
+  };
+  const result = calculateLiquorTaxBreakdown(100, [baseRule], {
+    transaction: "counter_sale", productType: "IMFL", date: "2024-02-29"
+  });
+  assert.equal(result.amountToCollect, 5);
+});

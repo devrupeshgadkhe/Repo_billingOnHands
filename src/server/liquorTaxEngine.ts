@@ -36,7 +36,10 @@ export function calculateLiquorTaxBreakdown(
   context: LiquorTaxContext
 ): LiquorTaxBreakdown {
   if (!Number.isFinite(baseAmount) || baseAmount < 0) throw new RangeError("Tax base must be a finite non-negative amount.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(context.date)) throw new TypeError("Tax calculation date must use YYYY-MM-DD.");
+  const parsedDate = typeof context.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(context.date) ? new Date(context.date + "T00:00:00Z") : null;
+  if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== context.date) {
+    throw new TypeError("Tax calculation date must be a real calendar date in YYYY-MM-DD format.");
+  }
   const normalizedType = context.productType.trim().toLowerCase();
   const result: LiquorTaxBreakdown = {
     lines: [], totalTax: 0, amountToCollect: 0, embeddedTax: 0,
