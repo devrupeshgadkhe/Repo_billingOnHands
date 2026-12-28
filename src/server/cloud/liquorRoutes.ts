@@ -4,8 +4,9 @@ import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
 import { hasShopCapability } from "./shopAuthorization.ts";
-import { calculateLiquorSaleTax } from "./liquorSaleTax.ts";
+import { calculateLiquorSaleTax, prorateLiquorTaxBreakdown } from "./liquorSaleTax.ts";
 import { readCloudLiquorTaxRules } from "./liquorTaxSettingsRoutes.ts";
+import type { LiquorTaxBreakdown } from "../liquorTaxEngine.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY = /^[A-Za-z0-9._:-]{16,128}$/;
@@ -902,7 +903,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,godownId]);
         if(!godown.rows[0])return{status:400,body:{error:"Stock location was not found for this shop."}};
         let partyId:string,partyName:string,partyGstin:string,originalNumber:string;
-        let prepared:Array<{originalLineId:string;itemId:string;itemName:string;hsn:string;quantity:number;unitPrice:number;amount:number;unitCost:number}>=[];
+        let prepared:Array<{originalLineId:string;itemId:string;itemName:string;hsn:string;quantity:number;unitPrice:number;amount:number;baseAmount:number;taxAmount:number;taxSnapshot:LiquorTaxBreakdown;unitCost:number}>=[];
 
         if(returnType==="sale_return"){
           const original=await client.query<{id:string;invoice_number:string;party_id:string;party_name_snapshot:string;party_gstin_snapshot:string;status:string}>(
@@ -911,8 +912,8 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           const originalDoc=original.rows[0];
           if(!originalDoc)return{status:404,body:{error:"Original posted Wine Shop wholesale invoice was not found."}};
           partyId=originalDoc.party_id;partyName=originalDoc.party_name_snapshot;partyGstin=originalDoc.party_gstin_snapshot;originalNumber=originalDoc.invoice_number;
-          const sourceLines=await client.query<{id:string;item_id:string;item_name_snapshot:string;hsn_snapshot:string;quantity:string;total_amount:string;unit_price:string;returned:string;unit_cost:string}>(
-            "SELECT l.id,l.item_id,l.item_name_snapshot,l.hsn_snapshot,l.quantity::text,l.total_amount::text,l.unit_price::text,"+
+          const sourceLines=await client.query<{id:string;item_id:string;item_name_snapshot:string;hsn_snapshot:string;quantity:string;total_amount:string;amount_before_tax:string;tax_amount:string;unit_price:string;extra_snapshot:Record<string,unknown>;returned:string;unit_cost:string}>(
+            "SELECT l.id,l.item_id,l.item_name_snapshot,l.hsn_snapshot,l.quantity::text,l.total_amount::text,l.amount_before_tax::text,l.tax_amount::text,l.unit_price::text,l.extra_snapshot,"+
             "COALESCE((SELECT sum((rl.extra_snapshot->>'returnQuantity')::numeric) FROM public.invoice_lines rl JOIN public.invoices ri ON ri.tenant_id=rl.tenant_id AND ri.shop_id=rl.shop_id AND ri.id=rl.invoice_id WHERE ri.tenant_id=l.tenant_id AND ri.shop_id=l.shop_id AND ri.document_type='sale_return' AND ri.status='posted' AND ri.original_document_id=$3 AND rl.extra_snapshot->>'originalLineId'=l.id::text),0)::text AS returned,"+
             "COALESCE((SELECT sm.unit_cost::text FROM public.stock_movements sm WHERE sm.tenant_id=l.tenant_id AND sm.shop_id=l.shop_id AND sm.source_id=$3 AND sm.source_line_id=l.id AND sm.source_type='liquor_wholesale_sale' LIMIT 1),'0') AS unit_cost "+
             "FROM public.invoice_lines l WHERE l.tenant_id=$1 AND l.shop_id=$2 AND l.invoice_id=$3 AND l.item_id IS NOT NULL ORDER BY l.line_number FOR UPDATE",
