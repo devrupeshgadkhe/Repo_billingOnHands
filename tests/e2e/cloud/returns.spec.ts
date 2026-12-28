@@ -22,6 +22,7 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
       return route.fulfill({ json: { items: [{ id: productId, name: "Reserve Whisky", brand: "Test Brand", volume_ml: 750, bottles_per_case: 12, purchase_price: "500.00", sale_price: "660.00", sku: "E2E-750" }] } });
     }
     if (path.endsWith("/liquor/rate-cards")) return route.fulfill({ json: { items: [] } });
+    if (path.endsWith("/liquor/purchase-tax-rules")) return route.fulfill({ json: { rules: [] } });
     if (path.endsWith("/godowns")) return route.fulfill({ json: { items: [{ id: "66666666-6666-4666-8666-666666666666", name: "Main Store", is_default: true }] } });
     if (path.endsWith("/parties")) return route.fulfill({ json: { items: [{ id: "77777777-7777-4777-8777-777777777777", name: "E2E Customer", partyType: "customer" }] } });
     if (path.endsWith("/stock")) return route.fulfill({ json: { items: [] } });
