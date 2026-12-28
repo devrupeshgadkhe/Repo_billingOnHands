@@ -190,3 +190,9 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 ## Windows release verification — 2026-12-28
 - Windows Electron run `52282328613` completed SUCCESS. The refreshed-main build passed Windows executable packaging, Electron + SQLite local-storage smoke test, `latest.yml` metadata validation and GitHub Release upload. Cloud Frontend `52282635931` and PostgreSQL 15/16/17 integration `52282636351` also completed SUCCESS for code commit `5d602b4fae2f406171f0f1e7a770d9a448d2e197`.
 - This closes the Windows CI gate for the Liquor implementation batch. It does not close production migration, Gemini configuration, live reconciliation or statutory compliance gates listed above.
+
+
+## Read-only production gate audit — 2026-12-28
+- Supabase migration inventory for project `eopbuxayflecxeusvhyi` ends at `liquor_purchase_tax_snapshots` (031); 032 is absent. Read-only aggregate checks show zero rows in `liquor_item_profiles`, `liquor_purchase_receipts`, `liquor_counter_sales`, `liquor_daily_closings`, and zero `sale_return`/`purchase_return` invoice rows. Therefore there is no live Liquor ledger to reconcile yet; reconcile after a real tenant's opening stock and transactions are loaded.
+- Vercel Production environment metadata for `billing-on-hands-cloud` contains no `GEMINI_API_KEY`; values were not decrypted. Cloud Gemini Smart Scan cannot be production-smoke-tested until the key is configured by the owner in Vercel.
+- Supabase advisor returned four INFO-only RLS-enabled/no-policy findings on internal control tables (deny-by-default behavior) and performance INFO findings including unindexed Liquor foreign keys. Review/add indexes in a separately tested additive migration before scaling; no live schema changes were made.
