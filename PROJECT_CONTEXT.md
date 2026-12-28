@@ -191,3 +191,18 @@ Whenever resuming work on this codebase in a new Google AI Studio conversation:
 4. **Push to GitHub:** Commit and push changes to the repository `devrupeshgadkhe/Repo_billingOnHands` on branch `main`.
 5. **Update this file (`PROJECT_CONTEXT.md`):** Mark the completed phase and document key architecture changes immediately.
 
+
+
+## CURRENT AUTHORITATIVE STATUS — 2026-12-28
+
+
+
+## Current authoritative implementation status — 2026-12-28
+- Work only in `devrupeshgadkhe/Repo_billingOnHands` on `main`. Latest code commit: `4e66897f0992ae80f479e04fad5c7ce7983b1e48`.
+- Cloud Digital Munimji reuses the exact Offline prompt; local DB/action executor remains local-only. Cloud has Marathi/Hindi/English chat, browser voice typing and speech playback, tenant/shop-scoped product/stock and Liquor purchase/counter/wholesale/return/closing/party context. Financial fields require financial-report permission; customer phone numbers are excluded. Gemini key is server-only, rate-limited; Cloud is read-only and never auto-posts.
+- Munimji Cloud parity estimate ~65%; outstanding: safe Cloud action confirmation/navigation, offers/quotations/supplier comparisons, expenses/P&L/stock-leakage/self-test, broader business-mode context and continuous audio streaming.
+- Liquor Shop software coverage estimate ~90% technical (not legal certification). Offline acceptance and Cloud browser counter sale→return→daily close→reports journey pass; PostgreSQL 15/16/17 integration validates Liquor API/schema lifecycle, tax snapshots, stock, party ledger, isolation and concurrency.
+- Remaining Liquor gates: multi-shift closing policy/reconciliation; production stock/cash/tax/ledger reconciliation; migration 032 is source-controlled but unapplied to production; production Gemini/deployment config not changed; official Maharashtra licence/excise/tax/receipt/retention documents and qualified review. No legal 100% claim until confirmed.
+- CI on code commit `4e66897f0992ae80f479e04fad5c7ce7983b1e48`: Cloud Frontend `52269774762` SUCCESS; PostgreSQL 15/16/17 `52269774735` SUCCESS; Windows Electron `52269774643` pending at this update. No production deployment, migration, destructive action or secret change.
+
+**Important:** Older phase tables, percentages, bundled-key descriptions and roadmap instructions below are historical context, not current Cloud readiness or legal certification. Current handoff and verification are maintained in `docs/AI_HANDOFF.md`, `docs/CURRENT_ENVIRONMENT_STATUS.md` and `docs/LIQUOR_SHOP_REQUIREMENTS.md`. Cloud Munimji must remain read-only until safe confirmation-based Cloud actions are implemented; never reuse local JSON database/action endpoints in Cloud.
