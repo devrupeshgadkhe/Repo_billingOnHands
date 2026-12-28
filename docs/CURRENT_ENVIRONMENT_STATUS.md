@@ -252,3 +252,12 @@ Preserve Developer Login, Developer Owner Creation, Owner Login, Cloud Authentic
 - Exact-SHA Vercel lookup for `32f70bb` returned no deployment. Production alias is still older deployment `dpl_B8TPaZKftgNJskCuASC3MYUgiKwc`, source `873ee994`. No manual deploy or promotion.
 - Migration is applied to Supabase `eopbuxayflecxeusvhyi`; live schema test 020 passed. No customer transactions, stock, ledger, tax rules or secrets changed.
 - Continue by verifying the new CI/Electron runs, then safe purchase + partial-return reconciliation in a designated test tenant. Keep every context file updated.
+
+
+## 2026-12-28 — Cloud Purchase/partial Purchase Return browser E2E
+
+- Added Playwright scenario in `tests/e2e/cloud/returns.spec.ts`: choose a saved purchase GST rule, post a Wine Shop purchase payload, select the original receipt, return part of the bottle quantity, and assert tax reversal summary. All requests are mocked; no real/customer data is written.
+- Commits `85b094c` and `9f953af`; latest source/test SHA `9f953af3e1c476eb0ddfc84939db67da685470cd`.
+- Frontend run `52237715384` queued; Electron run `52237715318` pending. Previous run cancelled when the test's captured state was corrected.
+- Verified baseline: Cloud Frontend `52237150283` SUCCESS; PostgreSQL `52237150196` SUCCESS on PG15/16/17 including migration 031/schema test 020 and browser/sync integration.
+- Migration 031 applied; no customer transaction, stock, ledger, tax settings or secrets changed. Latest Vercel deployment not verified; no manual deployment.
