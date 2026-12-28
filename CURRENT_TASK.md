@@ -1,50 +1,44 @@
 # Current task — 2026-12-28: Cloud Liquor Purchase Tax + Purchase Return Tax Reversal
 
-**Repository:** `devrupeshgadkhe/Repo_billingOnHands`
-**Branch:** `main` only. Never use the scratch repo.
-**Latest source/test commit:** `5e6b94ef8221c1e45ee1167faa3c0045607d6c24`.
-**User priority:** Finish Cloud Liquor Purchase tax and Purchase Return reversal; keep every handoff/context file current and continue implementation without asking the user to repeat known context.
+**Repository:** `devrupeshgadkhe/Repo_billingOnHands`, branch `main` only.
+**Latest source/test commit:** `9f953af3e1c476eb0ddfc84939db67da685470cd`.
+**User priority:** Complete Cloud Liquor Purchase tax and Purchase Return tax reversal; keep all context/handoff files current and continue implementation without re-planning.
 
 ## Implemented
 
-- Server helper `src/server/cloud/liquorPurchaseTax.ts` calculates saved tax components server-side. Rules must be enabled, apply to purchase, match product type and effective date. Rates are validated, including Offline-compatible operator rate overrides; client-supplied tax amounts are never trusted.
-- `GET /liquor/purchase-tax-rules` is protected by `liquor.purchase.manage` and returns only enabled purchase rules. Viewer-denial test verifies no settings read without permission.
-- Cloud Purchase Inward has per-line tax-rule selection, rate override and ITC/recoverability selection.
-- Smart Scan selects a tax rule only when one unique active GST rule exactly matches scanned rate, product type and invoice date. Ambiguous/unmatched rates remain for manual review; OCR remains draft-only.
-- Immutable per-line tax snapshots persist in `liquor_purchase_lines.tax_snapshot`. Receipt totals independently store line tax, embedded tax, separately collected tax, TCS and non-creditable tax. Existing receipt-level charge `tax_total` semantics remain unchanged.
-- Separately collected tax is included in supplier payable. Non-creditable non-inclusive tax is included in landed cost. Embedded tax is not added twice.
-- Purchase Return prorates the original immutable line snapshot by returned quantity. Supplier credit reverses original separately-collected amounts; embedded tax remains included in original price and is not double-added. Full prorated component snapshot is saved on the return line. No current tax-rule recalculation occurs on return.
-- Tax Components reporting includes purchase line tax and negative purchase-return components; purchase summary exposes the additional tax totals.
-- Added `docs/sql/031_liquor_purchase_tax_snapshots.sql`, schema test `docs/sql/tests/020_liquor_purchase_tax_snapshots.sql`, and PostgreSQL CI wiring.
-- Added comprehensive mixed partial-return unit test covering GST, embedded excise, non-creditable VAT and TCS in commit `5e6b94e`.
+- Server-side `src/server/cloud/liquorPurchaseTax.ts`: only enabled, purchase-scoped, product-applicable, effective-date tax rules are accepted. Server calculates tax; client tax amounts are never trusted. Offline-compatible rate override is validated.
+- `GET /liquor/purchase-tax-rules` requires `liquor.purchase.manage` and returns enabled purchase rules only; viewer-denial test checks no tax settings read.
+- Cloud Purchase Inward has per-line tax rule, rate override and ITC/recoverability controls.
+- Smart Scan preselects only one unique active GST rule matching OCR rate, matched product type and invoice date; ambiguous/unmatched rates remain manual-review items. Scan remains draft-only.
+- Immutable per-line tax snapshots stored in `liquor_purchase_lines.tax_snapshot`; receipt totals preserve line, embedded, separately collected, TCS and non-creditable tax separately.
+- Separately collected tax is included in supplier payable; non-creditable non-inclusive tax is included in landed cost; inclusive tax is not added twice.
+- Purchase Return prorates the original immutable tax snapshot by returned quantity; supplier credit includes the original separately-collected amount. Embedded tax is already inside original price, so it is not added again. Full prorated component snapshot is stored on return line; current tax rules are never recalculated.
+- Tax Components reporting includes purchase line components and negative purchase-return components; purchase summary exposes new tax totals.
+- Added migration `docs/sql/031_liquor_purchase_tax_snapshots.sql`, SQL test `docs/sql/tests/020_liquor_purchase_tax_snapshots.sql`, and PostgreSQL CI wiring.
+- Added mixed-component partial-return unit test for GST, embedded excise, non-creditable VAT and TCS (`5e6b94e`).
+- Added Playwright E2E for Cloud Purchase Inward tax-rule selection and partial Purchase Return reversal, asserting posted purchase tax payload and return type/quantity (`85b094c`, assertion-state correction `9f953af`).
 
-## Supabase production schema
+## Supabase schema
 
-- Project `eopbuxayflecxeusvhyi`: additive migration `liquor_purchase_tax_snapshots` applied on 2026-12-28.
-- Registered `031_liquor_purchase_tax_snapshots.sql` in `boh_migrations.schema_migrations`.
-- Read-only verification confirmed all new columns/defaults/constraints; live SQL schema test 020 passed.
-- No customer purchase/return transactions, stock, party ledger, tax settings, credentials or secrets were changed. Legacy lines receive empty snapshots; new totals default to zero.
+- Project `eopbuxayflecxeusvhyi`: additive migration `liquor_purchase_tax_snapshots` applied on 2026-12-28 and registered as `031_liquor_purchase_tax_snapshots.sql` in `boh_migrations.schema_migrations`.
+- Live schema check and SQL test 020 passed.
+- No customer transaction, stock, party ledger, tax settings, credentials or secrets changed.
 
-## CI verification
+## Verified CI and remaining verification
 
-- Source commit `32f70bb94a1492d851f00213c8a4c192bc1c1758`:
-  - Cloud Frontend Validation `52237150283`: **SUCCESS** — TypeScript, multi-component purchase tax tests, Cloud API tests, production local/cloud builds, server bundles and browser E2E all passed.
-  - Cloud PostgreSQL Integration `52237150196`: **SUCCESS** — PostgreSQL 15, 16 and 17 all passed complete schema migration, SQL test 020, RLS/tenant isolation, browser business workflows, sync E2E and real auth integration.
-  - A prior PostgreSQL failure `52236867750` was caused by missing aliases in the Tax Components report CTE; corrected in `32f70bb`.
-- Latest test commit `5e6b94ef8221c1e45ee1167faa3c0045607d6c24` adds the mixed partial-return test:
-  - Cloud Frontend Validation `52237536545`: QUEUED.
-  - Cloud PostgreSQL Integration `52237536605`: QUEUED.
-  - Windows Electron `52237536549`: PENDING.
-- Windows Electron for prior source `32f70bb`, run `52237150199`, was still PENDING at last check. Older Electron run `52236644886` is for prior source `4795104`; it is not evidence for the latest source.
-- Vercel deployment lookup for exact source `32f70bb` returned zero deployments. Production alias remains on older READY deployment `dpl_B8TPaZKftgNJskCuASC3MYUgiKwc` (source `873ee994`). Do not claim latest tax work is deployed; no manual deploy/promotion.
-- Do not claim full task complete until the new test CI, latest Electron and exact-SHA Vercel status are verified, plus safe end-to-end purchase/partial-return reconciliation in a designated test tenant.
+- Source `32f70bb94a1492d851f00213c8a4c192bc1c1758`: Cloud Frontend Validation `52237150283` SUCCESS (TypeScript, Liquor tax tests, Cloud API tests, builds, bundles, browser E2E); PostgreSQL Integration `52237150196` SUCCESS on PostgreSQL 15, 16 and 17 (migration runner, SQL test 020, RLS/tenant isolation, browser workflows, sync E2E, real auth API).
+- PostgreSQL CTE alias defect from run `52236867750` corrected in `32f70bb`.
+- Latest Playwright addition commit `9f953af3e1c476eb0ddfc84939db67da685470cd`: Cloud Frontend Validation `52237715384` QUEUED; Windows Electron `52237715318` PENDING. Earlier run for first test draft `52237689801` was cancelled when the follow-up fixed assertion state. Latest CI must pass before claiming the new purchase/return E2E.
+- Latest source-specific Electron run for `32f70bb` was cancelled after newer commits; the run for `5e6b94e` is superseded/cancelled. Verify latest Electron run `52237715318`.
+- Vercel exact-source lookup for `32f70bb` returned no deployment. Production alias remains older READY deployment `dpl_B8TPaZKftgNJskCuASC3MYUgiKwc`, source `873ee994`; latest Purchase Return code is not confirmed deployed. No manual deploy/promotion.
+- No real Purchase Inward/Return transaction was posted. Need a designated test tenant before writing even a test transaction; do not use customer books.
 
-## Immediate next actions
+## Next actions
 
-1. Verify latest CI for `5e6b94e`; fix any failure without weakening tests.
-2. Verify latest Windows Electron workflow and smoke test.
-3. Recheck Vercel build rate limit and exact-SHA deployment; no manual promotion.
-4. Perform purchase + partial purchase return reconciliation only in a designated test tenant, never in customer books. Verify supplier ledger, stock, landed cost, return tax snapshot and tax report.
-5. Continue remaining Liquor parity gaps after this workflow is genuinely complete.
+1. Verify latest Cloud Frontend E2E run `52237715384`; fix test failures without weakening assertions.
+2. Verify latest Electron workflow `52237715318` and smoke test.
+3. Recheck Vercel exact-source deployment after build-rate limit clears; do not manually promote.
+4. Arrange safe purchase + partial-return reconciliation in designated test tenant only; check supplier ledger, stock, landed cost, tax snapshot and report.
+5. Continue remaining Liquor parity gaps only after this work is verified.
 
-Preserve Developer/Owner login, tenant/shop authorization, every business mode, Offline/Electron JSON behavior, customer data and Gemini key location/format. No destructive changes or customer test transactions.
+Preserve Developer/Owner auth, tenant/shop authorization, all business modes, Offline/Electron JSON behavior, customer data and Gemini key location/format. No destructive changes or customer test transactions.
