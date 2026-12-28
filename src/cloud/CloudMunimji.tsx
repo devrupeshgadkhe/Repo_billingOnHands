@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Bot, Send, X, LoaderCircle, Languages, Sparkles, Mic, MicOff, Volume2 } from "lucide-react";
 import { sendCloudMunimjiCommand, type CloudMunimjiLanguage, type CloudMunimjiMessage } from "./cloudApi";
 
-type Props = { tenantId: string; shopId: string; shopName: string };
+type Props = { tenantId: string; shopId: string; shopName: string; onNavigate?: (targetTab: string) => boolean };
 type ChatMessage = CloudMunimjiMessage & { cards?: Array<{ type: string; title: string; data: unknown }> };
 
 const labels: Record<CloudMunimjiLanguage, { title: string; welcome: string; placeholder: string; send: string }> = {
@@ -11,7 +11,7 @@ const labels: Record<CloudMunimjiLanguage, { title: string; welcome: string; pla
   en: { title: "Digital Munimji", welcome: "Hello! I am your Digital Munimji. Ask me about products, prices and available stock in this shop.", placeholder: "Ask Munimji...", send: "Send" }
 };
 
-export default function CloudMunimji({ tenantId, shopId, shopName }: Props) {
+export default function CloudMunimji({ tenantId, shopId, shopName, onNavigate }: Props) {
   const [open, setOpen] = useState(false);
   const [language, setLanguage] = useState<CloudMunimjiLanguage>("mr");
   const [draft, setDraft] = useState("");
@@ -83,6 +83,11 @@ export default function CloudMunimji({ tenantId, shopId, shopName }: Props) {
         text, language, history: messages.slice(-6).map(({ sender, text }) => ({ sender, text }))
       });
       setMessages(current => [...current, { sender: "munimji" as const, text: response.replyText, cards: response.displayCards }].slice(-14));
+      if (response.actionPayload?.action === "NAVIGATE" && response.actionPayload.targetTab) {
+        const navigated = onNavigate?.(response.actionPayload.targetTab) ?? false;
+        if (navigated) setOpen(false);
+        else setError(language === "mr" ? "या विभागासाठी तुमची परवानगी नाही." : language === "hi" ? "आपको इस अनुभाग की अनुमति नहीं है।" : "You do not have permission to open that section.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Munimji is temporarily unavailable.");
     } finally {
