@@ -1096,3 +1096,13 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - When CloudApp routes into Sales or Purchases, the workspace is locked to that document type; the combined Document type selector is hidden. Existing API separation, permissions, customer/supplier party filtering, scan endpoint documentType, and invoice listing remain keyed to the selected workspace.
 - Added Playwright coverage asserting distinct navigation, headings, and absence of a document-type switcher in each workspace.
 - This is a focused separation correction, not completion of overall Offline-to-Cloud parity. Smart Scan re-analysis/review behavior and the remaining seven-mode/device parity matrix still require implementation and verification. No production deployment or database mutation performed.
+
+
+## 2026-12-28 — Wine/Liquor Shop becomes the only active migration scope
+
+- User paused the other six business modes and directed full Wine/Liquor Shop Cloud migration first, including Offline-equivalent Sales, Purchases, Products/Brand Master, stock, parties, rate cards, bills, expenses/TCS, returns, closing, reports, Munimji and Smart Scan.
+- docs/LIQUOR_CLOUD_OFFLINE_PARITY.md is the current detailed screen-by-screen acceptance matrix. Existing backend APIs do not count as full UI parity.
+- Audit found Purchase Bills and Sales Bills are currently report/filter destinations rather than complete bill detail/edit/print workflows. Purchase Expenses & TCS is also a report/filter destination, not a complete transaction workflow.
+- Cloud Munimji is shop-scoped Gemini and read-only except safe navigation. Purchase invoice Smart Scan has review and Scan Again; re-analysis must be tested as a second extraction, with explicit save-to-draft and no auto-post.
+- Current main before this regression repair: 9d750da8c7fc4d244d5492e26edc63f666a6f304. CI for 85f1692778a5ed15bb186e530adfcbbad3557d9d failed because tests still expected the removed combined Sales/Purchase heading/selector and general navigation label resolver still overrode Purchases. This batch repairs those mismatches and adds a second Smart Scan extraction attempt to E2E.
+- No production deployment, secret change, live database mutation or destructive operation authorized.

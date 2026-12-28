@@ -1,47 +1,57 @@
 # Liquor Shop Cloud ↔ Offline parity migration
 
-Scope: Liquor Shop only. Do not start other business modes until this checklist is complete and regression-tested.
+Scope: **Wine/Liquor Shop only** until this checklist is complete and regression-tested. Defer all other business modes.
 
 ## Migration rules
-- Use the original Offline Liquor screens and workflows as the source of truth. Do not redesign or invent new business flows.
-- Keep Cloud data access on authenticated tenant/shop-scoped Cloud APIs. Do not call the Offline local JSON API from Cloud.
-- Match Offline screen structure, labels, field order, actions, validation, print/export behavior, and role/permission visibility.
-- Every migrated menu must be responsive at phone, tablet, and desktop widths.
-- Complete visual/menu migration first, then finish and verify end-to-end actions for every menu.
-- Never auto-post Smart Scan or Munimji-generated drafts. Require human review and explicit confirmation.
+- Original Offline Liquor screens and workflows are the source of truth; no invented or redesigned flows.
+- Cloud uses authenticated tenant/shop-scoped APIs only; never call the Offline local JSON API.
+- Match Offline screen structure, labels, field order, actions, validation, print/export behavior, keyboard/touch interactions and role visibility.
+- All screens must be responsive at phone, tablet and desktop widths.
+- Smart Scan must support upload/camera, review, save-to-draft, re-analyze/scan-again, corrected extraction, and explicit human confirmation before any posting.
+- Munimji must answer using live authenticated shop context in Marathi/Hindi/English, navigate only to permitted Liquor tabs, and never claim a transaction was saved unless a separately authorized workflow actually posts it.
 
-## Offline source menu inventory
-Source component: `src/components/liquor/LiquorWorkspace.tsx` and the components it renders.
+## Offline source menu inventory and Cloud mapping
 
-| # | Offline menu / tab | Source component | Cloud destination | Status |
-|---:|---|---|---|---|
-| 1 | Liquor Dashboard | `LiquorDashboard.tsx` | `CloudLiquorDashboard.tsx` | Migrated first pass; responsive; CI pending |
-| 2 | Liquor Products | `LiquorProductsView.tsx` | Cloud product master | Pending full screen parity |
-| 3 | Suppliers | `LiquorSuppliersView.tsx` | Cloud party/supplier menu | Pending |
-| 4 | Purchase Entry | `LiquorPurchasesView.tsx` | Cloud purchase workflow | Pending |
-| 5 | Purchase Bills | `LiquorPurchasesView.tsx` | Cloud purchase workflow | Pending |
-| 6 | Expenses / TCS | `LiquorPurchasesView.tsx` | Cloud transaction/purchase workflow | Pending |
-| 7 | Stock Management | `LiquorStockLedgerView.tsx` | Cloud stock | Pending |
-| 8 | Wholesale Parties | `LiquorWholesaleView.tsx` | Cloud party/rate-card workflow | Pending |
-| 9 | Wholesale Rate Cards | `LiquorWholesaleView.tsx` | Cloud rate cards | Pending |
-| 10 | Wholesale Sales | `LiquorWholesaleView.tsx` | Cloud wholesale workflow | Pending |
-| 11 | Counter Sales | `LiquorCounterSalesView.tsx` | Cloud counter workflow | Pending |
-| 12 | Sales Bills | `LiquorCounterSalesView.tsx` | Cloud counter workflow | Pending |
-| 13 | Stock Ledger | `LiquorStockLedgerView.tsx` | Cloud stock ledger | Pending |
-| 14 | Daily Closing | `LiquorDailyClosingView.tsx` | Cloud Full-Day Closing | Pending full UI parity |
-| 15 | Reports | `LiquorReportsView.tsx` | Cloud Liquor Reports | Pending |
-| 16 | Liquor Settings | `LiquorSettingsView.tsx` | Cloud Liquor Settings | Pending |
+| # | Offline menu / tab | Cloud destination | Current audit status |
+|---:|---|---|---|
+| 1 | Liquor Dashboard | CloudLiquorDashboard | First pass exists; compare cards, metrics, shortcuts and responsive layout |
+| 2 | Liquor Products | CloudLiquorProducts | CRUD and product-list scan exist; compare fields, barcode/pack data, edit, import and print |
+| 3 | Suppliers | CloudParties supplier mode | Shared party screen; supplier-specific fields/actions need parity audit |
+| 4 | Purchase Entry | CloudOperations purchases | API and first-pass form exist; compare all fields, edit, attachments, tax/charge allocation and print |
+| 5 | Purchase Bills | Purchase bills destination | Currently report/filter view, not full bill detail/edit/print; migrate |
+| 6 | Expenses / TCS | Purchase expenses & TCS destination | Currently report/filter view; migrate transaction capture, detail, allocation and print |
+| 7 | Stock Management | Cloud stock / stock events | Basic stock and adjustment APIs exist; compare transfers, godowns, preview and breakage |
+| 8 | Wholesale Parties | CloudParties customer mode | Shared party screen; verify wholesale ledger/payment/history fields |
+| 9 | Wholesale Rate Cards | CloudOperations ratecards | API/form exists; verify CRUD, effective dates, party/product matrix and audit history |
+| 10 | Wholesale Sales | CloudOperations wholesale | API/form exists; verify bill detail/edit/print, payment collection and party ledger |
+| 11 | Counter Sales | CloudOperations counter | API/form exists; verify shift, payment totals, receipt/print and returns |
+| 12 | Sales Bills | Sales bills destination | Currently report/filter view, not full bill detail/print; migrate |
+| 13 | Stock Ledger | CloudStockLedger | Read-only listing exists; verify filters, drilldown, exports and adjustment links |
+| 14 | Daily Closing | CloudOperations closing | API lifecycle exists; compare day/night reconciliation, counts, variance, immutable close and reversal |
+| 15 | Reports | CloudOperations reports | API/report view exists; migrate full report catalog, filters, CSV/print and reconcile all 19 exports |
+| 16 | Liquor Settings | CloudLiquorTaxSettings + CloudSettings | Tax settings first pass exists; verify all offline settings and profile/receipt behavior |
+| 17 | Digital Munimji | CloudMunimji + cloudMunimjiRoutes | Shop-scoped Gemini assistant exists; verify prompts, live facts, navigation and voice UX |
+| 18 | Smart Scan | Cloud invoice/product scanners | Purchase invoice and product-list scans exist; verify re-analysis, save semantics, matching, tax rules and no-auto-post |
 
-## First migration batch — Dashboard
-- Added `src/cloud/CloudLiquorDashboard.tsx` and routed Wine Shop Overview to it.
-- Uses the existing Liquor summary and products APIs; shows today's counter/wholesale sales, purchase totals, inventory value/bottle count, wholesale receivables, Full-Day Closing state, out-of-stock items, recent activity, and permission-filtered menu shortcuts.
-- Dashboard menu labels now follow Liquor terminology rather than generic Cloud workspace labels.
-- Added phone/tablet/desktop responsive styles in `src/cloud/cloud.css`.
-- Do not claim full dashboard parity until CI and browser screenshots/acceptance tests pass. Out-of-stock is a factual zero/negative stock signal; do not label it as the Offline configurable low-stock threshold until that field is returned by the Cloud API.
+## Backend foundations (not equivalent to UI parity)
+- Tenant/shop-scoped Liquor APIs cover products, purchases, rate cards, wholesale/counter sales, return-source discovery, formal returns, stock events, daily closing/reversal and reporting.
+- Configurable purchase/sale tax engines and immutable tax snapshots exist; do not infer statutory rates from OCR or hard-code Maharashtra excise rules.
+- Cloud Munimji receives authenticated shop-scoped product/stock, recent purchase/sale/return, party balance and closing context. It is currently read-only except safe navigation.
+- Purchase invoice Smart Scan uses server-side Gemini configuration, human review and draft population; no automatic posting.
 
-## Verification gates
-- TypeScript + production build.
-- Cloud API tests and PostgreSQL 15/16/17 integration.
-- Browser checks at narrow phone, tablet, and desktop viewports.
-- Compare every menu against its Offline source component, including role-based menu visibility and keyboard/touch interactions.
-- Verify all business writes through existing Cloud APIs and check tenant/shop isolation.
+## Acceptance gates
+1. Each Offline tab has a matching Cloud screen with all fields/actions and role visibility.
+2. Full purchase → supplier bill/detail → expenses/TCS → stock ledger reconciliation.
+3. Full rate-card → wholesale sale → bill/payment/party ledger workflow.
+4. Full counter sale → receipt → return/refund → daily closing workflow.
+5. All 19 Offline reports and CSV exports reconcile to Cloud transaction data.
+6. Smart Scan: photo/PDF, retry/re-analyze, edited review, product/supplier matching, tax rule matching, save-to-draft, no auto-post; product-list scan reviewed import.
+7. Munimji: Marathi/Hindi/English, live product/stock/purchase/sales/party/returns/closing/report context, voice input/output, role-safe navigation and truthful read-only boundaries.
+8. Tenant/shop isolation, permission denial, idempotency, concurrency and closed-day locks; denied writes must not change stock, ledger or transactions.
+9. Desktop/tablet/mobile screenshots and keyboard/touch tests for every tab.
+10. Cloud Frontend, PostgreSQL 15/16/17 and Windows Electron CI green. Production deployment and production DB changes remain separately gated by explicit approval.
+
+## Immediate regression repair
+- General-mode purchase navigation is labelled Purchases; Wine Shop retains its separate Purchase menu.
+- Playwright tests navigate directly to Purchases and do not rely on the removed document-type switcher.
+- Smart Scan Scan Again is exercised as a second extraction attempt before reviewed details are loaded into the purchase draft.

@@ -27,7 +27,7 @@ test("general Offline menu is represented in Cloud and Godown/Profile workflows 
   return route.fulfill({status:404,json:{error:"Unexpected request "+m+" "+p}});
  });
  await page.goto("/cloud.html");await expect(page.getByRole("heading",{name:"Menu E2E Shop"})).toBeVisible();const nav=page.getByRole("navigation");
- for(const label of ["Dashboard","Items & Stock","Parties","Godowns & Stock","Sales & POS","Income & Expenses","Purchases","Reports & GST","User Access","Settings","Quotations","Delivery Challans","Offers & Schemes"])await expect(nav.getByRole("button",{name:label})).toBeVisible();
+ for(const label of ["Dashboard","Items & Stock","Parties","Godowns & Stock","Sales & POS","Income & Expenses","Purchases","Reports & GST","User Access","Settings","Quotations","Delivery Challans","Offers & Schemes"])await expect(nav.getByRole("button",{name:label,exact:true})).toBeVisible();
  await nav.getByRole("button",{name:"Items & Stock"}).click();await expect(page.getByRole("heading",{name:"Product / Menu Master"})).toBeVisible();await page.getByRole("button",{name:"Details"}).click();await expect(page.getByRole("heading",{name:"Test Product"})).toBeVisible();
  await page.getByLabel("Barcode",{exact:true}).fill("8901234567890");await page.getByLabel("Barcode type").selectOption("manufacturer");await page.getByLabel("Label").fill("Retail pack");await page.getByRole("button",{name:"Add barcode"}).click();await expect(page.getByText("8901234567890")).toBeVisible();
  await page.getByLabel("Batch number").fill("BATCH-2026-01");await page.getByLabel("Expiry date").fill("2027-12-31");await page.getByRole("button",{name:"Add batch"}).click();await expect(page.getByText("BATCH-2026-01")).toBeVisible();
@@ -52,10 +52,10 @@ test("Sales and Purchases are separate Cloud workspaces matching Offline navigat
  await page.goto("/cloud.html");
  const nav=page.getByRole("navigation");
  await nav.getByRole("button",{name:"Sales & POS"}).click();
- await expect(page.getByRole("heading",{name:"Sales Invoices"})).toBeVisible();
+ await expect(page.getByRole("heading",{name:"Sales Invoices",exact:true})).toBeVisible();
  await expect(page.getByLabel("Document type")).toHaveCount(0);
  await nav.getByRole("button",{name:"Purchases"}).click();
- await expect(page.getByRole("heading",{name:"Purchase Invoices"})).toBeVisible();
+ await expect(page.getByRole("heading",{name:"Purchase Invoices",exact:true})).toBeVisible();
  await expect(page.getByLabel("Document type")).toHaveCount(0);
  await expect(page.getByText("Create and manage supplier purchases, payments, GST and stock-in movements.")).toBeVisible();
 });

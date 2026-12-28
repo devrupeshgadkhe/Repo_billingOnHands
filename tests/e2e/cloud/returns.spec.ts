@@ -273,7 +273,7 @@ test("general business mode supports shared product, party and stock workflows",
   await expect(page.getByText("Stock movement posted successfully.")).toBeVisible();
 
   await page.getByRole("navigation").getByRole("button", { name: "Sales & POS" }).click();
-  await expect(page.getByRole("heading", { name: "Sales & Purchase Invoices" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sales Invoices", exact: true })).toBeVisible();
   await page.getByLabel("Product").selectOption("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   await page.getByLabel("Payment received / paid (optional)").fill("32");
   await page.getByRole("button", { name: "Post invoice" }).click();

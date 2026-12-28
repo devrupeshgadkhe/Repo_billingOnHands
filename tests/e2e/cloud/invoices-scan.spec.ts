@@ -74,9 +74,9 @@ test("Cloud Smart Scan reuses Offline review and populates invoice draft without
 
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-  await page.getByRole("button", { name: "Sales & POS" }).click();
-  await expect(page.getByRole("heading", { name: "Sales & Purchase Invoices" })).toBeVisible();
-  await page.getByLabel("Document type").selectOption("purchase");
+  await page.getByRole("button", { name: "Purchases" }).click();
+  await expect(page.getByRole("heading", { name: "Purchase Invoices", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Document type")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Smart Scan" })).toBeVisible();
   await page.getByRole("button", { name: "Smart Scan" }).click();
   await page.locator('input[type="file"]').setInputFiles({
@@ -84,6 +84,10 @@ test("Cloud Smart Scan reuses Offline review and populates invoice draft without
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.4 E2E sample")
   });
+  await page.getByRole("button", { name: "Scan Bill" }).click();
+  await expect(page.getByRole("heading", { name: "Review Supplier Bill Details" })).toBeVisible();
+  await page.getByRole("button", { name: "Scan Again" }).click();
+  await expect(page.getByRole("heading", { name: "Scan Supplier Invoice" })).toBeVisible();
   await page.getByRole("button", { name: "Scan Bill" }).click();
   await expect(page.getByRole("heading", { name: "Review Supplier Bill Details" })).toBeVisible();
   await expect.poll(() => page.locator("input").evaluateAll(inputs =>
@@ -95,7 +99,7 @@ test("Cloud Smart Scan reuses Offline review and populates invoice draft without
   await expect(page.getByLabel("Party")).toHaveValue(partyId);
   await expect(page.locator(".co-line select").first()).toHaveValue(itemId);
   await expect(page.locator(".co-line input").nth(0)).toHaveValue("2");
-  expect(scanRequests).toBe(1);
+  expect(scanRequests).toBe(2);
   expect(partyCreates).toBe(1);
   expect(itemCreates).toBe(1);
   expect(invoicePosts).toBe(0);
