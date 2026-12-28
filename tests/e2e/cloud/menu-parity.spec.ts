@@ -1,0 +1,31 @@
+import {test,expect} from "@playwright/test";
+const tenantId="11111111-1111-4111-8111-111111111111",shopId="22222222-2222-4222-8222-222222222222",itemId="33333333-3333-4333-8333-333333333333",mainId="44444444-4444-4444-8444-444444444444",secondaryId="55555555-5555-4555-8555-555555555555";
+test("general Offline menu is represented in Cloud and Godown/Profile workflows work",async({page})=>{
+ const godowns=[{id:mainId,name:"Main Store",is_default:true}],stock:any[]=[{item_id:itemId,name:"Test Product",godown_id:mainId,godown_name:"Main Store",quantity:"10.000"}],movements:any[]=[];
+ let profile:any={legalName:"E2E Legal",displayName:"E2E Shop",gstin:"27ABCDE1234F1Z5",address:"Main Road",city:"Pune",state:"Maharashtra",pincode:"411001",phone:"9876543210",email:"e2e@example.test",signatureText:"Authorized Signatory"};
+ await page.route("**/api/auth/csrf",r=>r.fulfill({json:{csrfToken:"menu-parity-csrf"}}));
+ await page.route("**/api/context/tenants",r=>r.fulfill({json:{tenants:[{tenant_id:tenantId,tenant_name:"Menu E2E",tenant_slug:"menu-e2e",tenant_role:"owner"}]}}));
+ await page.route("**/api/context/tenants/"+tenantId+"/shops",r=>r.fulfill({json:{shops:[{shop_id:shopId,shop_name:"Menu E2E Shop",shop_code:"MENU-E2E",business_type:"general",operation_mode:"retail",currency_code:"INR",shop_role:"shop_owner"}]}}));
+ await page.route("**/api/v2/tenants/"+tenantId+"/shops/"+shopId+"/**",async route=>{
+  const u=new URL(route.request().url()),p=u.pathname,m=route.request().method();
+  if(p.endsWith("/sync/status"))return route.fulfill({json:{clientId:"MENU-E2E",tenantId,shopId,planTier:"remote",cloudSyncEnabled:true,subscriptionStatus:"active",eligibleForCloudSync:true,migrationStatus:"completed",expiresAt:null,initialMigratedAt:null,latestSeq:0,lastBootstrapAt:null}});
+  if(p.endsWith("/reports/summary"))return route.fulfill({json:{outstanding:[],stockValuation:[],profitAndLoss:{salesRevenue:"0",purchaseAmount:"0",costOfGoodsSold:"0",grossProfit:"0",otherIncome:"0",expenses:"0",netProfit:"0"}}});
+  if(p.endsWith("/items"))return route.fulfill({json:{items:[{id:itemId,name:"Test Product",baseUnit:"pcs",purchasePrice:"5.00",salePrice:"10.00",gstRate:"5.000",minStockAlert:"2",trackStock:true}]}});
+  if(p.endsWith("/stock/movements"))return route.fulfill({json:{items:movements}});
+  if(p.endsWith("/stock")&&m==="GET")return route.fulfill({json:{items:stock}});
+  if(p.endsWith("/godowns")&&m==="GET")return route.fulfill({json:{items:godowns}});
+  if(p.endsWith("/godowns")&&m==="POST"){const b=route.request().postDataJSON();godowns.push({id:secondaryId,name:b.name,is_default:false});return route.fulfill({status:201,json:{godown:godowns[1]}});}
+  if(p.endsWith("/stock/transfers")&&m==="POST"){const b=route.request().postDataJSON(),src=stock.find(x=>x.item_id===b.itemId&&x.godown_id===b.fromGodownId);if(!src||Number(src.quantity)<Number(b.quantity))return route.fulfill({status:409,json:{error:"Insufficient stock"}});src.quantity=String(Number(src.quantity)-Number(b.quantity));stock.push({item_id:itemId,name:"Test Product",godown_id:b.toGodownId,godown_name:"Secondary Store",quantity:b.quantity});movements.push({id:"move-out",item_id:itemId,item_name:"Test Product",godown_id:b.fromGodownId,godown_name:"Main Store",movement_type:"transfer_out",quantity_delta:"-"+b.quantity,unit:"pcs",occurred_at:"2026-12-28T12:00:00Z",reason:b.reason});return route.fulfill({status:201,json:{transferId:"transfer-e2e"}});}
+  if(p.endsWith("/profile")&&m==="GET")return route.fulfill({json:{profile}});
+  if(p.endsWith("/profile")&&m==="PATCH"){profile={...profile,...route.request().postDataJSON()};return route.fulfill({json:{profile}});}
+  if(p.endsWith("/invoices"))return route.fulfill({json:{items:[]}});
+  if(p.endsWith("/transactions"))return route.fulfill({json:{items:[]}});
+  return route.fulfill({status:404,json:{error:"Unexpected request "+m+" "+p}});
+ });
+ await page.goto("/cloud.html");await expect(page.getByRole("heading",{name:"Menu E2E Shop"})).toBeVisible();const nav=page.getByRole("navigation");
+ for(const label of ["Dashboard","Items & Stock","Parties","Stock Management","Godowns & Stock","Sales & POS","Income & Expenses","Purchase Bills","Reports & GST","User Access","Settings","Quotations","Delivery Challans","Offers & Schemes"])await expect(nav.getByRole("button",{name:label})).toBeVisible();
+ await nav.getByRole("button",{name:"Godowns & Stock"}).click();await expect(page.getByRole("heading",{name:"Godowns & Stock Transfers"})).toBeVisible();
+ await page.getByLabel("New godown name").fill("Secondary Store");await page.getByRole("button",{name:"Add godown"}).click();await expect(page.getByText("Secondary Store")).toBeVisible();
+ await page.getByRole("button",{name:"Stock Transfer"}).click();await page.getByLabel("To godown").selectOption(secondaryId);await page.getByLabel("Quantity").fill("3");await page.getByLabel("Reason").fill("Move replenishment stock");await page.getByRole("button",{name:"Confirm stock transfer"}).click();await expect(page.getByText(/Stock transferred successfully/)).toBeVisible();
+ await nav.getByRole("button",{name:"Settings"}).click();await expect(page.getByRole("heading",{name:"Business Settings"})).toBeVisible();await page.getByLabel("Display / trade name").fill("Updated Cloud Shop");await page.getByRole("button",{name:"Save business profile"}).click();await expect(page.getByText("Business profile saved successfully.")).toBeVisible();expect(profile.displayName).toBe("Updated Cloud Shop");
+});

@@ -9,11 +9,11 @@ type Invoice={id:string;invoice_number:string;document_type:string;document_date
 type Line={itemId:string;quantity:string;unitPrice:string;discountAmount:string;gstRate:string};
 type PaymentHistoryItem={id:string;allocation_id:string;payment_date:string;direction:string;amount:string;payment_mode:string;reference_number:string|null;notes:string|null;created_at:string;allocated_amount:string;reversed_allocated_amount:string;net_allocated_amount:string;reversals:Array<{id:string;reversal_date:string;amount:string;reason:string}>};
 
-type Props={tenantId:string;shopId:string;businessType?:string;canSale:boolean;canPurchase:boolean;canReceive:boolean;canPay:boolean;canReverse:boolean;canManage:boolean};
+type Props={tenantId:string;shopId:string;businessType?:string;canSale:boolean;canPurchase:boolean;canReceive:boolean;canPay:boolean;canReverse:boolean;canManage:boolean;initialDocumentType?:"sale"|"purchase"};
 const newLine=():Line=>({itemId:"",quantity:"1",unitPrice:"0",discountAmount:"0",gstRate:"0"});
 const today=()=>new Date().toLocaleDateString("en-CA");
-export default function CloudInvoices({tenantId,shopId,businessType,canSale,canPurchase,canReceive,canPay,canReverse,canManage}:Props){
- const [documentType,setDocumentType]=useState<"sale"|"purchase">(canSale?"sale":"purchase"),[items,setItems]=useState<Item[]>([]),[parties,setParties]=useState<Party[]>([]),[godowns,setGodowns]=useState<Godown[]>([]),[invoices,setInvoices]=useState<Invoice[]>([]);
+export default function CloudInvoices({tenantId,shopId,businessType,canSale,canPurchase,canReceive,canPay,canReverse,canManage,initialDocumentType}:Props){
+ const [documentType,setDocumentType]=useState<"sale"|"purchase">(initialDocumentType??(canSale?"sale":"purchase")),[items,setItems]=useState<Item[]>([]),[parties,setParties]=useState<Party[]>([]),[godowns,setGodowns]=useState<Godown[]>([]),[invoices,setInvoices]=useState<Invoice[]>([]);
  const [invoiceNumber,setInvoiceNumber]=useState("SALE-"+Date.now().toString().slice(-7)),[invoiceDate,setInvoiceDate]=useState(today()),[partyId,setPartyId]=useState(""),[godownId,setGodownId]=useState(""),[billingMode,setBillingMode]=useState("gst"),[notes,setNotes]=useState("");
  const [lines,setLines]=useState<Line[]>([newLine()]),[paymentAmount,setPaymentAmount]=useState(""),[paymentMode,setPaymentMode]=useState("cash"),[pointsToRedeem,setPointsToRedeem]=useState("0");
  const [payingInvoice,setPayingInvoice]=useState<Invoice|null>(null),[settlementAmount,setSettlementAmount]=useState(""),[settlementMode,setSettlementMode]=useState("cash"),[settlementDate,setSettlementDate]=useState(today()),[settlementReference,setSettlementReference]=useState("");
