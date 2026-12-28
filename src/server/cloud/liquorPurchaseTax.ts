@@ -85,12 +85,24 @@ export function prorateLiquorPurchaseTaxSnapshot(snapshot: unknown, fraction: nu
     taxableBase: scale(component.taxableBase),
     amount: scale(component.amount)
   })) : [];
+  if (components.length === 0) {
+    return {
+      components,
+      taxTotal: scale(source.taxTotal),
+      embeddedTaxTotal: scale(source.embeddedTaxTotal),
+      separatelyCollectedTaxTotal: scale(source.separatelyCollectedTaxTotal),
+      tcsTotal: scale(source.tcsTotal),
+      nonCreditableTaxTotal: scale(source.nonCreditableTaxTotal)
+    };
+  }
+  const sum = (predicate: (component: LiquorPurchaseTaxComponent) => boolean) =>
+    round2(components.filter(predicate).reduce((total, component) => total + component.amount, 0));
   return {
     components,
-    taxTotal: scale(source.taxTotal),
-    embeddedTaxTotal: scale(source.embeddedTaxTotal),
-    separatelyCollectedTaxTotal: scale(source.separatelyCollectedTaxTotal),
-    tcsTotal: scale(source.tcsTotal),
-    nonCreditableTaxTotal: scale(source.nonCreditableTaxTotal)
+    taxTotal: sum(component => component.kind !== "tcs"),
+    embeddedTaxTotal: sum(component => component.kind !== "tcs" && component.priceInclusive),
+    separatelyCollectedTaxTotal: sum(component => component.collectFromBuyer && !component.priceInclusive),
+    tcsTotal: sum(component => component.kind === "tcs"),
+    nonCreditableTaxTotal: sum(component => component.kind !== "tcs" && !component.taxCreditable && !component.priceInclusive)
   };
 }
