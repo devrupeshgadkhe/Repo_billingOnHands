@@ -1053,3 +1053,9 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Windows Electron run `52282328613` completed SUCCESS after refreshing to current main: executable packaging, Electron SQLite smoke test, update metadata and GitHub Release upload all passed.
 - Same feature batch CI: Cloud Frontend `52282635931` SUCCESS; PostgreSQL 15/16/17 integration `52282636351` SUCCESS. Offline Liquor clean-install acceptance and Cloud browser E2E passed in Cloud Frontend; NIGHT-only Full-Day close integration passed in the PostgreSQL matrix.
 - Remaining gates are production authorization/configuration and external reconciliation/compliance, not a known failing code test: approve/apply migration 032; configure production Gemini key; reconcile production ledgers/stock/cash/tax; obtain official Maharashtra compliance inputs.
+
+
+## Work log — owner-approved Liquor migration 032 (2026-12-28)
+- Received explicit user approval and applied `docs/sql/032_liquor_counter_sale_returns.sql` to Supabase project `eopbuxayflecxeusvhyi` as migration `liquor_counter_sale_returns` (version `20261228113357`).
+- Verified both new columns and all three constraints after application. No existing return rows required backfill; no transaction rows were modified/deleted.
+- Confirmed Smart Scan and Cloud Digital Munimji both read `GEMINI_API_KEY` from the same server-side environment variable. No alternate secret store is being introduced. Production Vercel env currently lacks the variable, so configure it in the existing project before production smoke testing.
