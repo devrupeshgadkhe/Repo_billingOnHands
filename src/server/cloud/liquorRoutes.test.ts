@@ -191,3 +191,26 @@ test("Cloud liquor product-list scan denies a viewer before invoking Gemini", as
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+
+test("Cloud liquor bill detail endpoint denies viewers before reading purchase or sales documents", async () => {
+  const pool = new LiquorRoutePool();
+  const app = express();
+  app.use(express.json());
+  const testSession: RequestHandler = (_req, res, next) => { res.locals.cloudUserId = userId; next(); };
+  app.use(createLiquorRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error instanceof Error && error.name === "CloudAuthorizationError" ? 403 : 500).json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${address.port}/tenants/${tenantId}/shops/${shopId}/liquor/documents?kind=sales_bills&from=2026-12-01&to=2026-12-28`);
+    assert.equal(response.status, 403);
+    assert.equal(pool.client.calls.some(sql => sql.includes("liquor_counter_sales") || sql.includes("liquor_purchase_receipts")), false);
+    assert.equal(pool.client.calls.at(-1), "ROLLBACK");
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

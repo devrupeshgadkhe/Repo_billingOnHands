@@ -18,14 +18,14 @@ Scope: **Wine/Liquor Shop only** until this checklist is complete and regression
 | 2 | Liquor Products | CloudLiquorProducts | CRUD and product-list scan exist; compare fields, barcode/pack data, edit, import and print |
 | 3 | Suppliers | CloudParties supplier mode | Shared party screen; supplier-specific fields/actions need parity audit |
 | 4 | Purchase Entry | CloudOperations purchases | API and first-pass form exist; compare all fields, edit, attachments, tax/charge allocation and print |
-| 5 | Purchase Bills | Purchase bills destination | Currently report/filter view, not full bill detail/edit/print; migrate |
-| 6 | Expenses / TCS | Purchase expenses & TCS destination | Currently report/filter view; migrate transaction capture, detail, allocation and print |
+| 5 | Purchase Bills | Purchase bills destination | Detailed Cloud list, line/charge drilldown and browser print now added; editable/cancel workflow remains |
+| 6 | Expenses / TCS | Purchase expenses & TCS destination | Purchase charge/TCS detail and print now available from posted receipts; standalone expense capture/edit still requires parity review |
 | 7 | Stock Management | Cloud stock / stock events | Basic stock and adjustment APIs exist; compare transfers, godowns, preview and breakage |
 | 8 | Wholesale Parties | CloudParties customer mode | Shared party screen; verify wholesale ledger/payment/history fields |
 | 9 | Wholesale Rate Cards | CloudOperations ratecards | API/form exists; verify CRUD, effective dates, party/product matrix and audit history |
 | 10 | Wholesale Sales | CloudOperations wholesale | API/form exists; verify bill detail/edit/print, payment collection and party ledger |
 | 11 | Counter Sales | CloudOperations counter | API/form exists; verify shift, payment totals, receipt/print and returns |
-| 12 | Sales Bills | Sales bills destination | Currently report/filter view, not full bill detail/print; migrate |
+| 12 | Sales Bills | Sales bills destination | Detailed Cloud list, line drilldown and browser print now added; editable/cancel workflow remains |
 | 13 | Stock Ledger | CloudStockLedger | Read-only listing exists; verify filters, drilldown, exports and adjustment links |
 | 14 | Daily Closing | CloudOperations closing | API lifecycle exists; compare day/night reconciliation, counts, variance, immutable close and reversal |
 | 15 | Reports | CloudOperations reports | API/report view exists; migrate full report catalog, filters, CSV/print and reconcile all 19 exports |

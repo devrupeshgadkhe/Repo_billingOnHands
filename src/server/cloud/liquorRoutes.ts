@@ -1448,7 +1448,42 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
     }catch(error){next(error);}
   });
 
-  router.get("/tenants/:tenantId/shops/:shopId/liquor/reports/summary",async(req,res,next)=>{
+  
+  router.get("/tenants/:tenantId/shops/:shopId/liquor/documents",async(req,res,next)=>{
+    try{
+      const {tenantId,shopId}=req.params;
+      if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
+      const kind=typeof req.query.kind==="string"?req.query.kind:"";
+      const from=typeof req.query.from==="string"?req.query.from:"";
+      const to=typeof req.query.to==="string"?req.query.to:"";
+      if(!["purchase_bills","purchase_expenses","sales_bills"].includes(kind)||!isValidLiquorDate(from)||!isValidLiquorDate(to)||to<from){res.status(400).json({error:"A valid document kind and date range are required."});return;}
+      const capability=kind==="sales_bills"?"liquor.counter_sale.create":"liquor.purchase.manage";
+      const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},capability,async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        if(kind==="purchase_bills"||kind==="purchase_expenses"){
+          const rows=await client.query<Record<string,unknown>>(
+            "SELECT r.id,r.receipt_number AS document_number,r.receipt_date::text AS document_date,r.supplier_name_snapshot AS party_name,r.supplier_reference,r.status,r.subtotal::text AS subtotal,r.charges_total::text AS charges_total,r.tax_total::text AS tax_total,r.line_tax_total::text AS line_tax_total,r.embedded_tax_total::text AS embedded_tax_total,r.separately_collected_tax_total::text AS separately_collected_tax_total,r.line_tcs_total::text AS line_tcs_total,r.non_creditable_tax_total::text AS non_creditable_tax_total,r.grand_total::text AS grand_total,r.notes,"+
+            "COALESCE((SELECT jsonb_agg(jsonb_build_object('id',pl.id,'itemId',pl.item_id,'productName',trim(concat(i.brand,' ',i.name)),'cases',pl.case_quantity::text,'looseBottles',pl.loose_bottles::text,'bottlesPerCase',pl.bottles_per_case_snapshot,'receivedBottles',pl.received_bottles::text,'rateBasis',pl.rate_basis,'unitRate',pl.unit_rate::text,'discountAmount',pl.discount_amount::text,'lineCost',pl.line_cost::text,'landedCostPerBottle',pl.landed_cost_per_bottle::text,'taxSnapshot',pl.tax_snapshot) ORDER BY pl.id) FROM public.liquor_purchase_lines pl JOIN public.items i ON i.tenant_id=pl.tenant_id AND i.shop_id=pl.shop_id AND i.id=pl.item_id WHERE pl.tenant_id=r.tenant_id AND pl.shop_id=r.shop_id AND pl.receipt_id=r.id),'[]'::jsonb) AS lines,"+
+            "COALESCE((SELECT jsonb_agg(jsonb_build_object('id',c.id,'category',c.charge_category,'description',c.description,'amount',c.amount::text,'allocationMethod',c.allocation_method,'taxTreatment',c.tax_treatment,'sourceReference',c.source_reference,'componentCode',c.component_code,'taxableBase',c.taxable_base::text,'ratePercent',c.rate_percent::text) ORDER BY c.id) FROM public.liquor_purchase_charges c WHERE c.tenant_id=r.tenant_id AND c.shop_id=r.shop_id AND c.receipt_id=r.id),'[]'::jsonb) AS charges "+
+            "FROM public.liquor_purchase_receipts r WHERE r.tenant_id=$1 AND r.shop_id=$2 AND r.receipt_date BETWEEN $3::date AND $4::date AND ($5::text<>'purchase_expenses' OR r.charges_total<>0 OR r.tax_total<>0 OR r.line_tax_total<>0 OR r.line_tcs_total<>0) ORDER BY r.receipt_date DESC,r.created_at DESC LIMIT 500",
+            [tenantId,shopId,from,to,kind]);
+          return {items:rows.rows,counterSales:[]};
+        }
+        const [wholesale,counter]=await Promise.all([
+          client.query<Record<string,unknown>>(
+            "SELECT inv.id,'wholesale'::text AS source_type,inv.invoice_number AS document_number,inv.document_date::text AS document_date,inv.party_name_snapshot AS party_name,inv.subtotal::text AS subtotal,inv.tax_total::text AS tax_total,inv.total_amount::text AS grand_total,inv.paid_amount::text AS paid_amount,inv.remaining_amount::text AS outstanding,inv.status,inv.notes,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',l.id,'itemId',l.item_id,'productName',l.item_name_snapshot,'quantity',l.quantity::text,'unit',l.unit,'unitPrice',l.unit_price::text,'amountBeforeTax',l.amount_before_tax::text,'taxAmount',l.tax_amount::text,'totalAmount',l.total_amount::text,'snapshot',l.extra_snapshot) ORDER BY l.line_number) FROM public.invoice_lines l WHERE l.tenant_id=inv.tenant_id AND l.shop_id=inv.shop_id AND l.invoice_id=inv.id),'[]'::jsonb) AS lines FROM public.invoices inv WHERE inv.tenant_id=$1 AND inv.shop_id=$2 AND inv.document_type='sale' AND inv.status IN ('posted','part_paid','paid') AND inv.document_date BETWEEN $3::date AND $4::date AND EXISTS(SELECT 1 FROM public.party_ledger_entries ple WHERE ple.tenant_id=inv.tenant_id AND ple.shop_id=inv.shop_id AND ple.source_id=inv.id AND ple.source_type='liquor_wholesale_invoice') ORDER BY inv.document_date DESC,inv.created_at DESC LIMIT 500",
+            [tenantId,shopId,from,to]),
+          client.query<Record<string,unknown>>(
+            "SELECT cs.id,'counter_sale'::text AS source_type,cs.sale_number AS document_number,cs.business_date::text AS document_date,'Counter Sale'::text AS party_name,'0.00'::text AS subtotal,cs.tax_total::text AS tax_total,cs.grand_total::text AS grand_total,cs.grand_total::text AS paid_amount,'0.00'::text AS outstanding,cs.status,cs.shift_name,cs.cash_total::text AS cash_total,cs.upi_total::text AS upi_total,cs.card_total::text AS card_total,cs.other_total::text AS other_total,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',l.id,'itemId',l.item_id,'productName',trim(concat(i.brand,' ',i.name)),'quantity',l.bottle_quantity::text,'unit','BTL','unitPrice',l.unit_rate::text,'totalAmount',l.line_total::text,'paymentMode',l.payment_mode,'taxSnapshot',l.tax_snapshot) ORDER BY l.id) FROM public.liquor_counter_sale_lines l JOIN public.items i ON i.tenant_id=l.tenant_id AND i.shop_id=l.shop_id AND i.id=l.item_id WHERE l.tenant_id=cs.tenant_id AND l.shop_id=cs.shop_id AND l.counter_sale_id=cs.id),'[]'::jsonb) AS lines FROM public.liquor_counter_sales cs WHERE cs.tenant_id=$1 AND cs.shop_id=$2 AND cs.status='posted' AND cs.business_date BETWEEN $3::date AND $4::date ORDER BY cs.business_date DESC,cs.created_at DESC LIMIT 500",
+            [tenantId,shopId,from,to])
+        ]);
+        return {items:wholesale.rows,counterSales:counter.rows};
+      });
+      res.setHeader("Cache-Control","no-store");res.json(result);
+    }catch(error){next(error);}
+  });
+
+router.get("/tenants/:tenantId/shops/:shopId/liquor/reports/summary",async(req,res,next)=>{
     try{
       const {tenantId,shopId}=req.params;
       if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}

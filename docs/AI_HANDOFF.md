@@ -1106,3 +1106,11 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Cloud Munimji is shop-scoped Gemini and read-only except safe navigation. Purchase invoice Smart Scan has review and Scan Again; re-analysis must be tested as a second extraction, with explicit save-to-draft and no auto-post.
 - Current main before this regression repair: 9d750da8c7fc4d244d5492e26edc63f666a6f304. CI for 85f1692778a5ed15bb186e530adfcbbad3557d9d failed because tests still expected the removed combined Sales/Purchase heading/selector and general navigation label resolver still overrode Purchases. This batch repairs those mismatches and adds a second Smart Scan extraction attempt to E2E.
 - No production deployment, secret change, live database mutation or destructive operation authorized.
+
+
+## 2026-12-28 — Liquor bill detail and print migration batch
+
+- Added tenant/shop-scoped Liquor document read API for posted purchase receipts, Purchase Expenses/TCS components, wholesale sales invoices and counter receipts. Reads enforce Liquor capability checks and date validation.
+- Added Cloud bill lists with line-item and purchase-charge drilldown plus browser print for Purchase Bills, Purchase Expenses & TCS, and Sales Bills. Purchase Expenses view filters to receipts with charges or tax components.
+- These are read/detail/print workflows only. Posted-document edit/cancel/reversal behavior is not yet implemented; do not treat this batch as full bill parity.
+- Added a negative authorization test proving a viewer cannot read bill details. CI is required before marking this batch verified.
