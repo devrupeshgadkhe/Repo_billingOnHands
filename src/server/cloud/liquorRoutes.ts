@@ -348,6 +348,11 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         const grossSubtotal = Number(prepared.reduce((sum,line)=>sum+line.grossLineCost,0).toFixed(2));
         const discountTotal = Number(prepared.reduce((sum,line)=>sum+line.discountAmount,0).toFixed(2));
         const subtotal = Number(prepared.reduce((sum,line)=>sum+line.lineCost,0).toFixed(2));
+        const lineTaxTotal = Number(prepared.reduce((sum,line)=>sum+line.taxSnapshot.taxTotal,0).toFixed(2));
+        const embeddedTaxTotal = Number(prepared.reduce((sum,line)=>sum+line.taxSnapshot.embeddedTaxTotal,0).toFixed(2));
+        const separatelyCollectedTaxTotal = Number(prepared.reduce((sum,line)=>sum+line.taxSnapshot.separatelyCollectedTaxTotal,0).toFixed(2));
+        const lineTcsTotal = Number(prepared.reduce((sum,line)=>sum+line.taxSnapshot.tcsTotal,0).toFixed(2));
+        const nonCreditableTaxTotal = Number(prepared.reduce((sum,line)=>sum+line.taxSnapshot.nonCreditableTaxTotal,0).toFixed(2));
         const totalQuantity = prepared.reduce((sum,line)=>sum+line.received,0);
         const totalValue = prepared.reduce((sum,line)=>sum+line.lineCost,0);
         const allocated = charges.map(charge => {
@@ -366,11 +371,11 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           return { ...charge, allocations, includeInLandedCost: eligible };
         });
         const { chargesTotal, taxTotal } = summarizeLiquorPurchaseCharges(charges);
-        const grandTotal = Number((subtotal+chargesTotal).toFixed(2));
+        const grandTotal = Number((subtotal+separatelyCollectedTaxTotal+chargesTotal).toFixed(2));
         const receiptInsert = await client.query<{ id: string }>(
-          "INSERT INTO public.liquor_purchase_receipts(tenant_id,shop_id,receipt_number,receipt_date,supplier_party_id,supplier_name_snapshot,supplier_reference,status,subtotal,charges_total,tax_total,grand_total,notes,created_by,posted_at) " +
-          "VALUES($1,$2,$3,$4,$5,$6,$7,'posted',$8,$9,$10,$11,$12,$13,now()) RETURNING id",
-          [tenantId,shopId,receiptNumber,receiptDate,supplierPartyId,supplierSnapshot,supplierReference||null,subtotal.toFixed(2),chargesTotal.toFixed(2),taxTotal.toFixed(2),grandTotal.toFixed(2),notes||null,userId]
+          "INSERT INTO public.liquor_purchase_receipts(tenant_id,shop_id,receipt_number,receipt_date,supplier_party_id,supplier_name_snapshot,supplier_reference,status,subtotal,charges_total,tax_total,line_tax_total,embedded_tax_total,separately_collected_tax_total,line_tcs_total,non_creditable_tax_total,grand_total,notes,created_by,posted_at) " +
+          "VALUES($1,$2,$3,$4,$5,$6,$7,'posted',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,now()) RETURNING id",
+          [tenantId,shopId,receiptNumber,receiptDate,supplierPartyId,supplierSnapshot,supplierReference||null,subtotal.toFixed(2),chargesTotal.toFixed(2),taxTotal.toFixed(2),lineTaxTotal.toFixed(2),embeddedTaxTotal.toFixed(2),separatelyCollectedTaxTotal.toFixed(2),lineTcsTotal.toFixed(2),nonCreditableTaxTotal.toFixed(2),grandTotal.toFixed(2),notes||null,userId]
         );
         const receiptId = receiptInsert.rows[0]?.id;
         if (!receiptId) throw new Error("Purchase receipt could not be created.");
@@ -393,9 +398,9 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           const landedCharge = allocated.filter(x=>x.includeInLandedCost).reduce((sum,x)=>sum+x.allocations[index],0);
           const landed = Number(((line.lineCost+landedCharge)/line.received).toFixed(4));
           const lineInsert = await client.query<{ id: string }>(
-            "INSERT INTO public.liquor_purchase_lines(tenant_id,shop_id,receipt_id,item_id,case_quantity,loose_bottles,bottles_per_case_snapshot,received_bottles,rate_basis,unit_rate,discount_amount,line_cost,landed_cost_per_bottle,allocation_snapshot) " +
-            "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb) RETURNING id",
-            [tenantId,shopId,receiptId,line.itemId,line.caseQuantity,line.looseBottles,line.profile.bottles_per_case,line.received,line.rateBasis,line.unitRate,line.discountAmount.toFixed(2),line.lineCost.toFixed(2),landed.toFixed(4),JSON.stringify(chargeAllocation)]
+            "INSERT INTO public.liquor_purchase_lines(tenant_id,shop_id,receipt_id,item_id,case_quantity,loose_bottles,bottles_per_case_snapshot,received_bottles,rate_basis,unit_rate,discount_amount,line_cost,landed_cost_per_bottle,allocation_snapshot,tax_snapshot) " +
+            "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb) RETURNING id",
+            [tenantId,shopId,receiptId,line.itemId,line.caseQuantity,line.looseBottles,line.profile.bottles_per_case,line.received,line.rateBasis,line.unitRate,line.discountAmount.toFixed(2),line.lineCost.toFixed(2),landed.toFixed(4),JSON.stringify(chargeAllocation),JSON.stringify(line.taxSnapshot)]
           );
           const lineId = lineInsert.rows[0]?.id;
           if (!lineId) throw new Error("Purchase line could not be created.");
@@ -409,9 +414,9 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
             "VALUES($1,$2,$3,$4,NULL,'purchase',$5,'BTL','liquor_purchase_receipt',$6,$7,$8,($10::date::timestamp AT TIME ZONE (SELECT timezone FROM public.shops WHERE tenant_id=$1 AND id=$2)),$9,'Liquor purchase inward')",
             [tenantId,shopId,line.itemId,body.godownId,line.received,receiptId,lineId,landed.toFixed(4),userId,receiptDate]
           );
-          lineResults.push({ id:lineId,itemId:line.itemId,receivedBottles:line.received,grossLineCost:line.grossLineCost,discountAmount:line.discountAmount,lineCost:line.lineCost,landedCostPerBottle:landed });
+          lineResults.push({ id:lineId,itemId:line.itemId,receivedBottles:line.received,grossLineCost:line.grossLineCost,discountAmount:line.discountAmount,lineCost:line.lineCost,landedCostPerBottle:landed,taxSnapshot:line.taxSnapshot });
         }
-        const responseBody = { receipt: { id:receiptId,receiptNumber,receiptDate,status:"posted",grossSubtotal:grossSubtotal.toFixed(2),discountTotal:discountTotal.toFixed(2),subtotal:subtotal.toFixed(2),chargesTotal:chargesTotal.toFixed(2),taxTotal:taxTotal.toFixed(2),grandTotal:grandTotal.toFixed(2),lines:lineResults } };
+        const responseBody = { receipt: { id:receiptId,receiptNumber,receiptDate,status:"posted",grossSubtotal:grossSubtotal.toFixed(2),discountTotal:discountTotal.toFixed(2),subtotal:subtotal.toFixed(2),chargesTotal:chargesTotal.toFixed(2),taxTotal:taxTotal.toFixed(2),lineTaxTotal:lineTaxTotal.toFixed(2),embeddedTaxTotal:embeddedTaxTotal.toFixed(2),separatelyCollectedTaxTotal:separatelyCollectedTaxTotal.toFixed(2),lineTcsTotal:lineTcsTotal.toFixed(2),nonCreditableTaxTotal:nonCreditableTaxTotal.toFixed(2),grandTotal:grandTotal.toFixed(2),lines:lineResults } };
         await client.query(
           "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.purchase.posted','liquor_purchase_receipt',$4,$5::jsonb,$6)",
           [tenantId,shopId,userId,receiptId,JSON.stringify(responseBody),randomUUID()]
