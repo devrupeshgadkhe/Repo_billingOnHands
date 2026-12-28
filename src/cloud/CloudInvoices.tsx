@@ -9,10 +9,10 @@ type Invoice={id:string;invoice_number:string;document_type:string;document_date
 type Line={itemId:string;quantity:string;unitPrice:string;discountAmount:string;gstRate:string};
 type PaymentHistoryItem={id:string;allocation_id:string;payment_date:string;direction:string;amount:string;payment_mode:string;reference_number:string|null;notes:string|null;created_at:string;allocated_amount:string;reversed_allocated_amount:string;net_allocated_amount:string;reversals:Array<{id:string;reversal_date:string;amount:string;reason:string}>};
 
-type Props={tenantId:string;shopId:string;businessType?:string;canSale:boolean;canPurchase:boolean;canReceive:boolean;canPay:boolean;canReverse:boolean};
+type Props={tenantId:string;shopId:string;businessType?:string;canSale:boolean;canPurchase:boolean;canReceive:boolean;canPay:boolean;canReverse:boolean;canManage:boolean};
 const newLine=():Line=>({itemId:"",quantity:"1",unitPrice:"0",discountAmount:"0",gstRate:"0"});
 const today=()=>new Date().toLocaleDateString("en-CA");
-export default function CloudInvoices({tenantId,shopId,businessType,canSale,canPurchase,canReceive,canPay,canReverse}:Props){
+export default function CloudInvoices({tenantId,shopId,businessType,canSale,canPurchase,canReceive,canPay,canReverse,canManage}:Props){
  const [documentType,setDocumentType]=useState<"sale"|"purchase">(canSale?"sale":"purchase"),[items,setItems]=useState<Item[]>([]),[parties,setParties]=useState<Party[]>([]),[godowns,setGodowns]=useState<Godown[]>([]),[invoices,setInvoices]=useState<Invoice[]>([]);
  const [invoiceNumber,setInvoiceNumber]=useState("SALE-"+Date.now().toString().slice(-7)),[invoiceDate,setInvoiceDate]=useState(today()),[partyId,setPartyId]=useState(""),[godownId,setGodownId]=useState(""),[billingMode,setBillingMode]=useState("gst"),[notes,setNotes]=useState("");
  const [lines,setLines]=useState<Line[]>([newLine()]),[paymentAmount,setPaymentAmount]=useState(""),[paymentMode,setPaymentMode]=useState("cash"),[pointsToRedeem,setPointsToRedeem]=useState("0");
@@ -34,6 +34,7 @@ export default function CloudInvoices({tenantId,shopId,businessType,canSale,canP
   setBusy(true);setError("");setSuccess("");
   const clean=(value:string)=>value.trim().toLowerCase();
   const partyType=documentType==="sale"?"customer":"supplier";
+  const nextItems=[...items];
   try{
    const scannedPartyName=clean(data.supplierName||"");
    const scannedGstin=(data.supplierGstin||"").trim().toUpperCase();
@@ -43,7 +44,7 @@ export default function CloudInvoices({tenantId,shopId,businessType,canSale,canP
     return Boolean((scannedGstin&&gstin===scannedGstin)||(scannedPartyName&&partyName&&(partyName.includes(scannedPartyName)||scannedPartyName.includes(partyName))));
    });
    let nextParties=[...parties];
-   if(!matchedParty&&(data.supplierName?.trim()||scannedGstin)){
+   if(!matchedParty&&canManage&&(data.supplierName?.trim()||scannedGstin)){
     const created=await postJson<{party:Party}>(base+"/parties",{
      name:data.supplierName?.trim()||data.supplierGstin?.trim()||"Scanned "+partyType,
      partyType, gstin:data.supplierGstin||"", address:data.supplierAddress||"",
@@ -53,7 +54,6 @@ export default function CloudInvoices({tenantId,shopId,businessType,canSale,canP
     nextParties=[...nextParties,created.party];
     setParties(nextParties);
    }
-   const nextItems=[...items];
    const nextLines:Line[]=[];
    for(const extracted of data.items||[]){
     const name=clean(extracted.name||"");
@@ -61,7 +61,7 @@ export default function CloudInvoices({tenantId,shopId,businessType,canSale,canP
      const itemName=clean(item.name);
      return Boolean(itemName&&(itemName===name||itemName.includes(name)||name.includes(itemName)||(extracted.hsn&&item.hsn===extracted.hsn)));
     });
-    if(!match&&extracted.name?.trim()){
+    if(!match&&canManage&&extracted.name?.trim()){
      const rate=Number(extracted.rate)||0;
      const trackStock=extracted.trackStock!==false;
      const created=await postJson<{item:Item}>(base+"/items",{
@@ -87,8 +87,9 @@ export default function CloudInvoices({tenantId,shopId,businessType,canSale,canP
    setBillingMode("gst");
    const scanNote="Scanned from "+(data.supplierName||"Supplier")+" Bill #"+(data.invoiceNumber||"");
    setNotes(previous=>previous?previous+" | "+scanNote:scanNote);
-   setSuccess("Smart Scan details loaded into the draft. "+(matchedParty?"Party matched/registered. ":"")+"Products matched/registered. Verify every field before posting.");
+   setSuccess("Smart Scan details loaded into the draft. "+(matchedParty?"Party matched/registered. ":"Party selection is required. ")+(nextLines.every(line=>line.itemId)?"Products matched/registered. ":"Some products need manual matching. ")+"Verify every field before posting.");
   }catch(e){
+   setItems(nextItems);
    setError(e instanceof Error?e.message:"Unable to register scanned party or products. Review the draft and retry.");
   }finally{setBusy(false);}
  };
