@@ -1023,3 +1023,12 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 3. Added a multilingual Cloud drawer with message history and Offline-style cards. Added server-only Gemini key handling, configurable server model, read-only policy override, response validation and shared PostgreSQL rate limiting.
 4. Added Cloud route tests. First TypeScript run exposed two type errors (message sender literal widening and rate-limit discriminant narrowing); fixed both. Final Cloud Frontend Validation run `52266377454` on code commit `611167a3f72d88078b505276c8914b81851a8d01` passed TypeScript, Cloud API tests, both app builds, Vercel bundle, Cloud API bundle, Offline Liquor clean-install acceptance and Cloud browser E2E.
 5. Remaining: check PostgreSQL integration and Windows Electron run outcomes for the same code commit; configure/test server-side Gemini in a non-production preview or approved environment; add voice/audio/TTS and permission-aware finance, party ledger, offers, quotations, reports and liquor shift context; only then implement explicit-confirmation action handoff through existing Cloud business routes. No live database/deployment/secret changes were made.
+
+
+## Work log — Digital Munimji / Liquor acceptance batch (2026-12-28)
+1. Shared the exact Offline Munimji prompt with Cloud while leaving local action execution unchanged.
+2. Added capability-aware Liquor context for purchase receipts, counter sales, wholesale invoices, returns, daily closings and party balances; restricted cost and balances to financial-report permission and omitted customer phone numbers from Gemini context.
+3. Added browser voice typing (Marathi/Hindi/English) and optional speech playback to Cloud Munimji.
+4. Added tests for role-scoped data, financial data boundaries, voice transcription, response cards and the Cloud Liquor browser journey (counter sale → return → daily close → reports).
+5. Latest code commit `4e66897f0992ae80f479e04fad5c7ce7983b1e48`: Cloud Frontend run `52269774762` SUCCESS; PostgreSQL integration run `52269774735` SUCCESS on 15/16/17. Windows Electron run `52269774643` pending.
+6. Remaining Munimji work: approved action confirmation/navigation via Cloud routes, broader offers/quotations/supplier/finance/report context and continuous audio. Remaining Liquor gates: shift policy/reconciliation, production migration approval, production environment validation and Maharashtra compliance review. No production changes.
