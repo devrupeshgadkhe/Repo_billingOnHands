@@ -986,3 +986,10 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Vercel production env metadata has no `GEMINI_API_KEY` (decryption was not requested). Ask owner to add it in Vercel Project Settings; never ask them to paste the secret into chat.
 - Supabase advisor findings: four INFO-only RLS-enabled/no-policy internal tables (deny-by-default), plus INFO-level unindexed Liquor foreign keys. Review an additive index migration separately before scaling; do not alter production schema without approval.
 - No live migration, secret edit, or production data mutation was performed during this audit.
+
+
+## Owner-approved production change — migration 032 (2026-12-28)
+- Owner explicitly approved migration 032. Successfully applied `liquor_counter_sale_returns` to Supabase project `eopbuxayflecxeusvhyi`; migration history version `20261228113357` now records it.
+- Verified both columns, composite foreign key, expanded `invoices_return_source_check`, and settlement-mode check. No existing rows needed transformation; no transaction data was deleted/updated.
+- Cloud Smart Scan and Cloud Digital Munimji use the same `process.env.GEMINI_API_KEY` server-side source as the existing Offline key path. No new secret store or database persistence is being added. Vercel Production env metadata lacks `GEMINI_API_KEY`; until the owner configures that variable in the existing Vercel project, production Gemini smoke tests cannot pass. Never copy the offline bundled fallback key into Cloud or the browser.
+- Cloud Munimji still uses the shared Offline system prompt, but Cloud's authenticated shop context and read-only action boundary differ from Offline's local JSON executor. To reach parity, implement confirmed Cloud API workflows with existing tenant/shop authorization; do not directly invoke the Offline executor in Cloud.
