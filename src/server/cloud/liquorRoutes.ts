@@ -248,19 +248,28 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         if (!re.test(raw)) throw new TypeError(field + " is invalid.");
         return raw;
       };
-      let lines: Array<{ itemId: string; caseQuantity: string; looseBottles: string; rateBasis: "bottle" | "case"; unitRate: string; discountAmount: string }>;
+      let lines: Array<{ itemId: string; caseQuantity: string; looseBottles: string; rateBasis: "bottle" | "case"; unitRate: string; discountAmount: string; taxComponents: Array<{ ruleId: string; taxCreditable: boolean }> }>;
       let charges: Array<{ category: string; description: string | null; amount: string; allocationMethod: "quantity" | "value" | "equal"; taxTreatment: string; sourceReference: string | null; componentCode: string | null; taxableBase: string | null; ratePercent: string | null }>;
       try {
         lines = linesRaw.map((value, index) => {
           if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Purchase line " + (index + 1) + " is invalid.");
           const row = value as Record<string, unknown>;
           const itemId = String(row.itemId ?? "");
+          if (Object.keys(row).some(key => !["itemId","caseQuantity","looseBottles","rateBasis","unitRate","discountAmount","taxComponents"].includes(key))) throw new TypeError("Purchase line " + (index + 1) + " contains unsupported properties.");
           if (!UUID.test(itemId)) throw new TypeError("Purchase line " + (index + 1) + " needs a valid liquor product.");
           const caseQuantity = money(row.caseQuantity ?? "0", "Case quantity", 3);
           const looseBottles = money(row.looseBottles ?? "0", "Loose bottle quantity", 3);
           if (Number(caseQuantity) + Number(looseBottles) <= 0 || !Number.isInteger(Number(caseQuantity)) || !Number.isInteger(Number(looseBottles))) throw new TypeError("Case and loose bottle quantities must be whole numbers and total more than zero.");
           if (row.rateBasis !== "bottle" && row.rateBasis !== "case") throw new TypeError("Purchase rate basis must be bottle or case.");
-          return { itemId, caseQuantity, looseBottles, rateBasis: row.rateBasis, unitRate: money(row.unitRate, "Purchase rate", 4), discountAmount: money(row.discountAmount ?? "0", "Purchase line discount") };
+          const rawTaxComponents = row.taxComponents ?? [];
+          if (!Array.isArray(rawTaxComponents) || rawTaxComponents.length > 20) throw new TypeError("Purchase line tax selections are invalid.");
+          const taxComponents = rawTaxComponents.map((component, componentIndex) => {
+            if (!component || typeof component !== "object" || Array.isArray(component)) throw new TypeError("Purchase tax selection " + (componentIndex + 1) + " is invalid.");
+            const selection = component as Record<string, unknown>;
+            if (Object.keys(selection).some(key => !["ruleId","taxCreditable"].includes(key)) || typeof selection.ruleId !== "string" || (selection.taxCreditable !== undefined && typeof selection.taxCreditable !== "boolean")) throw new TypeError("Purchase tax selection " + (componentIndex + 1) + " is invalid.");
+            return { ruleId: selection.ruleId, taxCreditable: selection.taxCreditable === true };
+          });
+          return { itemId, caseQuantity, looseBottles, rateBasis: row.rateBasis, unitRate: money(row.unitRate, "Purchase rate", 4), discountAmount: money(row.discountAmount ?? "0", "Purchase line discount"), taxComponents };
         });
         charges = chargesRaw.map((value, index) => {
           if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Purchase charge " + (index + 1) + " is invalid.");
@@ -315,12 +324,14 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           if (!supplier.rows[0] || !["supplier","both"].includes(supplier.rows[0].party_type)) return { status: 400, body: { error: "Selected party is not an active supplier." } };
           supplierSnapshot = supplier.rows[0].name;
         }
-        const profiles = await client.query<{ item_id: string; bottles_per_case: number; brand: string; name: string }>(
-          "SELECT p.item_id,p.bottles_per_case,i.brand,i.name FROM public.liquor_item_profiles p JOIN public.items i ON i.tenant_id=p.tenant_id AND i.shop_id=p.shop_id AND i.id=p.item_id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.item_id=ANY($3::uuid[]) AND i.is_active=true",
+        const profiles = await client.query<{ item_id: string; bottles_per_case: number; brand: string; name: string; product_category: string | null }>(
+          "SELECT p.item_id,p.bottles_per_case,p.product_category,i.brand,i.name FROM public.liquor_item_profiles p JOIN public.items i ON i.tenant_id=p.tenant_id AND i.shop_id=p.shop_id AND i.id=p.item_id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.item_id=ANY($3::uuid[]) AND i.is_active=true",
           [tenantId,shopId,lines.map(x=>x.itemId)]
         );
         const profileMap = new Map(profiles.rows.map(x=>[x.item_id,x]));
         if (profileMap.size !== new Set(lines.map(x=>x.itemId)).size) return { status: 400, body: { error: "Every purchase line must reference an active Wine Shop product." } };
+        const taxSettings = await client.query<{ setting_value: unknown }>("SELECT setting_value FROM public.shop_settings WHERE tenant_id=$1 AND shop_id=$2 AND setting_key=$3", [tenantId,shopId,"liquor_tax_rules"]);
+        const purchaseRules = readCloudLiquorTaxRules(taxSettings.rows[0]?.setting_value);
         const prepared = lines.map(line => {
           const profile = profileMap.get(line.itemId)!;
           const received = Number(line.caseQuantity) * Number(profile.bottles_per_case) + Number(line.looseBottles);
@@ -331,7 +342,8 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           const discountAmount = Number(line.discountAmount);
           const discounted = applyLiquorPurchaseDiscount(roundedGross, discountAmount);
           const lineCost = discounted.lineCost;
-          return { ...line, profile, received, grossLineCost: roundedGross, discountAmount, lineCost };
+          const taxSnapshot = calculateLiquorPurchaseTax(lineCost, line.taxComponents, purchaseRules, profile.product_category || "liquor", receiptDate);
+          return { ...line, profile, received, grossLineCost: roundedGross, discountAmount, lineCost, taxSnapshot };
         });
         const grossSubtotal = Number(prepared.reduce((sum,line)=>sum+line.grossLineCost,0).toFixed(2));
         const discountTotal = Number(prepared.reduce((sum,line)=>sum+line.discountAmount,0).toFixed(2));
