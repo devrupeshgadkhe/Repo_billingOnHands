@@ -14,8 +14,7 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
   await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
     json: { shops: [{ shop_id: shopId, shop_name: "E2E Wine Shop", shop_code: "E2E-WINE", business_type: "wine_shop", operation_mode: "both", currency_code: "INR", shop_role: "shop_owner" }] }
   }));
-  let postedPurchase: any = null;
-  let postedPurchaseReturn: any = null;
+  const state: { postedPurchase: any; postedPurchaseReturn: any } = { postedPurchase: null, postedPurchaseReturn: null };
   await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -30,7 +29,7 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
     if (path.endsWith("/parties")) return route.fulfill({ json: { items: [{ id: "77777777-7777-4777-8777-777777777777", name: "E2E Customer", partyType: "customer" }, { id: "99999999-9999-4999-8999-999999999998", name: "E2E Supplier", partyType: "supplier" }] } });
     if (path.endsWith("/stock")) return route.fulfill({ json: { items: [] } });
     if (path.endsWith("/liquor/purchases") && method === "POST") {
-      postedPurchase = route.request().postDataJSON();
+      state.postedPurchase = route.request().postDataJSON();
       return route.fulfill({ status: 201, json: { receipt: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", receiptNumber: "E2E-PUR-001", lineTaxTotal: "60.00", embeddedTaxTotal: "0.00", separatelyCollectedTaxTotal: "60.00", lineTcsTotal: "0.00", grandTotal: "1260.00", status: "posted" } } });
     }
     if (path.endsWith("/liquor/return-sources")) {
@@ -46,13 +45,14 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
     if (path.endsWith("/liquor/returns") && method === "POST") {
       const body = route.request().postDataJSON();
       if (body.returnType === "purchase_return") {
-        postedPurchaseReturn = body;
+        state.postedPurchaseReturn = body;
         return route.fulfill({ status: 201, json: { returnDocument: { id: "88888888-8888-4888-8888-888888888888", returnNumber: "E2E-PR-001", returnType: "purchase_return", totalAmount: "630.00", taxReversed: "30.00", separatelyCollectedTaxReversed: "30.00", status: "posted" } } });
       }
       return route.fulfill({ status: 201, json: { returnDocument: { id: "88888888-8888-4888-8888-888888888888", returnNumber: "E2E-SR-001", returnType: "sale_return", totalAmount: "660.00", status: "posted" } } });
     }
     return route.fulfill({ status: 404, json: { error: "Unexpected E2E API request: " + path } });
   });
+  return state;
 }
 
 
@@ -113,7 +113,7 @@ test("restores a cloud session and posts a formal sale return", async ({ page })
 });
 
 test("posts a purchase with a saved tax rule and reverses the original tax on partial purchase return", async ({ page }) => {
-  await mockCloudApi(page);
+  const state = await mockCloudApi(page);
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
 
@@ -127,7 +127,7 @@ test("posts a purchase with a saved tax rule and reverses the original tax on pa
   await page.getByLabel("GST 5%").check();
   await page.getByRole("button", { name: "Post Purchase Inward" }).click();
   await expect(page.getByText(/Purchase receipt posted and stock updated/)).toBeVisible();
-  expect(postedPurchase?.lines?.[0]?.taxComponents).toEqual([{ ruleId: "gst-5", ratePercent: 5, taxCreditable: false }]);
+  expect(state.postedPurchase?.lines?.[0]?.taxComponents).toEqual([{ ruleId: "gst-5", ratePercent: 5, taxCreditable: false }]);
 
   await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
   await page.getByLabel("Return type").selectOption("purchase_return");
@@ -136,8 +136,8 @@ test("posts a purchase with a saved tax rule and reverses the original tax on pa
   await page.getByLabel("Reason (minimum 5 characters)").fill("Supplier accepted sealed stock");
   await page.getByRole("button", { name: "Post return document" }).click();
   await expect(page.getByText(/Original purchase tax reversed/)).toBeVisible();
-  expect(postedPurchaseReturn?.returnType).toBe("purchase_return");
-  expect(postedPurchaseReturn?.lines?.[0]?.bottleQuantity).toBe("6");
+  expect(state.postedPurchaseReturn?.returnType).toBe("purchase_return");
+  expect(state.postedPurchaseReturn?.lines?.[0]?.bottleQuantity).toBe("6");
 });
 
 test("edits a Wine Shop product without changing its bottle conversion", async ({ page }) => {
