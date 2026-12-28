@@ -568,3 +568,12 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Windows Electron workflow `52313382821` was pending at the time of this note; check its final result before claiming desktop validation.
 - Vercel Production gate remains configured on `billing-on-hands-cloud` via `scripts/vercel-production-gate.cjs`; production Git builds are skipped unless the commit message contains `[deploy-production]`. Latest Git pushes have only produced canceled Vercel builds, not a new READY Production deployment. Current active Production deployment is still `dpl_5AkXsyYxoJF3nedbCUjQVzK2RNgx` on commit `0dcd4e17d3aa0ef5642d1dd47fff0c1273679187`; the alias has not been rolled back.
 - **Do not deploy yet.** Remaining parity includes full per-menu User Access permission matrix, complete Settings parity (email/backup/printer/updater distinction; device-local features should remain local), full bill-detail/edit/print actions for the new Wine bill views, and responsive acceptance across every business mode/device. No production database migration, destructive action or secret change was performed.
+
+
+## Verified Cloud UI / Electron CI checkpoint — 2026-12-28 20:29 IST
+
+- Canonical `main` before this docs commit: `b5607693813d3c6ad6a32b741702f3c2f070e20f`; previous source/UI commit under CI: `817ee51cd10e10a7d1aded637a7fb111f70a4a8c`; package version v1.1.397.
+- Cloud Frontend Validation `52313382644`: SUCCESS. PostgreSQL Integration `52313382654`: SUCCESS on PostgreSQL 15/16/17. Windows Electron `52313382821`: SUCCESS (complete Windows build/release job).
+- This CI is not exhaustive Offline-to-Cloud parity certification. Remaining: full User Access capability override UI; Wine Purchase/Sales bill detail/edit/print and Purchase Expenses & TCS workflow (current screens are report filters); Cloud Settings beyond business profile; Godown edit/delete and richer transfers; full responsive E2E for all business modes.
+- Preserve the Vercel Production gate. No Production deploy/rollback, Supabase production migration/data mutation, destructive action or secret change was made. Release only after parity, expanded E2E and green CI plus explicit user authorization.
+- Continue with least-privilege capability matrix, complete Wine workflows, Settings/Godown parity and Desktop/Tablet/Mobile tests. Liquor legal/excise/tax compliance needs source documents and qualified review; do not invent rates.
