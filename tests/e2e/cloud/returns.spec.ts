@@ -359,6 +359,6 @@ test("Cloud Munimji navigates only to a role-visible Cloud tab", async ({ page }
   await page.getByRole("button", { name: "Open Digital Munimji" }).click();
   await page.getByPlaceholder("मुनीमजींना काही विचारा...").fill("Reports उघडा");
   await page.getByRole("button", { name: "पाठवा" }).click();
-  await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Digital Munimji assistant" })).toHaveCount(0);
 });
