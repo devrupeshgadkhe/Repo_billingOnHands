@@ -21,6 +21,12 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
     const method = route.request().method();
     if (path.endsWith("/munimji/command") && method === "POST") {
       const body = route.request().postDataJSON();
+      if (/reports|रिपोर्ट/i.test(String(body.text))) {
+        return route.fulfill({ json: {
+          intent: "NAVIGATE", userTranscript: body.text, replyText: "Reports विभाग उघडत आहे.",
+          displayCards: [], actionPayload: { action: "NAVIGATE", targetTab: "reports" }
+        } });
+      }
       return route.fulfill({ json: {
         intent: "STOCK_QUERY",
         userTranscript: body.text,
@@ -343,4 +349,16 @@ test("Cloud Wine Shop browser journey posts counter sale, counter return, daily 
   await expect(page.getByRole("heading", { name: "Daily closings" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Profit and loss" })).toBeVisible();
   await expect(page.getByText("5500.00")).toBeVisible();
+});
+
+
+test("Cloud Munimji navigates only to a role-visible Cloud tab", async ({ page }) => {
+  await mockCloudApi(page);
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
+  await page.getByRole("button", { name: "Open Digital Munimji" }).click();
+  await page.getByPlaceholder("मुनीमजींना काही विचारा...").fill("Reports उघडा");
+  await page.getByRole("button", { name: "पाठवा" }).click();
+  await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Digital Munimji assistant" })).toHaveCount(0);
 });
