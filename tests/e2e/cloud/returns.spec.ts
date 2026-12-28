@@ -14,7 +14,7 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
   await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
     json: { shops: [{ shop_id: shopId, shop_name: "E2E Wine Shop", shop_code: "E2E-WINE", business_type: "wine_shop", operation_mode: "both", currency_code: "INR", shop_role: "shop_owner" }] }
   }));
-  const state: { postedPurchase: any; postedPurchaseReturn: any } = { postedPurchase: null, postedPurchaseReturn: null };
+  const state: { postedPurchase: any; postedPurchaseReturn: any; postedCounterReturn: any } = { postedPurchase: null, postedPurchaseReturn: null, postedCounterReturn: null };
   await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -34,19 +34,33 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
     }
     if (path.endsWith("/liquor/return-sources")) {
       const purchaseReturn = url.searchParams.get("returnType") === "purchase_return";
-      return route.fulfill({ json: { items: [{
-        id: purchaseReturn ? "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" : invoiceId,
-        document_number: purchaseReturn ? "E2E-PUR-001" : "E2E-INV-001",
-        document_date: "2026-12-04",
-        party_name: purchaseReturn ? "E2E Supplier" : "E2E Customer",
-        lines: [{ id: purchaseReturn ? "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" : invoiceLineId, item_id: productId, item_name: "Reserve Whisky", quantity: "12.000", returned: "0.000", remaining: "12.000" }]
-      }] } });
+      const items = purchaseReturn ? [{
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", source_type: "purchase_receipt",
+        document_number: "E2E-PUR-001", document_date: "2026-12-04", party_name: "E2E Supplier",
+        lines: [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", item_id: productId, item_name: "Reserve Whisky", quantity: "12.000", returned: "0.000", remaining: "12.000" }]
+      }] : [
+        {
+          id: invoiceId, source_type: "wholesale_invoice", document_number: "E2E-INV-001",
+          document_date: "2026-12-04", party_name: "E2E Customer",
+          lines: [{ id: invoiceLineId, item_id: productId, item_name: "Reserve Whisky", quantity: "12.000", returned: "0.000", remaining: "12.000" }]
+        },
+        {
+          id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", source_type: "counter_sale",
+          document_number: "E2E-COUNTER-001", document_date: "2026-12-04", party_name: "Counter Customer",
+          lines: [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", item_id: productId, item_name: "Reserve Whisky", quantity: "2.000", returned: "0.000", remaining: "2.000" }]
+        }
+      ];
+      return route.fulfill({ json: { items } });
     }
     if (path.endsWith("/liquor/returns") && method === "POST") {
       const body = route.request().postDataJSON();
       if (body.returnType === "purchase_return") {
         state.postedPurchaseReturn = body;
         return route.fulfill({ status: 201, json: { returnDocument: { id: "88888888-8888-4888-8888-888888888888", returnNumber: "E2E-PR-001", returnType: "purchase_return", totalAmount: "630.00", taxReversed: "30.00", separatelyCollectedTaxReversed: "30.00", status: "posted" } } });
+      }
+      if (body.originalSourceType === "counter_sale") {
+        state.postedCounterReturn = body;
+        return route.fulfill({ status: 201, json: { returnDocument: { id: "88888888-8888-4888-8888-888888888888", returnNumber: "E2E-CSR-001", returnType: "sale_return", originalSourceType: "counter_sale", settlementMode: body.settlementMode, totalAmount: "105.00", taxReversed: "5.00", partyId: null, status: "posted" } } });
       }
       return route.fulfill({ status: 201, json: { returnDocument: { id: "88888888-8888-4888-8888-888888888888", returnNumber: "E2E-SR-001", returnType: "sale_return", totalAmount: "660.00", status: "posted" } } });
     }
@@ -104,12 +118,31 @@ test("restores a cloud session and posts a formal sale return", async ({ page })
 
   await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
   await expect(page.getByRole("heading", { name: "Sale / Purchase Returns" })).toBeVisible();
-  await page.getByLabel("Original wholesale invoice").selectOption(invoiceId);
+  await page.getByLabel("Original wholesale invoice / counter receipt").selectOption("wholesale_invoice:" + invoiceId);
   await page.getByLabel("Return qty").fill("1");
   await page.getByLabel("Reason (minimum 5 characters)").fill("Customer returned sealed bottle");
 
   await page.getByRole("button", { name: "Post return document" }).click();
   await expect(page.getByText("Formal return document posted; stock and party ledger updated.")).toBeVisible();
+});
+
+test("posts a counter sale return with a selected refund settlement mode", async ({ page }) => {
+  const state = await mockCloudApi(page);
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
+  await page.getByLabel("Original wholesale invoice / counter receipt").selectOption("counter_sale:cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+  await expect(page.getByLabel("Refund settlement")).toBeVisible();
+  await page.getByLabel("Refund settlement").selectOption("upi");
+  await page.getByLabel("Return qty").fill("1");
+  await page.getByLabel("Reason (minimum 5 characters)").fill("Counter customer returned sealed bottle");
+  await page.getByRole("button", { name: "Post return document" }).click();
+
+  await expect(page.getByText("Counter sale return posted; stock and original tax snapshot updated.")).toBeVisible();
+  expect(state.postedCounterReturn?.originalSourceType).toBe("counter_sale");
+  expect(state.postedCounterReturn?.settlementMode).toBe("upi");
+  expect(state.postedCounterReturn?.lines?.[0]?.bottleQuantity).toBe("1");
 });
 
 test("posts a purchase with a saved tax rule and reverses the original tax on partial purchase return", async ({ page }) => {
@@ -131,7 +164,7 @@ test("posts a purchase with a saved tax rule and reverses the original tax on pa
 
   await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
   await page.getByLabel("Return type").selectOption("purchase_return");
-  await page.getByLabel("Original purchase receipt").selectOption("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  await page.getByLabel("Original purchase receipt").selectOption("purchase_receipt:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   await page.getByLabel("Return qty").fill("6");
   await page.getByLabel("Reason (minimum 5 characters)").fill("Supplier accepted sealed stock");
   await page.getByRole("button", { name: "Post return document" }).click();

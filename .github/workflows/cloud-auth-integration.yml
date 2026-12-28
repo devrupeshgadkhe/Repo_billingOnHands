@@ -162,6 +162,18 @@ jobs:
           TEST_DATABASE_ADMIN_URL: postgresql://schema_test:schema_test_only@localhost:5432/billing_on_hand_auth_test
         run: npx tsx --test src/server/cloud/syncConcurrencyPostgres.integration.test.ts
 
+      - name: Run Liquor sale tax snapshot schema tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/018_liquor_sale_tax_snapshots.sql
+
+      - name: Run Liquor purchase line discount schema tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/019_liquor_purchase_line_discounts.sql
+ 
+      # Covers immutable purchase-line snapshots, legacy zero defaults and purchase-return schema compatibility.
+      - name: Run Liquor purchase tax snapshot schema tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/020_liquor_purchase_tax_snapshots.sql
+      - name: Run Liquor counter-sale return schema tests
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/021_liquor_counter_sale_returns.sql
+
       - name: Build standalone cloud API bundle
         run: npm run build:cloud
 
@@ -182,18 +194,6 @@ jobs:
 
       - name: Run catalog and stock ledger integrity tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/007_catalog_stock_integrity.sql
-
-      - name: Run Liquor sale tax snapshot schema tests
-        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/018_liquor_sale_tax_snapshots.sql
-
-      - name: Run Liquor purchase line discount schema tests
-        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/019_liquor_purchase_line_discounts.sql
- 
-      # Covers immutable purchase-line snapshots, legacy zero defaults and purchase-return schema compatibility.
-      - name: Run Liquor purchase tax snapshot schema tests
-        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/020_liquor_purchase_tax_snapshots.sql
-      - name: Run Liquor counter-sale return schema tests
-        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/021_liquor_counter_sale_returns.sql
 
       - name: Run restaurant order lifecycle schema tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/008_restaurant_order_integrity.sql

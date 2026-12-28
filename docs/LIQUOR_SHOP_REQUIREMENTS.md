@@ -130,3 +130,10 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 3. Keep non-Liquor mode isolation and all existing Offline acceptance tests green.
 4. Reconcile tax, stock, cash/refund and party-ledger outputs for all configured tax treatments.
 5. Obtain the actual licence/compliance inputs before enabling production statutory settings.
+
+## Browser-test and full Liquor acceptance wiring — 2026-12-28
+
+- The first CI pass of counter-return/day-lock implementation exposed stale Playwright selectors: return source options now use source_type:id keys, so test mocks and selectors were updated for wholesale invoice, purchase receipt and counter receipt. Added an explicit Cloud UI counter-return test that selects UPI settlement and verifies the posted payload. Restored distinct sale/purchase tax-reversal feedback.
+- Liquor SQL schema tests 018–021 now run before Cloud browser E2E in cloud-auth-integration.yml, preventing a browser failure from skipping schema checks. The full Offline Liquor acceptance runner scripts/verify-liquor-shop-e2e.ts is now wired into cloud-frontend-validation.yml after Chromium installation.
+- PostgreSQL Schema Draft Validation run 52251100815 passed PostgreSQL 15/16/17. Cloud Authentication integration run 52251100633 failed at the existing return browser tests because of the stale selectors; SQL tests and API integration were skipped by step ordering. Selector/mocks and workflow ordering are fixed in the follow-up batch; fresh CI is pending.
+- Do not weaken tests or mark the Liquor mode 100% complete until the fresh Cloud browser tests, SQL test 021, PostgreSQL lifecycle API test, Windows Electron build and Offline Liquor acceptance runner all pass.

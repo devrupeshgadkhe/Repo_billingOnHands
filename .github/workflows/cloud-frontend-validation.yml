@@ -78,6 +78,8 @@ jobs:
         run: node --check dist/cloud-server.cjs && node --check api/bundle.mjs
       - name: Install Chromium for browser tests
         run: npx playwright install --with-deps chromium
+      - name: Offline Liquor Shop full clean-install acceptance
+        run: npx tsx scripts/verify-liquor-shop-e2e.ts
       - name: Cloud browser end-to-end tests
         run: npm run test:e2e:cloud
       - name: Upload cloud browser diagnostics
