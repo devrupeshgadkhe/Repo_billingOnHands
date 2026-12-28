@@ -266,8 +266,9 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           const taxComponents = rawTaxComponents.map((component, componentIndex) => {
             if (!component || typeof component !== "object" || Array.isArray(component)) throw new TypeError("Purchase tax selection " + (componentIndex + 1) + " is invalid.");
             const selection = component as Record<string, unknown>;
-            if (Object.keys(selection).some(key => !["ruleId","ratePercent","taxCreditable"].includes(key)) || typeof selection.ruleId !== "string" || (selection.taxCreditable !== undefined && typeof selection.taxCreditable !== "boolean") || (selection.ratePercent !== undefined && (typeof selection.ratePercent !== "number" || !Number.isFinite(selection.ratePercent) || selection.ratePercent < 0 || selection.ratePercent > 1000))) throw new TypeError("Purchase tax selection " + (componentIndex + 1) + " is invalid.");
-            return { ruleId: selection.ruleId, ...(selection.ratePercent === undefined ? {} : { ratePercent: selection.ratePercent }), taxCreditable: selection.taxCreditable === true };
+            const ratePercent = selection.ratePercent;
+            if (Object.keys(selection).some(key => !["ruleId","ratePercent","taxCreditable"].includes(key)) || typeof selection.ruleId !== "string" || (selection.taxCreditable !== undefined && typeof selection.taxCreditable !== "boolean") || (ratePercent !== undefined && (typeof ratePercent !== "number" || !Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 1000))) throw new TypeError("Purchase tax selection " + (componentIndex + 1) + " is invalid.");
+            return { ruleId: selection.ruleId, ...(typeof ratePercent === "number" ? { ratePercent } : {}), taxCreditable: selection.taxCreditable === true };
           });
           return { itemId, caseQuantity, looseBottles, rateBasis: row.rateBasis, unitRate: money(row.unitRate, "Purchase rate", 4), discountAmount: money(row.discountAmount ?? "0", "Purchase line discount"), taxComponents };
         });
