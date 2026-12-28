@@ -27,3 +27,5 @@ export const postJson = <T,>(path:string,body:Record<string,unknown>)=>request<T
 export const patchJson = <T,>(path:string,body:Record<string,unknown>)=>request<T>(path,{method:"PATCH",body:JSON.stringify(body)});
 
 export const putJson = <T,>(path:string,body:Record<string,unknown>)=>request<T>(path,{method:"PUT",body:JSON.stringify(body)});
+
+export async function cloudCsrfHeaders():Promise<Record<string,string>>{if(!csrfToken)await initializeCsrf();return {"X-CSRF-Token":csrfToken};}

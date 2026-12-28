@@ -8,6 +8,7 @@ import { calculateInvoiceOffer, type InvoiceOfferCandidate } from "./invoiceOffe
 import { readCloudLoyaltyConfig } from "./loyaltySettingsRoutes.ts";
 import { summarizeNetPaymentActivity } from "./paymentReportEngine.ts";
 import { planPaymentReversal } from "./paymentReversalEngine.ts";
+import { checkCloudInvoiceScanAvailability, CloudInvoiceScannerError, parseCloudInvoice, validateCloudInvoiceScanInput } from "./cloudInvoiceScanner.ts";
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY=/^[A-Za-z0-9._:-]{16,128}$/;
@@ -86,7 +87,30 @@ export function challanLinesMatchInvoice(lines: ChallanInvoiceMatchLine[], sourc
 
 export function isValidIsoDate(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(value+"T00:00:00.000Z");return !Number.isNaN(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;}
 export function createInvoiceRouter(pool:CloudPgPool,sessionMiddleware:RequestHandler=createCloudSessionMiddleware(pool)){
+
  const router=Router();router.use(sessionMiddleware);
+ router.get("/tenants/:tenantId/shops/:shopId/invoices/scan-status",async(req,res,next)=>{
+  try{
+   const{tenantId,shopId}=req.params,documentType=typeof req.query.documentType==="string"?req.query.documentType:"purchase";
+   if(!UUID.test(tenantId)||!UUID.test(shopId)||!["sale","purchase"].includes(documentType)){res.status(400).json({available:false,error:"Valid tenant, shop and document type are required."});return;}
+   await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},documentType==="sale"?"sales.create":"purchase.create",async()=>true);
+   const available=await checkCloudInvoiceScanAvailability(process.env.GEMINI_API_KEY);
+   res.setHeader("Cache-Control","no-store");res.json({available});
+  }catch(error){next(error);}
+ });
+ router.post("/tenants/:tenantId/shops/:shopId/invoices/scan",async(req,res,next)=>{
+  try{
+   const{tenantId,shopId}=req.params,documentType=typeof req.query.documentType==="string"?req.query.documentType:"purchase";
+   if(!UUID.test(tenantId)||!UUID.test(shopId)||!["sale","purchase"].includes(documentType)){res.status(400).json({error:"Valid tenant, shop and document type are required."});return;}
+   await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},documentType==="sale"?"sales.create":"purchase.create",async()=>true);
+   const input=validateCloudInvoiceScanInput(req.body);
+   const invoice=await parseCloudInvoice(input,process.env.GEMINI_API_KEY);
+   res.setHeader("Cache-Control","no-store");res.json({invoice});
+  }catch(error){
+   if(error instanceof CloudInvoiceScannerError){res.status(error.status).json({error:error.message});return;}
+   next(error);
+  }
+ });
  router.get("/tenants/:tenantId/shops/:shopId/invoices",async(req,res,next)=>{
   try{
    const{tenantId,shopId}=req.params,documentType=typeof req.query.documentType==="string"?req.query.documentType:"";

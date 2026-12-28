@@ -1,8 +1,9 @@
 import React,{useEffect,useState} from "react";
 import {AlertCircle,CheckCircle2,Plus,RefreshCw,Trash2} from "lucide-react";
-import {getJson,postJson} from "./cloudApi";
-type Item={id:string;name:string;baseUnit:string;purchasePrice:string;salePrice:string;gstRate:string;trackStock:boolean};
-type Party={id:string;name:string;partyType:string};
+import {getJson,postJson,cloudCsrfHeaders} from "./cloudApi";
+import InvoiceUploadModal, { type ParsedInvoiceData } from "../components/InvoiceUploadModal";
+type Item={id:string;name:string;baseUnit:string;purchasePrice:string;salePrice:string;gstRate:string;trackStock:boolean;hsn?:string};
+type Party={id:string;name:string;partyType:string;gstin?:string};
 type Godown={id:string;name:string;is_default:boolean};
 type Invoice={id:string;invoice_number:string;document_type:string;document_date:string;party_name_snapshot:string;total_amount:string;paid_amount:string;remaining_amount:string;status:string;points_earned?:string|null;points_redeemed?:string|null;points_discount?:string|null;applied_offer_name?:string|null;applied_offer_type?:string|null;applied_offer_discount?:string|null};
 type Line={itemId:string;quantity:string;unitPrice:string;discountAmount:string;gstRate:string};
@@ -20,17 +21,39 @@ export default function CloudInvoices({tenantId,shopId,canSale,canPurchase,canRe
  const [reversingPayment,setReversingPayment]=useState<PaymentHistoryItem|null>(null),[reversalAmount,setReversalAmount]=useState(""),[reversalDate,setReversalDate]=useState(today()),[reversalReason,setReversalReason]=useState("");
 
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[success,setSuccess]=useState("");
+ const [scanAvailable,setScanAvailable]=useState(false),[scanOpen,setScanOpen]=useState(false);
  const base="/api/v2/tenants/"+tenantId+"/shops/"+shopId;
  const refresh=async()=>{setBusy(true);setError("");try{const [i,p,g,v]=await Promise.all([getJson<{items:Item[]}>(base+"/items"),getJson<{items:Party[]}>(base+"/parties?type="+(documentType==="sale"?"customer":"supplier")),getJson<{items:Godown[]}>(base+"/godowns"),getJson<{items:Invoice[]}>(base+"/invoices?documentType="+documentType)]);setItems(i.items||[]);setParties(p.items||[]);setGodowns(g.items||[]);setInvoices(v.items||[]);if(!godownId&&g.items[0])setGodownId(g.items[0].id);if(!partyId&&p.items[0])setPartyId(p.items[0].id);}catch(e){setError(e instanceof Error?e.message:"Unable to load invoice workspace.");}finally{setBusy(false);}};
  useEffect(()=>{setPartyId("");setInvoices([]);void refresh();},[tenantId,shopId,documentType]);
+ useEffect(()=>{let active=true;setScanAvailable(false);if(!tenantId||!shopId)return()=>{active=false;};getJson<{available:boolean}>(base+"/invoices/scan-status?documentType="+documentType).then(r=>{if(active)setScanAvailable(r.available===true);}).catch(()=>{if(active)setScanAvailable(false);});return()=>{active=false;};},[tenantId,shopId,documentType]);
  const changeLine=(index:number,patch:Partial<Line>)=>setLines(old=>old.map((line,i)=>i===index?{...line,...patch}:line));
  const chooseItem=(index:number,id:string)=>{const item=items.find(x=>x.id===id);changeLine(index,{itemId:id,unitPrice:item?(documentType==="sale"?item.salePrice:item.purchasePrice):"0",gstRate:item?.gstRate??"0"});};
  const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");setSuccess("");try{const payload={documentType,invoiceNumber,invoiceDate,partyId,godownId,billingMode,notes,pointsToRedeem:documentType==="sale"?pointsToRedeem:"0",lines:lines.map(line=>({...line,gstRate:billingMode==="non_gst"?"0":line.gstRate})),payments:paymentAmount&&Number(paymentAmount)>0?[{amount:paymentAmount,paymentMode,referenceNumber:"",notes:""}]:[]};const result=await postJson<{invoice:{invoiceNumber:string;totalAmount:string;remainingAmount:string;pointsEarned?:string;pointsRedeemed?:string;pointsDiscount?:string}}>(base+"/invoices",payload);setSuccess("Invoice "+result.invoice.invoiceNumber+" posted successfully. Total ₹"+result.invoice.totalAmount+" · Balance ₹"+result.invoice.remainingAmount+(Number(result.invoice.pointsEarned??0)>0?" · Loyalty earned "+result.invoice.pointsEarned+" points":"")+(Number(result.invoice.pointsRedeemed??0)>0?" · Redeemed "+result.invoice.pointsRedeemed+" points (₹"+result.invoice.pointsDiscount+")":""));setInvoiceNumber((documentType==="sale"?"SALE-":"PUR-")+Date.now().toString().slice(-7));setLines([newLine()]);setPaymentAmount("");setPointsToRedeem("0");setNotes("");await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to post invoice.");}finally{setBusy(false);}};
+
+ const applyScannedInvoice=(data:ParsedInvoiceData)=>{
+  const clean=(value:string)=>value.trim().toLowerCase();
+  const partyType=documentType==="sale"?"customer":"supplier";
+  const matchedParty=parties.find(p=>(p.partyType===partyType||p.partyType==="both")&&(
+   (data.supplierGstin&&p.gstin&&p.gstin.trim().toUpperCase()===data.supplierGstin.trim().toUpperCase())||
+   (data.supplierName&&clean(p.name).includes(clean(data.supplierName)))||
+   (data.supplierName&&clean(data.supplierName).includes(clean(p.name))
+  ));
+  setPartyId(matchedParty?.id??"");
+  if(data.invoiceNumber)setInvoiceNumber(data.invoiceNumber);
+  if(data.invoiceDate)setInvoiceDate(data.invoiceDate);
+  setLines((data.items||[]).map(extracted=>{
+   const name=clean(extracted.name||"");
+   const match=items.find(item=>clean(item.name)===name||clean(item.name).includes(name)||name.includes(clean(item.name))||(extracted.hsn&&item.hsn===extracted.hsn));
+   return {itemId:match?.id??"",quantity:String(extracted.quantity||1),unitPrice:String(extracted.rate||0),discountAmount:String(extracted.discount||0),gstRate:String(extracted.gstRate??match?.gstRate??"0")};
+  }));
+  setBillingMode("gst");
+  setSuccess("Smart Scan details loaded into the draft. Verify the party, every product and all amounts before posting.");
+ };
  const switchType=(value:"sale"|"purchase")=>{setDocumentType(value);setInvoiceNumber((value==="sale"?"SALE-":"PUR-")+Date.now().toString().slice(-7));setLines([newLine()]);setPaymentAmount("");};
  const loadPaymentHistory=async(invoice:Invoice)=>{setBusy(true);setError("");setPaymentHistoryInvoice(null);setPaymentHistory([]);setReversingPayment(null);setReversingPayment(null);try{const result=await getJson<{items:PaymentHistoryItem[]}>(base+"/invoices/"+invoice.id+"/payments");setPaymentHistory(result.items||[]);setPaymentHistoryInvoice(invoice);}catch(e){setError(e instanceof Error?e.message:"Unable to load payment history.");}finally{setBusy(false);}};
  const submitReversal=async(e:React.FormEvent)=>{e.preventDefault();if(!reversingPayment)return;setBusy(true);setError("");setSuccess("");try{const result=await postJson<{reversal:{remainingPaymentAmount:string;unappliedAmount:string}}>(base+"/payments/"+reversingPayment.id+"/reversals",{reversalDate,amount:reversalAmount,reason:reversalReason});setSuccess("Payment reversal posted. Remaining payment balance ₹"+result.reversal.remainingPaymentAmount+". Unapplied reversal ₹"+result.reversal.unappliedAmount+".");setReversingPayment(null);setReversalAmount("");setReversalReason("");await refresh();if(paymentHistoryInvoice)await loadPaymentHistory(paymentHistoryInvoice);}catch(e){setError(e instanceof Error?e.message:"Unable to reverse payment.");}finally{setBusy(false);}};
  const submitSettlement=async(e:React.FormEvent)=>{e.preventDefault();if(!payingInvoice)return;setBusy(true);setError("");setSuccess("");try{const result=await postJson<{payment:{remainingAmount:string;status:string}}>(base+"/invoices/"+payingInvoice.id+"/payments",{paymentDate:settlementDate,amount:settlementAmount,paymentMode:settlementMode,referenceNumber:settlementReference,notes:""});setSuccess("Payment posted successfully. Outstanding balance ₹"+result.payment.remainingAmount+".");setPayingInvoice(null);setSettlementAmount("");setSettlementReference("");await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to post payment.");}finally{setBusy(false);}};
- return <div className="co-wrap co-invoices"><div className="co-heading"><div><h2>Sales & Purchase Invoices</h2><p>Post invoices with GST, stock movements, party ledger and payment allocations.</p></div><button className="cw-ghost" onClick={refresh} disabled={busy}><RefreshCw size={14}/> Refresh</button></div>
+ return <div className="co-wrap co-invoices"><InvoiceUploadModal isOpen={scanOpen} onClose={()=>setScanOpen(false)} onInvoiceParsed={applyScannedInvoice} onQuotaExceeded={()=>setScanAvailable(false)} existingParties={parties.map(p=>({...p,type:p.partyType,gstin:p.gstin||""})) as any} existingItems={items as any} txType={documentType} cloudMode parseEndpoint={base+"/invoices/scan?documentType="+documentType} requestHeaders={cloudCsrfHeaders} maxFileSizeMB={2.6}/><div className="co-heading"><div><h2>Sales & Purchase Invoices</h2><p>Post invoices with GST, stock movements, party ledger and payment allocations.</p></div><div className="cw-actions">{scanAvailable&&<button type="button" className="cw-primary cw-compact" onClick={()=>setScanOpen(true)}>Smart Scan</button>}<button className="cw-ghost" onClick={refresh} disabled={busy}><RefreshCw size={14}/> Refresh</button></div></div>
  {error&&<div className="cw-error"><AlertCircle size={15}/>{error}</div>}{success&&<div className="cw-success"><CheckCircle2 size={15}/>{success}</div>}
  {(documentType==="sale"?canSale:canPurchase)?<form className="co-form" onSubmit={submit}><div className="co-grid">
  <label className="co-field">Document type<select value={documentType} onChange={e=>switchType(e.target.value as "sale"|"purchase")}>{canSale&&<option value="sale">Sales invoice</option>}{canPurchase&&<option value="purchase">Purchase invoice</option>}</select></label>
