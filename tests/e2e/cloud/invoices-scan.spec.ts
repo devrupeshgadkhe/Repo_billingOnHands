@@ -8,6 +8,8 @@ const godownId = "55555555-5555-4555-8555-555555555555";
 
 test("Cloud Smart Scan reuses Offline review and populates invoice draft without auto-posting", async ({ page }) => {
   let scanRequests = 0;
+  let partyCreates = 0;
+  let itemCreates = 0;
   let invoicePosts = 0;
   await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "smart-scan-e2e-csrf" } }));
   await page.route("**/api/context/tenants", route => route.fulfill({
@@ -25,14 +27,31 @@ test("Cloud Smart Scan reuses Offline review and populates invoice draft without
       subscriptionStatus: "active", eligibleForCloudSync: true, migrationStatus: "ready",
       expiresAt: null, initialMigratedAt: null, latestSeq: 1, lastBootstrapAt: null
     } });
-    if (path.endsWith("/items") && method === "GET") return route.fulfill({ json: { items: [{
-      id: itemId, name: "Sample Item", sku: "E2E-ITEM", hsn: "1234", category: "General",
-      brand: null, baseUnit: "pcs", purchasePrice: "90.00", salePrice: "120.00",
-      gstRate: "5", minStockAlert: "0", trackStock: true
-    }] } });
-    if (path.endsWith("/parties") && method === "GET") return route.fulfill({ json: { items: [{
-      id: partyId, name: "E2E Supplier", partyType: "supplier", gstin: "27ABCDE1234F1Z5"
-    }] } });
+    if (path.endsWith("/items") && method === "GET") return route.fulfill({ json: { items: [] } });
+    if (path.endsWith("/parties") && method === "GET") return route.fulfill({ json: { items: [] } });
+    if (path.endsWith("/parties") && method === "POST") {
+      partyCreates++;
+      const body = route.request().postDataJSON();
+      expect(body.partyType).toBe("supplier");
+      expect(body.name).toBe("E2E Supplier");
+      expect(body.gstin).toBe("27ABCDE1234F1Z5");
+      return route.fulfill({ status: 201, json: { party: {
+        id: partyId, name: body.name, partyType: body.partyType, gstin: body.gstin
+      } } });
+    }
+    if (path.endsWith("/items") && method === "POST") {
+      itemCreates++;
+      const body = route.request().postDataJSON();
+      expect(body.name).toBe("Sample Item");
+      expect(body.hsn).toBe("1234");
+      expect(body.purchasePrice).toBe("100");
+      expect(body.trackStock).toBe(true);
+      return route.fulfill({ status: 201, json: { item: {
+        id: itemId, name: body.name, hsn: body.hsn, baseUnit: body.baseUnit,
+        purchasePrice: body.purchasePrice, salePrice: body.salePrice,
+        gstRate: body.gstRate, trackStock: body.trackStock
+      } } });
+    }
     if (path.endsWith("/godowns")) return route.fulfill({ json: { items: [{ id: godownId, name: "Main Store", is_default: true }] } });
     if (path.endsWith("/invoices/scan-status")) return route.fulfill({ json: { available: true } });
     if (path.endsWith("/invoices/scan") && method === "POST") {
@@ -77,5 +96,7 @@ test("Cloud Smart Scan reuses Offline review and populates invoice draft without
   await expect(page.locator(".co-line select").first()).toHaveValue(itemId);
   await expect(page.locator(".co-line input").nth(0)).toHaveValue("2");
   expect(scanRequests).toBe(1);
+  expect(partyCreates).toBe(1);
+  expect(itemCreates).toBe(1);
   expect(invoicePosts).toBe(0);
 });
