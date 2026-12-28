@@ -2,9 +2,11 @@ import React,{useEffect,useMemo,useState} from "react";
 import {AlertTriangle,ArrowRight,CalendarDays,FileText,Lock,Package,RefreshCw,ShoppingBag,TrendingUp,Truck,Unlock,Wallet} from "lucide-react";
 import {getJson} from "./cloudApi";
 
-type Props={tenantId:string;shopId:string;shopName:string;onNavigate:(tab:any)=>void};
+type Menu={id:string;label:string;icon:React.ElementType};
+type Props={tenantId:string;shopId:string;shopName:string;onNavigate:(tab:any)=>void;menus:Menu[]};
 type Product={id:string;name:string;brand?:string;volume_ml?:number;bottles_per_case?:number;purchase_price?:string;sale_price?:string};
 type Summary={
+ partySales:Array<{party_id:string;party_name:string;invoice_count:number;sales_total:string;outstanding_total:string}>;
  purchases:Array<{receipt_date:string;receipt_count:number;grand_total:string}>;
  counterSales:Array<{business_date:string;sale_count:number;cash_total:string;upi_total:string;card_total:string;other_total:string;grand_total:string}>;
  wholesaleSales:Array<{document_date:string;invoice_number:string;party_name:string;total_amount:string}>;
@@ -16,7 +18,7 @@ type Summary={
 const iso=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
 const money=(v:unknown)=>"₹"+Number(v||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 const n=(v:unknown)=>Number(v||0);
-export default function CloudLiquorDashboard({tenantId,shopId,shopName,onNavigate}:Props){
+export default function CloudLiquorDashboard({tenantId,shopId,shopName,onNavigate,menus}:Props){
  const [summary,setSummary]=useState<Summary|null>(null),[products,setProducts]=useState<Product[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState("");
  const today=iso(new Date());
@@ -73,7 +75,7 @@ export default function CloudLiquorDashboard({tenantId,shopId,shopName,onNavigat
    </section>
   </div>
   <section className="cw-panel cw-liquor-shortcuts"><header><div><h3>Liquor Shop Menus</h3><p>Open the operational menu you need</p></div></header><div>
-   {[["products","Product Master",Package],["parties","Suppliers & Parties",Wallet],["purchases","Purchase Entry & Bills",Truck],["stock","Stock Management",Package],["ratecards","Wholesale Rate Cards",FileText],["wholesale","Wholesale Sales",FileText],["counter","Counter Sales & Bills",ShoppingBag],["stockevents","Stock Adjustments",AlertTriangle],["returns","Sales / Purchase Returns",FileText],["closing","Daily Closing",Lock],["reports","Liquor Reports",TrendingUp],["taxsettings","Tax Settings",CalendarDays]].map(([id,label,Icon])=>{const I=Icon as React.ElementType;return <button key={id as string} onClick={()=>onNavigate(id)}><I size={16}/>{label}<ArrowRight size={13}/></button>;})}
+   {menus.filter(menu=>menu.id!=="overview").map(menu=>{const I=menu.icon;return <button key={menu.id} onClick={()=>onNavigate(menu.id)}><I size={16}/>{menu.label}<ArrowRight size={13}/></button>;})}
   </div></section>
  </div>;
 }
