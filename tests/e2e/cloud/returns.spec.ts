@@ -14,7 +14,7 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
   await page.route("**/api/context/tenants/" + tenantId + "/shops", route => route.fulfill({
     json: { shops: [{ shop_id: shopId, shop_name: "E2E Wine Shop", shop_code: "E2E-WINE", business_type: "wine_shop", operation_mode: "both", currency_code: "INR", shop_role: "shop_owner" }] }
   }));
-  const state: { postedPurchase: any; postedPurchaseReturn: any; postedCounterReturn: any } = { postedPurchase: null, postedPurchaseReturn: null, postedCounterReturn: null };
+  const state: { postedPurchase: any; postedPurchaseReturn: any; postedCounterSale: any; postedCounterReturn: any; postedClosing: any } = { postedPurchase: null, postedPurchaseReturn: null, postedCounterSale: null, postedCounterReturn: null, postedClosing: null };
   await page.route("**/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/**", async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -38,6 +38,25 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
     if (path.endsWith("/godowns")) return route.fulfill({ json: { items: [{ id: "66666666-6666-4666-8666-666666666666", name: "Main Store", is_default: true }] } });
     if (path.endsWith("/parties")) return route.fulfill({ json: { items: [{ id: "77777777-7777-4777-8777-777777777777", name: "E2E Customer", partyType: "customer" }, { id: "99999999-9999-4999-8999-999999999998", name: "E2E Supplier", partyType: "supplier" }] } });
     if (path.endsWith("/stock")) return route.fulfill({ json: { items: [] } });
+    if (path.endsWith("/liquor/counter-sales") && method === "POST") {
+      state.postedCounterSale = route.request().postDataJSON();
+      return route.fulfill({ status: 201, json: { sale: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", saleNumber: "E2E-COUNTER-001", grandTotal: "105.00", cashTotal: "0.00", upiTotal: "105.00", cardTotal: "0.00", status: "posted" } } });
+    }
+    if (path.endsWith("/liquor/closings") && method === "POST") {
+      state.postedClosing = route.request().postDataJSON();
+      return route.fulfill({ status: 201, json: { closing: { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", businessDate: state.postedClosing.businessDate, shiftName: state.postedClosing.shiftName, status: "finalized", calculatedClosingValue: "5500.00", physicalClosingValue: "5500.00", varianceValue: "0.00", cashTotal: "0.00", upiTotal: "105.00", cardTotal: "0.00" } } });
+    }
+    if (path.endsWith("/liquor/reports/summary") && method === "GET") {
+      return route.fulfill({ json: {
+        purchases: [{ receipt_date: "2026-12-28", grand_total: "1260.00" }],
+        counterSales: [{ business_date: "2026-12-28", grand_total: "105.00" }],
+        wholesaleSales: [], returns: [{ document_type: "sale_return", total_amount: "105.00" }],
+        partySales: [], stock: [{ stock_bottles: "11.000", stock_value: "5500.00" }],
+        closings: [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", business_date: "2026-12-28", shift_name: "DAY", status: "finalized", variance_value: "0.00" }],
+        taxComponents: [], monthly: [],
+        profitAndLoss: { sales_revenue: "0.00", cost_of_goods_sold: "0.00", breakage_expense: "0.00", gross_profit: "0.00", net_after_breakage: "0.00" }
+      } });
+    }
     if (path.endsWith("/liquor/purchases") && method === "POST") {
       state.postedPurchase = route.request().postDataJSON();
       return route.fulfill({ status: 201, json: { receipt: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", receiptNumber: "E2E-PUR-001", lineTaxTotal: "60.00", embeddedTaxTotal: "0.00", separatelyCollectedTaxTotal: "60.00", lineTcsTotal: "0.00", grandTotal: "1260.00", status: "posted" } } });
@@ -286,4 +305,42 @@ test("Cloud Digital Munimji supports voice typing, shop-scoped commands and Offl
   await expect(page.getByText("Reserve Whisky चे 12 बाटल्या उपलब्ध आहेत.")).toBeVisible();
   await expect(page.getByText("उपलब्ध साठा")).toBeVisible();
   await expect(page.getByText("12.000 BTL")).toBeVisible();
+});
+
+
+test("Cloud Wine Shop browser journey posts counter sale, counter return, daily close and reconciled report", async ({ page }) => {
+  const state = await mockCloudApi(page);
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
+
+  await page.getByRole("navigation").getByRole("button", { name: "Counter Sales" }).click();
+  await page.locator(".co-line select").first().selectOption(productId);
+  await page.getByLabel("Bottle quantity").fill("1");
+  await page.getByLabel("Rate per bottle").fill("105");
+  await page.getByLabel("Payment mode").selectOption("upi");
+  await page.getByRole("button", { name: "Post Counter Sales" }).click();
+  await expect(page.getByText("Counter sale posted.")).toBeVisible();
+  expect(state.postedCounterSale?.lines?.[0]?.paymentMode).toBe("upi");
+
+  await page.getByRole("navigation").getByRole("button", { name: "Returns" }).click();
+  await page.getByLabel("Original wholesale invoice / counter receipt").selectOption("counter_sale:cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+  await page.getByLabel("Refund settlement").selectOption("upi");
+  await page.getByLabel("Return qty").fill("1");
+  await page.getByLabel("Reason (minimum 5 characters)").fill("Customer returned sealed bottle");
+  await page.getByRole("button", { name: "Post return document" }).click();
+  await expect(page.getByText("Counter sale return posted; stock and original tax snapshot updated.")).toBeVisible();
+  expect(state.postedCounterReturn?.settlementMode).toBe("upi");
+
+  await page.getByRole("navigation").getByRole("button", { name: "Daily Closing" }).click();
+  await page.locator(".co-qty").first().fill("11");
+  await page.getByRole("button", { name: "Finalize daily close" }).click();
+  await expect(page.getByText(/Daily closing finalized/)).toBeVisible();
+  expect(state.postedClosing?.physicalCounts?.[0]?.physicalBottles).toBe("11");
+
+  await page.getByRole("navigation").getByRole("button", { name: "Reports" }).click();
+  await page.getByRole("button", { name: "Run report" }).click();
+  await expect(page.getByRole("heading", { name: "Business reports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Daily closings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Profit and loss" })).toBeVisible();
+  await expect(page.getByText("5500.00")).toBeVisible();
 });
