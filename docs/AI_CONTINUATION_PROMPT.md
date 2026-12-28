@@ -120,3 +120,13 @@ Keep the previously audited Wine Shop sales-tax parity task as the next separate
 - Updated the smoke test to read the exact `safetyBackup.fileName` returned by `POST /api/db/restore`, validate the filename stays inside the app-data backup directory, and assert that snapshot contains the original pre-restore business and stock state. It no longer assumes there can be only one backup file.
 - Cloud Frontend Validation run 52233067683 for commit 449d1c2: SUCCESS. Windows Electron run 52233067653: still IN PROGRESS at the last check; installer packaging was running and the Electron smoke step had not started. Do not claim Windows Electron success until this run completes.
 - No application restore code, customer data, database schema, secrets, Gemini key, or production deployment was changed in this test-only correction. Preserve Gemini API key in its existing location/format; future multi-key support remains a separate requirement.
+
+
+## 2026-12-28 — Cloud Liquor Purchase Tax + Purchase Return Tax Reversal (implementation in CI)
+
+- User directed this as the immediate next task; implementation is on canonical `main` only.
+- Added purchase tax helper/tests (`8c8ef9b`, `b570627`, corrected expectation `6338a59`), secure purchase-tax rules endpoint and server-side selection validation (`aaffd98`, `bab601e`), immutable line/receipt snapshots (`873ee99`), purchase-return tax proration from original snapshots (`ca2562b`), non-creditable tax in landed cost (`cb38c9e`), Cloud purchase tax controls/return summary (`4d626ca`, `e3f29ba`, `9f481be`), and tax report coverage (`e43e397`, `239878d`).
+- Added migration `031_liquor_purchase_tax_snapshots.sql`, schema test `020_liquor_purchase_tax_snapshots.sql`, and CI wiring (`4a19f61`, `635528a`, `8635f33`).
+- Supabase project `eopbuxayflecxeusvhyi`: migration `liquor_purchase_tax_snapshots` applied successfully; repository migration history entry `031_liquor_purchase_tax_snapshots.sql` registered. Read-only schema inspection confirmed all new columns/defaults/constraints. No customer transaction or stock/ledger rows were written.
+- Latest observed main HEAD `239878dd6ff832d6e437ac9c23fa3df943e1f104`. Cloud Frontend Validation `52235147016` in progress at TypeScript validation; Cloud PostgreSQL Integration `52235146982` in progress; Windows Electron `52235146937` pending. Do not claim final verification until all three finish.
+- Vercel production deployment for this HEAD not yet verified. No manual production promotion or secret change was performed.
