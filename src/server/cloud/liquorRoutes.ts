@@ -1295,8 +1295,8 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Daily closing contains unsupported properties."});return;}
       const businessDate=typeof body.businessDate==="string"?body.businessDate:"";
       if(!isValidLiquorDate(businessDate)){res.status(400).json({error:"Business date is invalid."});return;}
-      const shiftName=typeof body.shiftName==="string"?body.shiftName.trim():"DAY";
-      if(!shiftName||shiftName.length>60||!UUID.test(String(body.godownId??""))){res.status(400).json({error:"Shift name and stock location are required."});return;}
+      const shiftName="FULL_DAY";
+      if(!UUID.test(String(body.godownId??""))){res.status(400).json({error:"A valid stock location is required."});return;}
       const notes=typeof body.notes==="string"?body.notes.trim():"";
       if(notes.length>2000){res.status(400).json({error:"Closing notes are too long."});return;}
       if(!Array.isArray(body.physicalCounts)||body.physicalCounts.length>500){res.status(400).json({error:"Physical counts must be an array of at most 500 products."});return;}
@@ -1355,8 +1355,8 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           return{itemId:String(row.item_id),opening,received,wholesale,counter,returnsIn,returnsOut,breakage,adjustment,calculated,physical,variance:physical===null?null:Number((physical-calculated).toFixed(3)),unitCost:Number(row.unit_cost)};
         });
         const counterTotals=await client.query<{cash_total:string;upi_total:string;card_total:string}>(
-          "SELECT COALESCE(sum(cash_total),0)::text AS cash_total,COALESCE(sum(upi_total),0)::text AS upi_total,COALESCE(sum(card_total),0)::text AS card_total FROM public.liquor_counter_sales WHERE tenant_id=$1 AND shop_id=$2 AND business_date=$3 AND shift_name=$4 AND status='posted'",
-          [tenantId,shopId,businessDate,shiftName]);
+          "SELECT COALESCE(sum(cash_total),0)::text AS cash_total,COALESCE(sum(upi_total),0)::text AS upi_total,COALESCE(sum(card_total),0)::text AS card_total FROM public.liquor_counter_sales WHERE tenant_id=$1 AND shop_id=$2 AND business_date=$3 AND status='posted'",
+          [tenantId,shopId,businessDate]);
         const cash=Number(counterTotals.rows[0]?.cash_total??0),upi=Number(counterTotals.rows[0]?.upi_total??0),card=Number(counterTotals.rows[0]?.card_total??0);
         const openingValue=lines.reduce((s,x)=>s+x.opening*x.unitCost,0);
         const calculatedValue=lines.reduce((s,x)=>s+x.calculated*x.unitCost,0);
