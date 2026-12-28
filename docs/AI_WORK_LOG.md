@@ -613,3 +613,13 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Verification: Cloud Frontend Validation run `52124514610` for commit `4cc8786` completed SUCCESS. Vercel production deployment for `4cc8786` (`dpl_5dq5pUqCWF9mLK8KzUJnBEMMENmu`) was still BUILDING at the last check; do not ask the user to test the new UI until it is READY and the production alias is assigned. Windows Electron workflow `52124514624` was still pending at the last check.
 - Confirmed remaining parity gap: local Liquor Purchase already uses Gemini Smart Scan through `InvoiceUploadModal` (photo/PDF, review-before-apply, supplier/invoice/date/product/quantity/rate/discount extraction and tax/product review warnings). Cloud `CloudOperations` Purchase Inward has no Smart Scan control and Cloud API has no corresponding AI parse route. Cloud Wine Shop purchase line/API schema also currently lacks line-level discount support; do not add a scanner button that silently drops extracted discount/tax details. Restore the existing Smart Scan review flow and required field parity before claiming it complete. Do not change the original customer workflow or auto-post scanned bills.
 - No production database schema/data, customer records, credentials or secrets were changed in this batch.
+
+
+## 2026-12-28 — Owner Tax Settings UI validation and deployment refresh
+
+- Refreshed current `main`: `2b5919e5c23acd8172ddc460bbfeb749b362751f` (automated v1.1.333 release bump).
+- Cloud Frontend Validation run `52218188400` for `54a505900a62e54ba7ecfd4d94f256618e980d44`: SUCCESS.
+- Windows Electron run `52218188435` for the same source: SUCCESS.
+- Current main Vercel production deployment `dpl_HBc27MzEwQoVVAzJVsh51rRXrdHC` (source SHA `2b5919e5c23acd8172ddc460bbfeb749b362751f`) is READY. The older direct deployment for `54a5059` was CANCELED as superseded; latest main is deployed.
+- Rechecked sale-posting gap: Cloud Counter Sale and Wholesale Sale still do not use the persisted configurable tax rules. Counter has no line tax snapshot; Wholesale stores zero tax and posts untaxed totals. The tax engine and settings API exist, but sale posting and downstream reconciliation remain unimplemented.
+- No application code or production data/schema changed in this verification pass.
