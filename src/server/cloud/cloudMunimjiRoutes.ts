@@ -32,16 +32,16 @@ type GenerateReply = (args: {
   text: string;
   history: Array<{ sender: "user" | "munimji"; text: string }>;
   context: CloudMunimjiContext;
-}) => Promise<{ intent: string; replyText: string; displayCards: Array<{ type: string; title: string; data: unknown }> }>;
+}) => Promise<{ intent: string; replyText: string; displayCards: Array<{ type: string; title: string; data: unknown }>; actionPayload?: { action: "NAVIGATE"; targetTab: string } | null }>;
 
 const CLOUD_READ_ONLY_OVERRIDE = `
 
 CLOUD DEPLOYMENT SAFETY OVERRIDE (higher priority than any Offline database-commit instruction above):
-This request is running in the multi-tenant Cloud workspace, not the Offline Electron app. The Offline app's action executor and local JSON database are unavailable and MUST NOT be invoked or simulated. You are strictly READ-ONLY. Never populate actionPayload, never claim a database write occurred, and never request or emit executable CRUD instructions. For create/update/delete/post/return/close/transfer/payment commands, explain the relevant authorized Cloud screen and require the user to complete its normal validated workflow and confirmation. Use only facts present in the supplied Cloud shop context. The context is limited to this one authenticated shop. Do not infer or reveal any other tenant, shop, employee, or account data. Preserve the Offline Munimji language detection, respectful Marathi/Hindi/English tone, business understanding, and response card conventions. Return JSON with intent, replyText, displayCards only.
+This request is running in the multi-tenant Cloud workspace, not the Offline Electron app. The Offline app's action executor and local JSON database are unavailable and MUST NOT be invoked or simulated. You are strictly READ-ONLY for business data. You may populate actionPayload ONLY for safe navigation with exactly { action: "NAVIGATE", targetTab: "<Cloud tab id>" }. Never populate create/update/delete/post/return/close/transfer/payment actions, never claim a database write occurred, and never emit executable CRUD instructions. For create/update/delete/post/return/close/transfer/payment commands, explain the relevant authorized Cloud screen and require the user to complete its normal validated workflow and confirmation. Use only facts present in the supplied Cloud shop context. The context is limited to this one authenticated shop. Do not infer or reveal any other tenant, shop, employee, or account data. Preserve the Offline Munimji language detection, respectful Marathi/Hindi/English tone, business understanding, and response card conventions. Return JSON with intent, replyText, displayCards only.
 `;
 
 
-function parseResponse(raw: string, fallbackText: string) {
+export function parseCloudMunimjiResponse(raw: string, fallbackText: string) {
   let value: unknown;
   try { value = JSON.parse(raw.trim()); }
   catch {
@@ -66,7 +66,14 @@ function parseResponse(raw: string, fallbackText: string) {
     } catch { return []; }
     return [{ type: item.type, title: item.title.trim().slice(0, 120), data }];
   }) : [];
-  return { intent, replyText: replyText || fallbackText, displayCards: cards };
+  const navigationTargets = new Set(["overview","products","parties","stock","invoices","transactions","purchases","ratecards","wholesale","counter","stockevents","returns","closing","reports","taxsettings","restaurant","service","staff","quotations","challans","offers"]);
+  const action = parsed.actionPayload && typeof parsed.actionPayload === "object" && !Array.isArray(parsed.actionPayload)
+    ? parsed.actionPayload as Record<string, unknown> : null;
+  const actionPayload = intent === "NAVIGATE" && action?.action === "NAVIGATE" &&
+    typeof action.targetTab === "string" && navigationTargets.has(action.targetTab)
+      ? { action: "NAVIGATE" as const, targetTab: action.targetTab }
+      : null;
+  return { intent, replyText: replyText || fallbackText, displayCards: cards, actionPayload };
 }
 
 export const generateCloudMunimjiReply: GenerateReply = async ({ apiKey, language, text, history, context }) => {
@@ -83,7 +90,7 @@ export const generateCloudMunimjiReply: GenerateReply = async ({ apiKey, languag
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
     }
   });
-  return parseResponse(response.text || "{}", "मालक, कृपया पुन्हा सांगा. / Please try again.");
+  return parseCloudMunimjiResponse(response.text || "{}", "मालक, कृपया पुन्हा सांगा. / Please try again.");
 };
 
 export function createCloudMunimjiRouter(
@@ -244,7 +251,7 @@ export function createCloudMunimjiRouter(
         userTranscript: text,
         replyText: result.replyText,
         displayCards: result.displayCards,
-        actionPayload: null
+        actionPayload: result.actionPayload ?? null
       });
     } catch (error) {
       next(error);
