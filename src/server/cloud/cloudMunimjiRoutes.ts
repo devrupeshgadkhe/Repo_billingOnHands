@@ -4,6 +4,7 @@ import { MUNIMJI_SYSTEM_INSTRUCTION } from "../../services/munimjiSystemPrompt.j
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
+import { hasShopCapability } from "./shopAuthorization.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LANGUAGES = new Set(["mr", "hi", "en"]);
@@ -15,6 +16,12 @@ type CloudMunimjiContext = {
   shop: { name: string; businessType: string; timezone: string };
   products: Array<{ name: string; brand: string | null; unit: string; salePrice: string; purchasePrice: string; stock: string; volumeMl: number | null; bottlesPerCase: number | null }>;
   productCount: number;
+  liquor?: {
+    recentPurchases?: Array<{ date: string; receiptNumber: string; supplier: string; total: string }>;
+    recentCounterSales?: Array<{ date: string; saleNumber: string; shift: string; total: string; cash: string; upi: string; card: string }>;
+    dailyClosings?: Array<{ date: string; shift: string; status: string; calculated: string; physical: string; variance: string }>;
+    partyBalances?: Array<{ name: string; phone: string | null; balance: string }>;
+  };
 };
 
 type GenerateReply = (args: {
@@ -145,7 +152,7 @@ export function createCloudMunimjiRouter(
               [tenantId, shopId]
             )
           ]);
-          return {
+          const context: CloudMunimjiContext = {
             shop: { name: shop.name, businessType: shop.business_type, timezone: shop.timezone },
             productCount: Number(count.rows[0]?.total ?? 0),
             products: products.rows.map(item => ({
@@ -154,6 +161,48 @@ export function createCloudMunimjiRouter(
               stock: item.stock, volumeMl: item.volume_ml, bottlesPerCase: item.bottles_per_case
             }))
           };
+
+          if (shop.business_type === "wine_shop" || shop.business_type === "liquor_shop") {
+            const member = await client.query<{ role: string; permissions: unknown }>(
+              "SELECT role,permissions FROM public.shop_memberships WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3 AND status='active' LIMIT 1",
+              [tenantId, shopId, String(res.locals.cloudUserId)]
+            );
+            const role = member.rows[0]?.role;
+            const permissions = member.rows[0]?.permissions;
+            const canReadParty = hasShopCapability(role, permissions, "party.read");
+            const canReadFinance = hasShopCapability(role, permissions, "reports.financial.read");
+            const canReadOperations = hasShopCapability(role, permissions, "reports.operational.read");
+
+            const [purchases, sales, closings, parties] = await Promise.all([
+              canReadOperations ? client.query<{ receipt_date: string; receipt_number: string; supplier: string; total: string }>(
+                "SELECT receipt_date::text,receipt_number,supplier_name_snapshot AS supplier,grand_total::text AS total FROM public.liquor_purchase_receipts WHERE tenant_id=$1 AND shop_id=$2 AND status='posted' ORDER BY receipt_date DESC,created_at DESC LIMIT 8",
+                [tenantId, shopId]
+              ) : Promise.resolve({ rows: [] as Array<{ receipt_date: string; receipt_number: string; supplier: string; total: string }> }),
+              canReadOperations ? client.query<{ business_date: string; sale_number: string; shift_name: string; grand_total: string; cash_total: string; upi_total: string; card_total: string }>(
+                "SELECT business_date::text,sale_number,shift_name,grand_total::text,cash_total::text,upi_total::text,card_total::text FROM public.liquor_counter_sales WHERE tenant_id=$1 AND shop_id=$2 AND status='posted' ORDER BY business_date DESC,created_at DESC LIMIT 8",
+                [tenantId, shopId]
+              ) : Promise.resolve({ rows: [] as Array<{ business_date: string; sale_number: string; shift_name: string; grand_total: string; cash_total: string; upi_total: string; card_total: string }> }),
+              canReadOperations ? client.query<{ business_date: string; shift_name: string; status: string; calculated_closing_value: string; physical_closing_value: string; variance_value: string }>(
+                "SELECT business_date::text,shift_name,status,calculated_closing_value::text,physical_closing_value::text,variance_value::text FROM public.liquor_daily_closings WHERE tenant_id=$1 AND shop_id=$2 ORDER BY business_date DESC,finalized_at DESC NULLS LAST LIMIT 8",
+                [tenantId, shopId]
+              ) : Promise.resolve({ rows: [] as Array<{ business_date: string; shift_name: string; status: string; calculated_closing_value: string; physical_closing_value: string; variance_value: string }> }),
+              canReadParty && canReadFinance ? client.query<{ name: string; phone: string | null; balance: string }>(
+                "SELECT p.name,p.phone,COALESCE(sum(e.signed_amount),0)::numeric(18,2)::text AS balance FROM public.parties p LEFT JOIN public.party_ledger_entries e ON e.tenant_id=p.tenant_id AND e.shop_id=p.shop_id AND e.party_id=p.id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.is_active=true GROUP BY p.id,p.name,p.phone HAVING COALESCE(sum(e.signed_amount),0)<>0 ORDER BY abs(COALESCE(sum(e.signed_amount),0)) DESC LIMIT 20",
+                [tenantId, shopId]
+              ) : Promise.resolve({ rows: [] as Array<{ name: string; phone: string | null; balance: string }> })
+            ]);
+            context.liquor = {
+              ...(canReadOperations ? {
+                recentPurchases: purchases.rows.map(row => ({ date: row.receipt_date, receiptNumber: row.receipt_number, supplier: row.supplier, total: row.total })),
+                recentCounterSales: sales.rows.map(row => ({ date: row.business_date, saleNumber: row.sale_number, shift: row.shift_name, total: row.grand_total, cash: row.cash_total, upi: row.upi_total, card: row.card_total })),
+                dailyClosings: closings.rows.map(row => ({ date: row.business_date, shift: row.shift_name, status: row.status, calculated: row.calculated_closing_value, physical: row.physical_closing_value, variance: row.variance_value }))
+              } : {}),
+              ...(canReadParty && canReadFinance ? {
+                partyBalances: parties.rows.map(row => ({ name: row.name, phone: row.phone, balance: row.balance }))
+              } : {})
+            };
+          }
+          return context;
         }
       );
 
