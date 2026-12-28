@@ -46,7 +46,7 @@ export default function CloudOperations({tenantId,shop,tab,onChanged,canSale,can
    const scanDate=/^\d{4}-\d{2}-\d{2}$/.test(invoice.invoiceDate||"")?invoice.invoiceDate:businessDate;
    const productType=String(matched?.productCategory||matched?.product_category||"liquor").trim().toLowerCase();
    const detectedRate=Number(item.gstRate)||0;
-   const exactRules=purchaseTaxRules.filter(rule=>rule.kind==="gst"&&Number(rule.ratePercent)===detectedRate&&scanDate>=rule.effectiveFrom&&(!rule.effectiveTo||scanDate<=rule.effectiveTo)&&(!rule.productTypes?.length||rule.productTypes.some((type:string)=>type.trim().toLowerCase()===productType)));
+   const exactRules=purchaseTaxRules.filter(rule=>detectedRate>0&&rule.kind==="gst"&&Number(rule.ratePercent)===detectedRate&&scanDate>=rule.effectiveFrom&&(!rule.effectiveTo||scanDate<=rule.effectiveTo)&&(!rule.productTypes?.length||rule.productTypes.some((type:string)=>type.trim().toLowerCase()===productType)));
    const taxComponents=exactRules.length===1?[{ruleId:exactRules[0].id,taxCreditable:false}]:[];
    return {itemId:matched?.id||"",caseQuantity:isCase?String(item.quantity):"0",looseBottles:isCase?"0":String(item.quantity),bottleQuantity:"1",unitRate:String(item.rate),discountAmount:String(item.discount||0),taxComponents,rateBasis:isCase?"case" as const:"bottle" as const,paymentMode:"cash" as const,overrideReason:""};
   });
