@@ -147,3 +147,9 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 
 - After the staff-creation Bearer-token fix, the Offline Liquor clean-install acceptance passed its core workflow: SKU isolation, supplier purchase, RBAC rate override, wholesale/counter sales, negative-stock protection, breakage, daily close/day lock/reopen, all 19 report/CSV exports and desktop/mobile navigation across 16 views. The separate demo sample-isolation check then failed because the test harness read /api/db without authenticating.
 - Updated the harness to login as demo admin, send Authorization: Bearer, and assert HTTP 200 before checking liquor_shop business mode and demo collections. This retains the endpoint's authentication boundary and all sample-isolation assertions. The follow-up Cloud Frontend CI run is pending.
+
+## Concurrent counter-return race test — 2026-12-28
+
+- Added a real PostgreSQL race test that fires two simultaneous one-bottle returns against the last one-bottle balance on the same original counter receipt. Exactly one must post (201) and the other must be rejected (409); stock must be restored only once, with no fictitious party-ledger entry.
+- The report reconciliation now expects two partial returns to reverse the full 10.00 sale tax and reduce net revenue to zero before the existing concurrent counter-sale stock race runs.
+- Baseline runs before this additional assertion: PostgreSQL lifecycle run 52251940653 SUCCESS on 15/16/17; Cloud Frontend run 52252861474 SUCCESS with Offline Liquor acceptance and Cloud browser E2E; Windows Electron run 52251940658 SUCCESS. The new simultaneous-return assertion is pending a fresh PostgreSQL matrix.

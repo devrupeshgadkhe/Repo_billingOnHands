@@ -1940,6 +1940,47 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       [tenantId,shopId,counterReturnBody.returnDocument.id]
     );
     assert.equal(counterReturnLedger.rows.length, 0);
+    const concurrentCounterReturnPayload = (returnNumber: string, settlementMode: "cash" | "upi" | "bank") => ({
+      ...counterReturnPayload,
+      returnNumber,
+      settlementMode,
+      lines: [{ originalLineId: counterReturnSource!.lines[0]!.id, bottleQuantity: "1" }]
+    });
+    const concurrentCounterReturnResponses = await Promise.all([
+      fetch(saleReturnUrl, {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "liquor-counter-return-race-a"
+        },
+        body: JSON.stringify(concurrentCounterReturnPayload("LIQ-CSR-RACE-A", "upi"))
+      }),
+      fetch(saleReturnUrl, {
+        method: "POST",
+        headers: {
+          cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+          "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+          "Idempotency-Key": "liquor-counter-return-race-b"
+        },
+        body: JSON.stringify(concurrentCounterReturnPayload("LIQ-CSR-RACE-B", "bank"))
+      })
+    ]);
+    assert.deepEqual(concurrentCounterReturnResponses.map(response => response.status).sort((a,b)=>a-b), [201,409]);
+    const concurrentCounterReturnBodies = await Promise.all(concurrentCounterReturnResponses.map(response => response.json() as Promise<{ returnDocument?: { id: string; settlementMode: string } }>));
+    const successfulCounterReturn = concurrentCounterReturnBodies[concurrentCounterReturnResponses.findIndex(response => response.status === 201)]?.returnDocument;
+    assert.ok(successfulCounterReturn?.id);
+    assert.ok(["upi","bank"].includes(successfulCounterReturn?.settlementMode || ""));
+    const concurrentCounterReturnLedger = await adminPool.query<{ id: string }>(
+      "SELECT id FROM public.party_ledger_entries WHERE tenant_id=$1 AND shop_id=$2 AND source_type='liquor_return_document' AND source_id=$3",
+      [tenantId,shopId,successfulCounterReturn!.id]
+    );
+    assert.equal(concurrentCounterReturnLedger.rows.length, 0);
+    const stockAfterConcurrentCounterReturns = await adminPool.query<{ quantity: string }>(
+      "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+      [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
+    );
+    assert.equal(stockAfterConcurrentCounterReturns.rows[0]?.quantity, "11.000");
     const excessiveCounterReturn = await fetch(saleReturnUrl, {
       method: "POST",
       headers: {
@@ -1956,10 +1997,12 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     );
     assert.equal(counterReturnsReport.status, 200);
     const counterReturnsReportBody = await counterReturnsReport.json() as { returns: Array<{ document_type: string; total_amount: string }>; profitAndLoss: { sales_revenue: string }; taxComponents: Array<{ source: string; tax_amount: string }> };
-    assert.ok(counterReturnsReportBody.returns.some(item => item.document_type === "sale_return" && item.total_amount === "105.00"));
-    assert.equal(counterReturnsReportBody.profitAndLoss.sales_revenue, "105.00");
-    const reversedCounterTax = counterReturnsReportBody.taxComponents.find(line => line.source === "sale_return");
-    assert.equal(reversedCounterTax?.tax_amount, "-5.00");
+    const postedCounterReturns = counterReturnsReportBody.returns.filter(item => item.document_type === "sale_return");
+    assert.equal(postedCounterReturns.length, 2);
+    assert.equal(postedCounterReturns.reduce((sum,item)=>sum+Number(item.total_amount),0).toFixed(2), "210.00");
+    assert.equal(counterReturnsReportBody.profitAndLoss.sales_revenue, "0.00");
+    const reversedCounterTaxTotal = counterReturnsReportBody.taxComponents.filter(line => line.source === "sale_return").reduce((sum,line)=>sum+Number(line.tax_amount),0);
+    assert.equal(reversedCounterTaxTotal.toFixed(2), "-10.00");
 
     const concurrentCounterPayload = (saleNumber: string) => ({
       saleNumber, businessDate: "2026-12-05", shiftName: "RACE", godownId: godownBody.godown.id,
