@@ -206,3 +206,16 @@ Whenever resuming work on this codebase in a new Google AI Studio conversation:
 - CI on code commit `4e66897f0992ae80f479e04fad5c7ce7983b1e48`: Cloud Frontend `52269774762` SUCCESS; PostgreSQL 15/16/17 `52269774735` SUCCESS; Windows Electron `52269774643` pending at this update. No production deployment, migration, destructive action or secret change.
 
 **Important:** Older phase tables, percentages, bundled-key descriptions and roadmap instructions below are historical context, not current Cloud readiness or legal certification. Current handoff and verification are maintained in `docs/AI_HANDOFF.md`, `docs/CURRENT_ENVIRONMENT_STATUS.md` and `docs/LIQUOR_SHOP_REQUIREMENTS.md`. Cloud Munimji must remain read-only until safe confirmation-based Cloud actions are implemented; never reuse local JSON database/action endpoints in Cloud.
+
+
+## CURRENT IMPLEMENTATION UPDATE — 2026-12-28
+
+
+
+## Latest implementation update — 2026-12-28
+- Cloud Munimji now supports safe tab navigation only: server parser whitelists Cloud tab IDs; UI independently checks role-visible access before navigation. CRUD/posting actions remain disabled. Cloud Frontend run `52271364985` SUCCESS on `e6a2403b0af35a22ba08ef9266a7d9252786150d`, including full Cloud browser E2E. The previous run's only failure was an ambiguous Playwright heading selector; exact-match assertion is fixed.
+- Munimji Cloud parity estimate ~70%. Remaining: explicit confirmation-based actions through existing Cloud APIs, deeper offers/quotations/supplier/expense/P&L/stock-leakage/self-test context and continuous audio streaming.
+- Liquor technical coverage ~90%, not legal/production certification. Multi-shift closing/reconciliation policy, production reconciliation, production migration 032 approval, Gemini/deployment verification and official Maharashtra licence/excise/tax/receipt/retention review remain open.
+- PostgreSQL run `52270986596` on previous commit `926c8e8` passed API/unit stages on PG15/16/17 but failed browser stage only due the now-fixed ambiguous selector. Windows Electron run `52270986661` was still packaging at this update; corrected commit `e6a2403` has a queued Windows run. No production changes.
+
+Older roadmap phase lists and broad completion percentages in this file are historical, not proof of current Cloud readiness or legal compliance. Use `docs/CURRENT_ENVIRONMENT_STATUS.md`, `docs/AI_HANDOFF.md` and `docs/LIQUOR_SHOP_REQUIREMENTS.md` for current handoff. Cloud Munimji is read-only except whitelisted role-checked navigation; it must not call local JSON DB or local CRUD endpoints.
