@@ -306,6 +306,13 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
   };
 
   const handleCameraCapture = (file: File, base64: string) => {
+    if (file.size > maxFileSizeMB * 1024 * 1024) {
+      setSelectedFile(null);
+      setPreviewUrl(null);
+      setErrorMessage("File size is too large (Maximum " + maxFileSizeMB + " MB).");
+      setIsCameraModalOpen(false);
+      return;
+    }
     setSelectedFile(file);
     setPreviewUrl(`data:image/jpeg;base64,${base64}`);
     setErrorMessage(null);

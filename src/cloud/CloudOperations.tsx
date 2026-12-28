@@ -50,12 +50,17 @@ export default function CloudOperations({tenantId,shop,tab,onChanged,canSale,can
   setSupplierId(supplier?.id||"");
   setSupplierName(invoice.supplierName||supplier?.name||"");
   if(/^\d{4}-\d{2}-\d{2}$/.test(invoice.invoiceDate||""))setBusinessDate(invoice.invoiceDate);
-  if(invoice.invoiceNumber)setReceiptNumber(invoice.invoiceNumber.slice(0,80));
+  if(invoice.invoiceNumber)setReference(invoice.invoiceNumber.slice(0,120));
   const unmatched=mapped.filter(x=>!x.itemId).length;
   const fractional=invoice.items.some(item=>!Number.isInteger(item.quantity));
-  const taxText=invoice.taxAmount>0?" AI detected tax of "+money(invoice.taxAmount)+"; verify the printed tax and select the matching purchase tax component manually.":"";
+  const detectedRates=Array.from(new Set(invoice.items.map(item=>Number(item.gstRate)||0).filter(rate=>rate>0))).sort((a,b)=>a-b);
+  const taxText=detectedRates.length
+   ?" OCR detected tax of "+money(invoice.taxAmount)+" at line rate(s) "+detectedRates.map(rate=>rate+"%").join(", ")+". Cloud does not auto-map line-level tax rules yet; add and verify the correct purchase tax components below before posting."
+   :" No non-zero GST rate was extracted; check the bill for VAT, excise or TCS and add the applicable purchase tax components manually.";
+  const supplierMeta=[invoice.invoiceNumber?"Supplier invoice: "+invoice.invoiceNumber:"",invoice.supplierGstin?"Supplier GSTIN: "+invoice.supplierGstin:"",invoice.supplierPhone?"Supplier phone: "+invoice.supplierPhone:"",invoice.supplierAddress?"Supplier address: "+invoice.supplierAddress:""].filter(Boolean).join(" | ");
   setScanNotice("Smart Scan draft loaded. "+unmatched+" product line(s) need manual product matching."+(fractional?" One or more quantities are fractional; correct the case/bottle quantities before posting.":"")+" Verify supplier, quantities, units, rates and discounts before posting."+taxText);
-  setNotes(old=>old?old+"\nSmart Scan draft — verify supplier, products, quantities, rates, discounts and tax components before posting.":"Smart Scan draft — verify supplier, products, quantities, rates, discounts and tax components before posting.");
+  const scanNote="Smart Scan draft — verify supplier, products, quantities, rates, discounts and tax components before posting."+(supplierMeta?" "+supplierMeta:"");
+  setNotes(old=>old?old+"\n"+scanNote:scanNote);
  };
 
  const submit=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");setSuccess("");try{
