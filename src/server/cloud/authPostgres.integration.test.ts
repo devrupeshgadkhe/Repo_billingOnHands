@@ -1730,6 +1730,22 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(reverseClosingReplay.status, 200);
     assert.deepEqual(await reverseClosingReplay.json(), reversedClosingBody);
 
+    // Seed one audited bottle in the secondary godown for this isolated date; the NIGHT sale consumes it.
+    const nightOnlyOpeningStock = await fetch(liquorStockEventUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-night-only-opening-stock-001"
+      },
+      body: JSON.stringify({
+        eventType: "adjustment_in", eventDate: "2026-12-10", godownId: secondGodown.godown.id,
+        reason: "Seed test stock for night-only closing",
+        lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "1" }]
+      })
+    });
+    assert.equal(nightOnlyOpeningStock.status, 201, await nightOnlyOpeningStock.clone().text());
+
     // A NIGHT-only trading date must still produce one FULL_DAY close with the full-day cash totals.
     const nightOnlySaleResponse = await fetch(liquorCounterSaleUrl, {
       method: "POST",
