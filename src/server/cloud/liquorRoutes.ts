@@ -396,7 +396,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           const line = prepared[index]!;
           const chargeAllocation = allocated.map(charge=>({ category:charge.category, amount:charge.allocations[index], taxTreatment:charge.taxTreatment, includeInLandedCost:charge.includeInLandedCost }));
           const landedCharge = allocated.filter(x=>x.includeInLandedCost).reduce((sum,x)=>sum+x.allocations[index],0);
-          const landed = Number(((line.lineCost+landedCharge)/line.received).toFixed(4));
+          const landed = Number(((line.lineCost+line.taxSnapshot.nonCreditableTaxTotal+landedCharge)/line.received).toFixed(4));
           const lineInsert = await client.query<{ id: string }>(
             "INSERT INTO public.liquor_purchase_lines(tenant_id,shop_id,receipt_id,item_id,case_quantity,loose_bottles,bottles_per_case_snapshot,received_bottles,rate_basis,unit_rate,discount_amount,line_cost,landed_cost_per_bottle,allocation_snapshot,tax_snapshot) " +
             "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb) RETURNING id",
