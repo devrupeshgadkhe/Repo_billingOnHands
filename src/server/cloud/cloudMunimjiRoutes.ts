@@ -80,7 +80,8 @@ export const generateCloudMunimjiReply: GenerateReply = async ({ apiKey, languag
 export function createCloudMunimjiRouter(
   pool: CloudPgPool,
   sessionMiddleware: RequestHandler = createCloudSessionMiddleware(pool),
-  generateReply: GenerateReply = generateCloudMunimjiReply
+  generateReply: GenerateReply = generateCloudMunimjiReply,
+  rateLimiter?: { consume(key: string): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> }
 ) {
   const router = Router();
   router.use(sessionMiddleware);
@@ -164,6 +165,14 @@ export function createCloudMunimjiRouter(
       if (!apiKey || apiKey.length < 10) {
         res.status(503).json({ error: "Cloud Digital Munimji is not configured yet. Ask the administrator to configure the server-side Gemini key." });
         return;
+      }
+      if (rateLimiter) {
+        const rate = await rateLimiter.consume("cloud-munimji:user:" + String(res.locals.cloudUserId) + ":" + tenantId + ":" + shopId);
+        if (!rate.allowed) {
+          res.setHeader("Retry-After", String(rate.retryAfterSeconds));
+          res.status(429).json({ error: "Digital Munimji request limit reached. Please try again shortly." });
+          return;
+        }
       }
       const result = await generateReply({
         apiKey, language: language as MunimjiLanguage, text, history, context
