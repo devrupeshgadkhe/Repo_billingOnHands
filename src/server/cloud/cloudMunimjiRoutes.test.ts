@@ -8,17 +8,21 @@ import express from "express";
 const tenantId = "10000000-0000-0000-0000-000000000001";
 const shopId = "20000000-0000-0000-0000-000000000001";
 
-function createPool() {
+function createPool(role = "shop_owner", permissions: Record<string, boolean> = {}) {
   const sql: Array<{ query: string; values?: readonly unknown[] }> = [];
   const client: CloudPgClient = {
     async query<Row = unknown>(query: string, values?: readonly unknown[]) {
       sql.push({ query, values });
       if (query.includes("has_active_tenant_membership")) return { rows: [{ allowed: true }] as Row[] };
       if (query.includes("has_active_shop_membership")) return { rows: [{ allowed: true }] as Row[] };
-      if (query.includes("FROM public.shop_memberships")) return { rows: [{ role: "shop_owner", permissions: {} }] as Row[] };
+      if (query.includes("FROM public.shop_memberships")) return { rows: [{ role, permissions }] as Row[] };
       if (query.includes("SELECT name,business_type,timezone")) return { rows: [{ name: "Test Wine Shop", business_type: "wine_shop", timezone: "Asia/Kolkata" }] as Row[] };
       if (query.includes("count(*)::text AS total")) return { rows: [{ total: "1" }] as Row[] };
       if (query.includes("FROM public.items i LEFT JOIN")) return { rows: [{ name: "Test Whisky", brand: "Test", base_unit: "BTL", sale_price: "500.00", purchase_price: "350.00", stock: "12.000", volume_ml: 750, bottles_per_case: 12 }] as Row[] };
+      if (query.includes("FROM public.liquor_purchase_receipts")) return { rows: [{ receipt_date: "2026-12-27", receipt_number: "PUR-001", supplier: "Test Supplier", total: "12000.00" }] as Row[] };
+      if (query.includes("FROM public.liquor_counter_sales")) return { rows: [{ business_date: "2026-12-27", sale_number: "CS-001", shift_name: "NIGHT", grand_total: "3500.00", cash_total: "1500.00", upi_total: "2000.00", card_total: "0.00" }] as Row[] };
+      if (query.includes("FROM public.liquor_daily_closings")) return { rows: [{ business_date: "2026-12-27", shift_name: "NIGHT", status: "finalized", calculated_closing_value: "3500.00", physical_closing_value: "3500.00", variance_value: "0.00" }] as Row[] };
+      if (query.includes("FROM public.parties p LEFT JOIN")) return { rows: [{ name: "Test Retailer", phone: "9999999999", balance: "2500.00" }] as Row[] };
       return { rows: [] as Row[] };
     },
     release() {}
@@ -62,6 +66,10 @@ test("Cloud Munimji uses authenticated tenant/shop context and never returns exe
     assert.equal(received.apiKey, "test-server-side-gemini-key");
     assert.equal(received.context.shop.name, "Test Wine Shop");
     assert.equal(received.context.products[0].name, "Test Whisky");
+    assert.equal(received.context.liquor.recentPurchases[0].receiptNumber, "PUR-001");
+    assert.equal(received.context.liquor.recentCounterSales[0].shift, "NIGHT");
+    assert.equal(received.context.liquor.dailyClosings[0].variance, "0.00");
+    assert.equal(received.context.liquor.partyBalances[0].balance, "2500.00");
     assert.ok(sql.some(entry => entry.query.includes("has_active_shop_membership") && entry.values?.[1] === shopId));
     assert.ok(sql.some(entry => entry.query.includes("FROM public.items i LEFT JOIN") && entry.values?.[1] === shopId));
   } finally {
@@ -145,5 +153,27 @@ test("Cloud Munimji stops before Gemini when the shared per-user rate limit is e
     await server.close();
     if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previousKey;
+  }
+});
+
+
+test("Cloud Munimji omits liquor operations and party balances when the employee lacks those capabilities", async () => {
+  const { pool, sql } = createPool("cashier");
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "test-server-side-gemini-key";
+  let received: any;
+  const server = await start(pool, async args => { received = args; return { intent: "GENERAL_CHAT", replyText: "ok", displayCards: [] }; });
+  try {
+    const response = await fetch(server.url + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/munimji/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: "आजचा हिशोब सांगा", language: "mr" }) });
+    assert.equal(response.status, 200);
+    assert.equal(received.context.liquor.recentPurchases, undefined);
+    assert.equal(received.context.liquor.recentCounterSales, undefined);
+    assert.equal(received.context.liquor.dailyClosings, undefined);
+    assert.equal(received.context.liquor.partyBalances, undefined);
+    assert.equal(sql.some(entry => entry.query.includes("FROM public.liquor_purchase_receipts")), false);
+    assert.equal(sql.some(entry => entry.query.includes("FROM public.parties p LEFT JOIN")), false);
+  } finally {
+    await server.close();
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previousKey;
   }
 });
