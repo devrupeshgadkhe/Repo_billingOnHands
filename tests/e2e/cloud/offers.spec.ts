@@ -15,7 +15,7 @@ test("manages tenant-scoped cloud promotional schemes",async({page})=>{
  });
  await page.goto("/cloud.html");
  await expect(page.getByRole("heading",{name:"Offers E2E Shop"})).toBeVisible();
- await page.getByRole("navigation").getByRole("button",{name:"Promotional Offers"}).click();
+ await page.getByRole("navigation").getByRole("button",{name:"Offers & Schemes"}).click();
  await page.getByRole("button",{name:"New Scheme"}).click();
  await page.getByLabel("Scheme title").fill("Winter 10 percent");
  await page.getByLabel("Discount %").fill("10");
