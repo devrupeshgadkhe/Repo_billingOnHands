@@ -1032,3 +1032,10 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 4. Added tests for role-scoped data, financial data boundaries, voice transcription, response cards and the Cloud Liquor browser journey (counter sale → return → daily close → reports).
 5. Latest code commit `4e66897f0992ae80f479e04fad5c7ce7983b1e48`: Cloud Frontend run `52269774762` SUCCESS; PostgreSQL integration run `52269774735` SUCCESS on 15/16/17. Windows Electron run `52269774643` pending.
 6. Remaining Munimji work: approved action confirmation/navigation via Cloud routes, broader offers/quotations/supplier/finance/report context and continuous audio. Remaining Liquor gates: shift policy/reconciliation, production migration approval, production environment validation and Maharashtra compliance review. No production changes.
+
+
+## Follow-up work log — safe Munimji navigation (2026-12-28)
+- Added a whitelist-only `NAVIGATE` action contract to Cloud Munimji. The parser rejects unknown tabs and all mutation action payloads. CloudApp validates the target against `canShowTab` for the active employee role before switching tabs; the drawer closes on success.
+- Added parser unit tests for safe/unknown/mutation payloads and Playwright coverage for Reports navigation.
+- The first browser run failed only because the test selector matched both the Reports page title and “Business reports” subtitle. Changed the assertion to exact heading match. Corrected Cloud Frontend run `52271364985` passes all stages on commit `e6a2403b0af35a22ba08ef9266a7d9252786150d`.
+- PostgreSQL integration run `52270986596` on previous commit `926c8e8` passed Cloud API/unit stages on PG15/16/17; only the same browser selector assertion failed. A Windows Electron build for `926c8e8` was still in progress; the corrected `e6a2403` build was queued.
