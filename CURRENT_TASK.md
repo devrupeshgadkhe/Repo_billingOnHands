@@ -1,13 +1,12 @@
 ## Authoritative current status — 2026-12-28
 
-- Canonical repository: `devrupeshgadkhe/Repo_billingOnHands`, branch `main`; latest implementation HEAD: `8fb63c4fb52158a30b09ed0f3f8391038bcd251c` (the current documentation refresh follows it). Do not switch to the scratch repository.
-- Liquor Cloud supports formal Counter Sale Returns linked to original counter receipts/lines, cumulative return caps, immutable tax reversal, stock restoration, Cash/UPI/Bank refund mode, no fictitious party ledger, and reporting. Purchase/Counter/Wholesale/Return/Stock Event writes enforce finalized-day locks; Daily Close and reversal use exclusive advisory locks.
-- Cloud Frontend run `52253869238` SUCCESS: production bundles, Offline Liquor clean-install acceptance, demo sample isolation and Cloud browser E2E. Cloud Authentication PostgreSQL run `52253869239` SUCCESS on PostgreSQL 15/16/17: Liquor schema test 021, Cloud browser return tests, real PostgreSQL lifecycle API, simultaneous counter-return race, one-time stock restoration and report reconciliation.
-- Windows Electron feature build `52251940658` SUCCESS. The latest Windows run `52253869224` is still queued; no application-source changes occurred after the successful feature build, only integration-test expectation and documentation updates.
+- Canonical repository: `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. Continue only on this repository; never use the scratch repo.
+- Liquor Cloud supports formal Counter Sale Returns linked to original counter receipts/lines, cumulative return caps, immutable tax reversal, stock restoration, Cash/UPI/Bank refund mode, no fictitious party ledger, reporting, finalized-day write locks and advisory-locked Daily Close/reversal.
+- Latest verified implementation CI on commit `8fb63c4fb52158a30b09ed0f3f8391038bcd251c`: Cloud Frontend run `52253869238` SUCCESS; Cloud Authentication PostgreSQL Integration run `52253869239` SUCCESS on PostgreSQL 15/16/17; Windows Electron build/smoke/release run `52253869224` SUCCESS.
+- This batch adds Cloud API regression coverage: cashier cannot override a saved Liquor wholesale rate even when supplying a reason (must return 400 without invoice or stock mutation); owner can continue with the saved rate. It also posts a NIGHT-shift counter sale from a second godown and verifies its stock movement is attributed to that godown. These new assertions are awaiting CI.
 - Migration `docs/sql/032_liquor_counter_sale_returns.sql` is source-controlled but NOT applied to live Supabase. No production deployment, production transaction write, destructive DB action or secret change was performed.
-- Remaining gates: finish the queued Windows run; add explicit Cloud role-specific rate-override and multiple shift/godown regression coverage; confirm actual Maharashtra licence/excise/tax/receipt requirements from source documents or qualified review. Do not invent statutory rates. Do not claim production-certified/100% complete before these gates close.
+- Remaining external gate: actual Maharashtra liquor licence class, excise registers, applicable tax rates/treatment, invoice/receipt obligations and retention rules need source documents and qualified compliance confirmation. Do not invent statutory rates or claim legal certification. Technical gate after this batch: latest CI green; then inspect any newly exposed failure.
 - Older status/failure notes below are chronological history; this block is the current source of truth.
-
 
 
 ## Liquor Shop progress batch — 2026-12-28

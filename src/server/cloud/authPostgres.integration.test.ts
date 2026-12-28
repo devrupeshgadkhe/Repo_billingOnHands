@@ -1509,6 +1509,38 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       partyId: wholesaleParty.rows[0]!.id, godownId: godownBody.godown.id,
       lines: [{ itemId: liquorProductBody.product.id, caseQuantity: "0", looseBottles: "1", rateBasis: "bottle" }]
     };
+    await adminPool.query(
+      "UPDATE public.shop_memberships SET role='cashier',permissions='{}'::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3",
+      [tenantId,shopId,userId]
+    );
+    const deniedLiquorOverride = await fetch(liquorWholesaleUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-rate-override-denied-001"
+      },
+      body: JSON.stringify({
+        ...liquorWholesalePayload,
+        invoiceNumber: "LIQ-WH-DENIED-001",
+        lines: [{ ...liquorWholesalePayload.lines[0], unitRate: "620.00", overrideReason: "Unauthorized cashier override attempt" }]
+      })
+    });
+    assert.equal(deniedLiquorOverride.status, 400, await deniedLiquorOverride.clone().text());
+    const deniedOverrideInvoice = await adminPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND invoice_number='LIQ-WH-DENIED-001'",
+      [tenantId,shopId]
+    );
+    assert.equal(deniedOverrideInvoice.rows[0]?.count, "0");
+    const stockAfterDeniedOverride = await adminPool.query<{ quantity: string }>(
+      "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+      [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
+    );
+    assert.equal(stockAfterDeniedOverride.rows[0]?.quantity, "12.000");
+    await adminPool.query(
+      "UPDATE public.shop_memberships SET role='shop_owner',permissions='{}'::jsonb WHERE tenant_id=$1 AND shop_id=$2 AND user_id=$3",
+      [tenantId,shopId,userId]
+    );
     const liquorWholesaleResponse = await fetch(liquorWholesaleUrl, {
       method: "POST",
       headers: {
@@ -2027,6 +2059,52 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
     );
     assert.equal(stockAfterConcurrentCounter.rows[0]?.quantity, "5.000");
+
+    const secondaryLiquorPurchase = await fetch(liquorPurchaseUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-secondary-godown-purchase-001"
+      },
+      body: JSON.stringify({
+        ...liquorPurchasePayload,
+        receiptNumber: "LIQ-INT-PUR-G2",
+        receiptDate: "2026-12-05",
+        godownId: secondGodown.godown.id,
+        lines: [{ itemId: liquorProductBody.product.id, caseQuantity: "0", looseBottles: "2", rateBasis: "bottle", unitRate: "500.00" }],
+        charges: []
+      })
+    });
+    assert.equal(secondaryLiquorPurchase.status, 201, await secondaryLiquorPurchase.clone().text());
+    const nightShiftSale = await fetch(liquorCounterSaleUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-secondary-godown-night-sale-001"
+      },
+      body: JSON.stringify({
+        saleNumber: "LIQ-COUNTER-NIGHT-G2",
+        businessDate: "2026-12-05",
+        shiftName: "NIGHT",
+        godownId: secondGodown.godown.id,
+        lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "1", unitRate: "660.00", paymentMode: "upi" }]
+      })
+    });
+    assert.equal(nightShiftSale.status, 201, await nightShiftSale.clone().text());
+    const nightShiftSaleBody = await nightShiftSale.json() as { sale: { id: string; shiftName: string } };
+    assert.equal(nightShiftSaleBody.sale.shiftName, "NIGHT");
+    const secondaryGodownStock = await adminPool.query<{ quantity: string }>(
+      "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+      [tenantId,shopId,liquorProductBody.product.id,secondGodown.godown.id]
+    );
+    assert.equal(secondaryGodownStock.rows[0]?.quantity, "1.000");
+    const nightShiftMovement = await adminPool.query<{ godown_id: string; source_id: string }>(
+      "SELECT godown_id,source_id FROM public.stock_movements WHERE tenant_id=$1 AND shop_id=$2 AND source_type='liquor_counter_sale' AND source_id=$3",
+      [tenantId,shopId,nightShiftSaleBody.sale.id]
+    );
+    assert.equal(nightShiftMovement.rows[0]?.godown_id, secondGodown.godown.id);
 
     await adminPool.query(
       "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",

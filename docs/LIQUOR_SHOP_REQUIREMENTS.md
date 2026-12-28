@@ -1,6 +1,6 @@
 # Liquor Shop Requirements and Current Implementation Status
 
-Status: Core Offline and Cloud Liquor workflows are implemented on canonical `main`. Latest Cloud Frontend run `52253869238` and PostgreSQL 15/16/17 lifecycle run `52253869239` are SUCCESS. The latest Windows run `52253869224` is queued; the feature build itself previously passed run `52251940658`. This is not production-certified: role/multi-shift coverage and Maharashtra licence/excise/tax confirmation remain. Migration 032 is source-controlled only and has NOT been applied to live Supabase.
+Status: Core Offline and Cloud Liquor workflows are implemented on canonical `main`. Cloud Frontend run `52253869238`, PostgreSQL 15/16/17 run `52253869239`, and Windows Electron build/smoke/release run `52253869224` all passed. This batch adds Cloud cashier rate-override denial and second-godown NIGHT-shift lifecycle tests; its CI is pending. This is not legal/production certification: Maharashtra licence/excise/tax/receipt requirements still need source-document confirmation. Migration 032 is source-controlled only and has NOT been applied to live Supabase.
 
 ## Product placement
 
@@ -95,7 +95,7 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 1. Cloud PostgreSQL lifecycle acceptance in src/server/cloud/authPostgres.integration.test.ts covers product/purchase/rate-card/counter/wholesale/stock/closing/reversal/re-close, formal wholesale/purchase/counter returns, tax register, party ledger, P&L, stock totals, idempotency and concurrency. The latest extension tests two simultaneous counter returns against the final eligible bottle; exactly one posts and the other returns 409. This race, the one-time stock restoration, zero party-ledger creation, -10.00 tax reversal, zero net revenue and concurrent counter-sale stock contention all passed in run 52253869239 on PostgreSQL 15/16/17.
 2. Counter-sale formal returns are implemented: posted counter receipts appear as formal sale-return sources; return lines link to original counter-sale line IDs; cumulative returned quantity is checked under source row locks; original tax snapshots are prorated; stock is restored; Cash/UPI/Bank refund mode is persisted; no fictitious customer party-ledger row is created.
 3. Report reconciliation covers sale-tax snapshots, tax reversal, net P&L revenue, returns, stock and party ledger. Offline acceptance covers 19 report/CSV exports. Cloud has a real PostgreSQL API lifecycle test and a Cloud browser return flow; there is not yet one single browser-driven Cloud scenario covering every step from purchase through close/report.
-4. Permissions and concurrency: Offline acceptance covers RBAC rate override. Cloud API checks capabilities; the PostgreSQL lifecycle test covers idempotency, date locks, concurrent counter-sale stock contention and simultaneous counter-return contention. Remaining technical test coverage: role-specific Cloud rate-override denial/approval and multiple shift/godown combinations.
+4. Permissions and concurrency: Offline acceptance covers RBAC rate override. The current batch adds a real PostgreSQL Cloud API test that temporarily assigns the tenant member the cashier role, attempts a changed saved wholesale rate with an override reason, and asserts HTTP 400, no invoice, and no stock change; it restores owner role before the authorized saved-rate sale. It also receives stock into a second godown, posts a NIGHT-shift counter sale there, and asserts the remaining stock and stock movement belong to that godown. These new assertions await CI. Further shift-specific close/reconciliation coverage remains to inspect.
 5. Legal configuration gate: actual licence class, Maharashtra excise registers, tax rates/treatment, invoice/receipt obligations and retention rules require licence/source-document confirmation and qualified compliance review. No statutory rate or rule may be invented or enabled by assumption.
 
 ### Current verification boundary
@@ -103,15 +103,15 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 - Offline Liquor acceptance is wired into cloud-frontend-validation.yml and passed in runs 52252861474 and 52253425615: clean setup, SKU isolation, purchase, RBAC rate override, wholesale/counter sales, negative-stock protection, breakage, daily close/day lock/reopen, 19 report/CSV exports, 16-view desktop/mobile navigation and demo sample isolation.
 - Cloud browser return tests passed in Cloud Authentication PostgreSQL matrix run 52251940653 (PostgreSQL 15/16/17), including the new counter-return UPI UI flow. Cloud Frontend run 52253425615 also passed production bundles, Offline acceptance and Cloud browser E2E.
 - PostgreSQL schema tests 018–021 passed on PostgreSQL 15/16/17 in run 52251940653. The real Cloud API lifecycle test passed on 15/16/17 in that run. The newer simultaneous-counter-return race assertion then exposed only a stale final-stock expectation (4.000 vs correct 5.000); the assertion is fixed and run 52253869239 is in progress.
-- Windows Electron run 52251940658 passed for the feature code; the latest Windows run 52253869224 is pending. No production Liquor transaction, production schema write, deployment, secret change or destructive operation has been authorized. Migration 032 remains unapplied to live Supabase. Production readiness remains gated on latest CI, end-to-end reconciliation and legal configuration confirmation.
+- Windows Electron run 52253869224 completed SUCCESS, including Windows executable build, SQLite smoke test and release artifact publication. No production Liquor transaction, production schema write, deployment, secret change or destructive operation has been authorized. Migration 032 remains unapplied to live Supabase. Production readiness remains gated on latest CI, end-to-end reconciliation and legal configuration confirmation.
 
 ### Delivery order
 
-1. Finish the queued Windows Electron run 52253869224; the product feature build already passed 52251940658.
-2. Add explicit Cloud role-specific rate-override denial/approval and multiple shift/godown regression coverage.
+1. Run Cloud Frontend and PostgreSQL 15/16/17 CI for the newly added Cloud cashier-override denial and secondary-godown NIGHT-shift lifecycle assertions; fix any real failures without weakening tests.
+2. Review shift-level daily closing/report behavior and role matrix for any remaining Liquor-only gaps.
 3. Keep non-Liquor mode isolation and the full Offline Liquor acceptance runner green.
 4. Reconcile tax, stock, cash/refund and party-ledger outputs for every configured tax treatment.
-5. Obtain the actual licence/compliance inputs before enabling production statutory settings; apply migration 032 only after explicit approval.
+5. Obtain actual licence/compliance inputs before enabling production statutory settings; apply migration 032 only after explicit approval.
 
 ## Browser-test and full Liquor acceptance wiring — 2026-12-28
 
