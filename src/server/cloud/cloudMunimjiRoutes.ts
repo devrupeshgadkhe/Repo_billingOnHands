@@ -222,7 +222,8 @@ export function createCloudMunimjiRouter(
                 recentWholesaleSales: wholesale.rows.map(row => ({ date: row.document_date, invoiceNumber: row.invoice_number, party: row.party, total: row.total, outstanding: row.outstanding, status: row.status })),
                 recentReturns: returns.rows.map(row => ({ date: row.document_date, documentNumber: row.invoice_number, type: row.document_type, party: row.party, total: row.total, originalDocument: row.original_invoice_number, settlementMode: row.settlement_mode })),
                 dailyClosings: closings.rows.map(row => ({ date: row.business_date, shift: row.shift_name, status: row.status, calculated: row.calculated_closing_value, physical: row.physical_closing_value, variance: row.variance_value }))
-              } : {})
+              } : {}),
+              ...(canReadParty && canReadFinance ? { partyBalances: context.partyBalances } : {})
             };
           }
           return context;
