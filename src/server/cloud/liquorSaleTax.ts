@@ -1,4 +1,4 @@
-import { calculateLiquorTaxBreakdown, type LiquorTaxBreakdown } from "../liquorTaxEngine.ts";
+import { calculateLiquorTaxBreakdown, type LiquorTaxBreakdown, type LiquorTaxLine } from "../liquorTaxEngine.ts";
 import type { LiquorTaxRule, LiquorTaxTransaction } from "../../types.js";
 
 export interface LiquorSaleTaxContext {
@@ -29,5 +29,26 @@ export function calculateLiquorSaleTax(
     taxToCollect: breakdown.amountToCollect,
     totalAmount: round2(normalizedBase + breakdown.amountToCollect),
     breakdown
+  };
+}
+
+/** Pro-rate the original immutable sale tax snapshot for a partial credit note. */
+export function prorateLiquorTaxBreakdown(snapshot: unknown, fraction: number): LiquorTaxBreakdown {
+  if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) throw new RangeError("Return tax fraction must be between zero and one.");
+  const source = snapshot && typeof snapshot === "object" ? snapshot as Partial<LiquorTaxBreakdown> : {};
+  const scale = (value: unknown) => round2(Number.isFinite(Number(value)) ? Number(value) * fraction : 0);
+  const lines: LiquorTaxLine[] = Array.isArray(source.lines) ? source.lines.map(line => ({
+    ...line,
+    taxableBase: scale(line.taxableBase),
+    amount: scale(line.amount)
+  })) : [];
+  const kinds: Array<keyof LiquorTaxBreakdown["byKind"]> = ["vat", "gst", "tcs", "excise", "other"];
+  const byKind = Object.fromEntries(kinds.map(kind => [kind, scale(source.byKind?.[kind])])) as LiquorTaxBreakdown["byKind"];
+  return {
+    lines,
+    totalTax: scale(source.totalTax),
+    amountToCollect: scale(source.amountToCollect),
+    embeddedTax: scale(source.embeddedTax),
+    byKind
   };
 }
