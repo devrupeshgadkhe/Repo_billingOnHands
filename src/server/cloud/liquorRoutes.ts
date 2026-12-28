@@ -719,11 +719,15 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
             [tenantId,shopId,invoiceDate,partyId]);
           selectedCardId=card.rows[0]?.id??null;
         }
-        const profiles=await client.query<{item_id:string;bottles_per_case:number;name:string;hsn:string;purchase_price:string}>(
-          "SELECT p.item_id,p.bottles_per_case,i.name,i.hsn,i.purchase_price::text FROM public.liquor_item_profiles p JOIN public.items i ON i.tenant_id=p.tenant_id AND i.shop_id=p.shop_id AND i.id=p.item_id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.item_id=ANY($3::uuid[]) AND i.is_active=true",
+        const profiles=await client.query<{item_id:string;bottles_per_case:number;name:string;hsn:string;purchase_price:string;product_type:string}>(
+          "SELECT p.item_id,p.bottles_per_case,i.name,i.hsn,i.purchase_price::text,COALESCE(NULLIF(p.product_category,''),NULLIF(i.category,''),'') AS product_type FROM public.liquor_item_profiles p JOIN public.items i ON i.tenant_id=p.tenant_id AND i.shop_id=p.shop_id AND i.id=p.item_id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.item_id=ANY($3::uuid[]) AND i.is_active=true",
           [tenantId,shopId,lines.map(x=>x.itemId)]);
         const profileMap=new Map(profiles.rows.map(x=>[x.item_id,x]));
         if(profileMap.size!==new Set(lines.map(x=>x.itemId)).size)return{status:400,body:{error:"Every wholesale line must reference an active Wine Shop product."}};
+        const taxSettings=await client.query<{setting_value:unknown}>(
+          "SELECT setting_value FROM public.shop_settings WHERE tenant_id=$1 AND shop_id=$2 AND setting_key='liquor_tax_rules'",
+          [tenantId,shopId]);
+        const taxRules=readCloudLiquorTaxRules(taxSettings.rows[0]?.setting_value);
         const rateRows=selectedCardId?await client.query<{item_id:string;rate_basis:string;unit_rate:string;bottles_per_case_snapshot:number|null}>(
           "SELECT item_id,rate_basis,unit_rate::text,bottles_per_case_snapshot FROM public.liquor_rate_card_lines WHERE tenant_id=$1 AND shop_id=$2 AND rate_card_id=$3",
           [tenantId,shopId,selectedCardId]):{rows:[] as Array<{item_id:string;rate_basis:string;unit_rate:string;bottles_per_case_snapshot:number|null}>};
@@ -745,7 +749,11 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
             ?Number(line.caseQuantity)*Number(effectiveRate)+Number(line.looseBottles)*Number(effectiveRate)/Number(profile.bottles_per_case)
             :bottles*Number(effectiveRate);
           const perBottle=line.rateBasis==="case"?Number(effectiveRate)/Number(profile.bottles_per_case):Number(effectiveRate);
-          return{...line,profile,rate:effectiveRate,bottles,amount:Number(amount.toFixed(2)),perBottle,caseSnapshot:profile.bottles_per_case,override:isOverride||!rate};
+          const baseAmount=Number(amount.toFixed(2));
+          const tax=calculateLiquorSaleTax(baseAmount,taxRules,{
+            transaction:"wholesale_sale",productType:profile.product_type,date:invoiceDate,buyerUse:"business"
+          });
+          return{...line,profile,rate:effectiveRate,bottles,amount:baseAmount,perBottle,caseSnapshot:profile.bottles_per_case,override:isOverride||!rate,tax,totalAmount:tax.totalAmount};
         });
         const required=new Map<string,number>();for(const line of prepared)required.set(line.itemId,(required.get(line.itemId)??0)+line.bottles);
         for(const [itemId,qty] of required){
@@ -756,17 +764,19 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           if(available<qty)return{status:409,body:{error:"Insufficient bottle stock for wholesale sale.",itemId,available:available.toFixed(3),required:qty.toFixed(3)}};
         }
         const subtotal=Number(prepared.reduce((s,x)=>s+x.amount,0).toFixed(2));
+        const taxTotal=Number(prepared.reduce((s,x)=>s+x.tax.taxToCollect,0).toFixed(2));
+        const totalAmount=Number(prepared.reduce((s,x)=>s+x.totalAmount,0).toFixed(2));
         const invoice=await client.query<{id:string}>(
-          "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,total_amount,paid_amount,remaining_amount,status,payment_type,notes,created_by,posted_at) " +
-          "VALUES($1,$2,$3,'sale',$4,$5,$6,$7,$8,$8,0,$8,'posted','unpaid',$9,$10,now()) RETURNING id",
-          [tenantId,shopId,invoiceNumber,invoiceDate,partyId,party.rows[0].name,party.rows[0].gstin,subtotal.toFixed(2),notes,userId]);
+          "INSERT INTO public.invoices(tenant_id,shop_id,invoice_number,document_type,document_date,party_id,party_name_snapshot,party_gstin_snapshot,subtotal,tax_total,total_amount,paid_amount,remaining_amount,status,payment_type,notes,created_by,posted_at) " +
+          "VALUES($1,$2,$3,'sale',$4,$5,$6,$7,$8,$9,$10,0,$10,'posted','unpaid',$11,$12,now()) RETURNING id",
+          [tenantId,shopId,invoiceNumber,invoiceDate,partyId,party.rows[0].name,party.rows[0].gstin,subtotal.toFixed(2),taxTotal.toFixed(2),totalAmount.toFixed(2),notes,userId]);
         const invoiceId=invoice.rows[0]?.id;if(!invoiceId)throw new Error("Wholesale invoice could not be posted.");
         const saved=[];
         for(let index=0;index<prepared.length;index++){
           const line=prepared[index]!,lineIdResult=await client.query<{id:string}>(
             "INSERT INTO public.invoice_lines(tenant_id,shop_id,invoice_id,line_number,item_id,item_name_snapshot,hsn_snapshot,quantity,unit,unit_price,amount_before_tax,tax_amount,total_amount,extra_snapshot) " +
-            "VALUES($1,$2,$3,$4,$5,$6,$7,$8,'BTL',$9,$10,0,$10,$11::jsonb) RETURNING id",
-            [tenantId,shopId,invoiceId,index+1,line.itemId,line.profile.name,line.profile.hsn,line.bottles,line.perBottle.toFixed(4),line.amount.toFixed(2),JSON.stringify({rateBasis:line.rateBasis,unitRate:line.rate,bottlesPerCaseSnapshot:line.caseSnapshot,overrideReason:line.overrideReason})]);
+            "VALUES($1,$2,$3,$4,$5,$6,$7,$8,'BTL',$9,$10,$11,$12,$13::jsonb) RETURNING id",
+            [tenantId,shopId,invoiceId,index+1,line.itemId,line.profile.name,line.profile.hsn,line.bottles,line.perBottle.toFixed(4),line.amount.toFixed(2),line.tax.taxToCollect.toFixed(2),line.totalAmount.toFixed(2),JSON.stringify({rateBasis:line.rateBasis,unitRate:line.rate,bottlesPerCaseSnapshot:line.caseSnapshot,overrideReason:line.overrideReason,liquorTaxBreakdown:line.tax.breakdown})]);
           const lineId=lineIdResult.rows[0]?.id;if(!lineId)throw new Error("Wholesale invoice line could not be created.");
           await client.query("UPDATE public.stock_balances SET quantity=quantity-$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",[tenantId,shopId,line.itemId,body.godownId,line.bottles]);
           const cost=await client.query<{unit_cost:string}>(
@@ -775,12 +785,12 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           await client.query(
             "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,occurred_at,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,'BTL','liquor_wholesale_sale',$6,$7,$8,($10::date::timestamp AT TIME ZONE (SELECT timezone FROM public.shops WHERE tenant_id=$1 AND id=$2)),$9,'Liquor wholesale invoice')",
             [tenantId,shopId,line.itemId,body.godownId,(-line.bottles).toFixed(3),invoiceId,lineId,cost.rows[0]?.unit_cost??"0",userId,invoiceDate]);
-          saved.push({id:lineId,itemId:line.itemId,bottleQuantity:line.bottles,rateBasis:line.rateBasis,unitRate:line.rate,lineTotal:line.amount.toFixed(2),override:line.override});
+          saved.push({id:lineId,itemId:line.itemId,bottleQuantity:line.bottles,rateBasis:line.rateBasis,unitRate:line.rate,baseAmount:line.amount.toFixed(2),taxTotal:line.tax.breakdown.totalTax.toFixed(2),taxToCollect:line.tax.taxToCollect.toFixed(2),lineTotal:line.totalAmount.toFixed(2),taxSnapshot:line.tax.breakdown,override:line.override});
         }
         await client.query(
           "INSERT INTO public.party_ledger_entries(tenant_id,shop_id,party_id,entry_date,entry_type,debit_amount,credit_amount,signed_amount,source_type,source_id,description,actor_user_id) VALUES($1,$2,$3,$4,'sale_invoice',$5,0,$5,'liquor_wholesale_invoice',$6,$7,$8)",
-          [tenantId,shopId,partyId,invoiceDate,subtotal.toFixed(2),invoiceId,"Liquor wholesale invoice "+invoiceNumber,userId]);
-        const responseBody={invoice:{id:invoiceId,invoiceNumber,invoiceDate,partyId,partyName:party.rows[0].name,rateCardId:selectedCardId,status:"posted",subtotal:subtotal.toFixed(2),totalAmount:subtotal.toFixed(2),paidAmount:"0.00",remainingAmount:subtotal.toFixed(2),lines:saved}};
+          [tenantId,shopId,partyId,invoiceDate,totalAmount.toFixed(2),invoiceId,"Liquor wholesale invoice "+invoiceNumber,userId]);
+        const responseBody={invoice:{id:invoiceId,invoiceNumber,invoiceDate,partyId,partyName:party.rows[0].name,rateCardId:selectedCardId,status:"posted",subtotal:subtotal.toFixed(2),taxTotal:taxTotal.toFixed(2),totalAmount:totalAmount.toFixed(2),paidAmount:"0.00",remainingAmount:totalAmount.toFixed(2),lines:saved}};
         await client.query(
           "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.wholesale_sale.posted','invoice',$4,$5::jsonb,$6)",
           [tenantId,shopId,userId,invoiceId,JSON.stringify(responseBody),randomUUID()]);
