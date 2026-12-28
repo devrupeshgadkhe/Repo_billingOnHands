@@ -386,7 +386,7 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
               </h3>
               <p className="text-xs text-slate-500">
                 {modalStep === "review"
-                  ? "{cloudMode ? "Verify extracted details. Match every supplier and product before saving the purchase draft." : "Verify extracted details. New suppliers and products will automatically be created in system."}"
+                  ? (cloudMode ? "Verify extracted details. Match every supplier and product before saving the purchase draft." : "Verify extracted details. New suppliers and products will automatically be created in system.")
                   : "Upload a photo or PDF of the supplier bill; items and financial totals will be automatically extracted."}
               </p>
             </div>
