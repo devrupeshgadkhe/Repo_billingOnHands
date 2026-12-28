@@ -125,7 +125,7 @@ export default function CloudStaff({ tenantId, shopId, canManage }: {
 
   return <div className="cw-content space-y-5">
     <div className="cw-section">
-      <div><h2>Staff management</h2><p>Username-based employee accounts and shop roles.</p></div>
+      <div><h2>User Access</h2><p>Manage employee logins, shop roles, account status and access rights.</p></div>
       <button className="cw-ghost" onClick={() => void load()} disabled={busy}><RefreshCw size={16}/> Refresh</button>
     </div>
     {error && <div className="cw-error"><AlertCircle size={16}/>{error}<button onClick={() => setError("")}>Dismiss</button></div>}

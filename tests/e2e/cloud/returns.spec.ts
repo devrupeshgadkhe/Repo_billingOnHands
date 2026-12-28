@@ -148,7 +148,7 @@ test("restores a cloud session and posts a formal sale return", async ({ page })
   await page.goto("/cloud.html");
 
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
-  await page.getByRole("navigation").getByRole("button", { name: "Liquor Products" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Products / Brand Master" }).click();
   await expect(page.getByText("Reserve Whisky")).toBeVisible();
 
   await page.getByRole("navigation").getByRole("button", { name: "Sales / Purchase Returns" }).click();
@@ -225,7 +225,7 @@ test("general business mode supports shared product, party and stock workflows",
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E General Store" })).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Product Master", exact: true }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Items & Stock", exact: true }).click();
   await page.getByRole("button", { name: "Add product" }).click();
   await page.getByLabel("Product name").fill("General Store Rice");
   await page.getByLabel("Base unit").fill("kg");
@@ -234,7 +234,7 @@ test("general business mode supports shared product, party and stock workflows",
   await page.getByRole("button", { name: "Save product" }).click();
   await expect(page.getByText("Product created successfully.")).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Party Master" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Parties" }).click();
   await page.getByRole("button", { name: "Add party" }).click();
   await page.getByLabel("Party name").fill("E2E Supplier");
   await page.getByLabel("Party type").selectOption("both");
@@ -245,7 +245,8 @@ test("general business mode supports shared product, party and stock workflows",
   await page.getByRole("button", { name: "Update party" }).click();
   await expect(page.getByText("Party updated successfully.")).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Stock Management" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Godowns & Stock" }).click();
+  await page.getByRole("button", { name: "Stock Adjustments" }).click();
   await page.getByLabel("Product").selectOption("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   await page.getByLabel("Stock location").selectOption("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
   await page.getByLabel("Quantity").fill("5");
@@ -253,7 +254,7 @@ test("general business mode supports shared product, party and stock workflows",
   await page.getByRole("button", { name: "Post stock movement" }).click();
   await expect(page.getByText("Stock movement posted successfully.")).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Sales & Purchases" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Sales & POS" }).click();
   await expect(page.getByRole("heading", { name: "Sales & Purchase Invoices" })).toBeVisible();
   await page.getByLabel("Product").selectOption("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   await page.getByLabel("Payment received / paid (optional)").fill("32");
@@ -263,7 +264,7 @@ test("general business mode supports shared product, party and stock workflows",
   await page.getByLabel("Amount").fill("10");
   await page.getByRole("button", { name: "Post payment" }).click();
   await expect(page.getByText("Payment posted successfully. Outstanding balance ₹0.00.")).toBeVisible();
-  await page.getByRole("navigation").getByRole("button", { name: "Reports" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Reports & GST" }).click();
   await expect(page.getByRole("heading", { name: "Business Reports" })).toBeVisible();
   await expect(page.getByText("₹42.00")).toBeVisible();
   await page.getByRole("navigation").getByRole("button", { name: "Income & Expenses" }).click();
