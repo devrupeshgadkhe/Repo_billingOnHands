@@ -152,3 +152,13 @@ Keep the previously audited Wine Shop sales-tax parity task as the next separate
 - Cloud Frontend run `52236644914`: TypeScript, tax tests, Cloud API tests, production builds and server bundles passed; browser E2E in progress. The previous E2E failure on `5164046` was a missing mocked response for the new protected purchase-tax-rules GET; added it to `tests/e2e/cloud/returns.spec.ts` in `4795104`. Rerun PG integration on latest main is required.
 - Latest Windows Electron run `52236644886` pending. Production alias remains on older READY deployment `dpl_B8TPaZKftgNJskCuASC3MYUgiKwc` (source `873ee994`); newer Vercel Git checks report `build-rate-limit`. Do not claim latest code is deployed.
 - Next: complete latest browser E2E, rerun PostgreSQL 15/16/17 integration on latest main, verify Electron, recheck Vercel when rate limit clears, then perform a safe test-tenant purchase/partial-return reconciliation.
+
+
+## 2026-12-28 — Latest CI verification after purchase tax report SQL correction
+
+- Corrected the Tax Components report CTE column aliases in commit `32f70bb94a1492d851f00213c8a4c192bc1c1758` (`fix(liquor): alias purchase tax report CTE columns`). Previous run `52236867750` exposed the missing aliases as `column "component_code" does not exist`; the current code explicitly aliases the first UNION branch columns. This was a report SQL defect, not a schema/migration failure.
+- Cloud Frontend Validation `52237150283`: **SUCCESS** — TypeScript, Liquor multi-component purchase tax tests, Cloud API unit tests, production local/cloud builds, server bundles, and Cloud browser E2E all passed.
+- Cloud Authentication PostgreSQL Integration `52237150196`: PostgreSQL 15 **SUCCESS** and PostgreSQL 17 **SUCCESS**; PostgreSQL 16 passed all substantive test steps including migration runner, SQL test 020, real auth API, browser workflow and local-to-cloud sync E2E; job was still completing runner cleanup at last check.
+- Windows Electron run `52237150199` for this source commit remains **PENDING**; older Windows run `52236644886` remains in progress for prior commit `4795104`. Do not claim Electron verification until latest run completes.
+- Latest code source commit remains `32f70bb94a1492d851f00213c8a4c192bc1c1758`. Production Vercel deployment/alias for this exact commit has not been confirmed. No manual deployment/promotion.
+- Next: verify PostgreSQL 16 job final conclusion; verify latest Electron; confirm Vercel deployment for exact source SHA; then perform safe purchase + partial-return reconciliation in a designated test tenant only. No customer transaction writes.
