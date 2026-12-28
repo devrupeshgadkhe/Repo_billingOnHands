@@ -111,3 +111,12 @@ Keep the previously audited Wine Shop sales-tax parity task as the next separate
 - After that, design Cloud AI Munimji using tenant-scoped Cloud APIs and role capabilities. Never mount the local Munimji drawer/client directly into Cloud because it uses local DatabaseState.
 - Remaining tax gaps: qualifying TCS declaration evidence, counter sale returns, daily-close tax summary, printed tax breakdown and local/offline multi-tax parity. Do not claim the full Liquor module complete until these and all business-mode regressions are verified.
 - User explicitly authorized safe implementation and additive production schema migration for this Liquor batch; do not perform destructive data changes, customer test transactions, secret changes, or manual production deployment/promotion without separate approval.
+
+
+## 2026-12-28 — Electron restore smoke-test correction
+
+- Code/test commit: 449d1c2bd6ebe9bfc661c385fbb83c84635e6cb3 on `main` (`test(electron): verify returned restore safety snapshot`). Latest observed main after the Windows workflow's automatic version bump: e795fa97f1c404a592b4d9fa47dc1929837966fe.
+- Previous Windows run 52230998086 failed only at the Electron smoke assertion in `scripts/electron-smoke-test.cjs`: actual backup JSON file count was 2, expected 1. The app's automatic backup system had already created a JSON snapshot; the restore router also creates and returns its own pre-restore safety snapshot. This was a brittle test assumption, not evidence that restore failed.
+- Updated the smoke test to read the exact `safetyBackup.fileName` returned by `POST /api/db/restore`, validate the filename stays inside the app-data backup directory, and assert that snapshot contains the original pre-restore business and stock state. It no longer assumes there can be only one backup file.
+- Cloud Frontend Validation run 52233067683 for commit 449d1c2: SUCCESS. Windows Electron run 52233067653: still IN PROGRESS at the last check; installer packaging was running and the Electron smoke step had not started. Do not claim Windows Electron success until this run completes.
+- No application restore code, customer data, database schema, secrets, Gemini key, or production deployment was changed in this test-only correction. Preserve Gemini API key in its existing location/format; future multi-key support remains a separate requirement.
