@@ -1,14 +1,14 @@
 # Current Task — 2026-12-28 Cloud Wine Shop handover
 
-**Latest code commit:** `54a505900a62e54ba7ecfd4d94f256618e980d44`; current main may include automated version bumps.
+**Latest source/UI commit:** `54a505900a62e54ba7ecfd4d94f256618e980d44`; latest observed main HEAD: `2b5919e5c23acd8172ddc460bbfeb749b362751f` (automated v1.1.333 bump).
 **Recent verified baseline:** Dashboard shop-heading regression fix `7ce0417788903ea3cb2d7a0ecd3e85bbb7612ee3` passed Cloud Frontend Validation run `52214087318` and Windows Electron run `52214087466`.
 **Current UI batch:** `3a695243319aea43f0a9cf31eded97acab2c2ca9` adds `CloudLiquorTaxSettings.tsx`; `54a505900a62e54ba7ecfd4d94f256618e980d44` exposes an owner-only Tax Settings navigation entry and screen. It reuses secured GET/PUT `/settings/liquor-tax`; no database schema/data changes were made.
-**Validation pending:** Cloud Frontend Validation run `52218188400` was in progress; Windows Electron run `52218188435` was pending. Vercel deployment for `54a5059` was queued. Refresh before claiming success.
+**Validation verified:** Cloud Frontend Validation run `52218188400`: SUCCESS; Windows Electron run `52218188435`: SUCCESS. The 54a5059 deployment `dpl_BKGENNk5MzopJrYxiPdUbwgNWPQC` was CANCELED by later production deployments; latest main deployment `dpl_HBc27MzEwQoVVAzJVsh51rRXrdHC` for `2b5919e` is READY.
 **Production safety:** No manual deployment/promotion or database migration/data write was performed.
 
 ## Immediate remaining work — do not restart completed work
 
-1. Refresh CI and Vercel status for `54a5059`; fix any TypeScript/E2E regressions.
+1. CI and production deployment status for the Tax Settings UI batch have been refreshed and verified as above.
 2. Sales tax parity remains unfinished:
    - Counter Sale currently computes quantity × unit rate only and has no tax snapshot column.
    - Wholesale Sale currently writes `tax_amount=0` and posts untaxed totals.
@@ -75,3 +75,13 @@ The configurable multi-tax purchase milestone is already implemented and CI-veri
 - Do not weaken or skip tests, hardcode unverified Maharashtra tax rates, or claim completion without current CI evidence.
 - No production data writes, destructive migrations, secret changes, production deploy/promotion or LAN exposure without explicit approval.
 - Never ask for or put passwords/tokens in chat or repository files.
+
+
+## Continuation verification — 2026-12-28
+
+- Latest observed `main`: `2b5919e5c23acd8172ddc460bbfeb749b362751f` (automated release version v1.1.333).
+- Cloud Frontend Validation `52218188400` for `54a505900a62e54ba7ecfd4d94f256618e980d44`: SUCCESS.
+- Windows Electron `52218188435` for the same source commit: SUCCESS.
+- Vercel production deployment `dpl_HBc27MzEwQoVVAzJVsh51rRXrdHC`, source SHA `2b5919e5c23acd8172ddc460bbfeb749b362751f`: READY. The direct deployment for `54a5059` was later CANCELED by newer production deployments; latest main is deployed.
+- Reconfirmed next implementation gap by reading current main: `liquorRoutes.ts` counter sale still computes payment totals from bottle quantity × unit rate and inserts no tax snapshot; wholesale sale still stores `tax_amount=0`, total equal to untaxed subtotal, and ledger debit equal to subtotal. `liquorTaxEngine.ts` and secured `readCloudLiquorTaxRules` exist but are not yet integrated into these sale-posting routes.
+- No code, database migration, customer data, secrets, or production database state changed during this verification. Next work remains server-side sale-tax integration with immutable snapshots and downstream reconciliation; prepare migration only, do not apply it to production without approval.
