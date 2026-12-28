@@ -143,3 +143,11 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **SEC-01** | DevTools / F12 Inspection Block | Positive | 1. Press `F12`, `Ctrl+Shift+I`, `Ctrl+U`, or right-click context menu. | Intercepted and blocked across both browser and Electron desktop app to protect source code and database integrity. |
 | **SEC-02** | Stealth Core Engine Diagnostic Signature | Positive | 1. Inspect Settings updater card for discreet chip (`Core Engine: E{n}-OK • Live`).<br>2. Perform secret 3-tap diagnostic. | Reveals engine health and quota status exclusively to store owner. |
+
+
+## Cloud parity E2E coverage status — 2026-12-28
+
+- Verified green workflows on source/UI commit `817ee51cd10e10a7d1aded637a7fb111f70a4a8c`: Cloud Frontend `52313382644`, PostgreSQL 15/16/17 `52313382654`, Windows Electron build/smoke/release `52313382821`.
+- Current automated Cloud menu E2E (`tests/e2e/cloud/menu-parity.spec.ts`) verifies general menu visibility, catalog barcode/batch, godown create/stock transfer, and business profile save. It does not yet prove all Offline screens/workflows or all business modes/responsive breakpoints.
+- Outstanding test coverage to add before Production: per-employee capability override/denial matrix; full Wine purchase bill and sales bill create/detail/edit/print; Purchase Expenses & TCS; Godown edit/delete and multi-line transfers; Settings capabilities; all business modes with role-specific menus; Desktop/Tablet/Mobile viewport journeys; cloud/local isolation and multi-user sync/concurrency. Keep approval-only capabilities (posted-sale cancellation, payment reversal, sync bootstrap, daily-close finalization where policy requires) fail-closed and test denied mutations leave ledger/stock unchanged.
+- Do not claim E2E complete until these are implemented and the relevant CI matrices pass. No Production deployment or production DB mutation was performed.
