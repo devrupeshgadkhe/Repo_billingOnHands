@@ -1360,7 +1360,12 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           "SELECT inv.document_date,t->>'name',t->>'kind',CASE WHEN COALESCE((t->>'includedInPrice')::boolean,false) THEN 'informational' ELSE 'collected' END,"+
           "-COALESCE((t->>'taxableBase')::numeric,0),-COALESCE((t->>'amount')::numeric,0),COALESCE((t->>'ratePercent')::numeric,0),'wholesale_sale_return'::text "+
           "FROM public.invoice_lines l JOIN public.invoices inv ON inv.tenant_id=l.tenant_id AND inv.shop_id=l.shop_id AND inv.id=l.invoice_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(l.extra_snapshot->'liquorTaxBreakdown'->'lines','[]'::jsonb)) t "+
-          "WHERE inv.tenant_id=$1 AND inv.shop_id=$2 AND inv.document_type='sale_return' AND inv.status='posted' AND inv.document_date BETWEEN $3::date AND $4::date) "+
+          "WHERE inv.tenant_id=$1 AND inv.shop_id=$2 AND inv.document_type='sale_return' AND inv.status='posted' AND inv.document_date BETWEEN $3::date AND $4::date "+
+          "UNION ALL "+
+          "SELECT inv.document_date,t->>'name',t->>'kind',CASE WHEN COALESCE((t->>'priceInclusive')::boolean,false) THEN 'informational' ELSE 'collected' END,"+
+          "-COALESCE((t->>'taxableBase')::numeric,0),-COALESCE((t->>'amount')::numeric,0),COALESCE((t->>'ratePercent')::numeric,0),'purchase_return'::text "+
+          "FROM public.invoice_lines l JOIN public.invoices inv ON inv.tenant_id=l.tenant_id AND inv.shop_id=l.shop_id AND inv.id=l.invoice_id CROSS JOIN LATERAL jsonb_array_elements(COALESCE(l.extra_snapshot->'liquorPurchaseTaxSnapshot'->'components','[]'::jsonb)) t "+
+          "WHERE inv.tenant_id=$1 AND inv.shop_id=$2 AND inv.document_type='purchase_return' AND inv.status='posted' AND inv.document_date BETWEEN $3::date AND $4::date) "+
           "SELECT receipt_date,component_code,charge_category,tax_treatment,sum(taxable_base)::numeric(18,2)::text AS taxable_base,sum(tax_amount)::numeric(18,2)::text AS tax_amount,max(rate_percent)::numeric(7,4)::text AS rate_percent,source "+
           "FROM sale_tax GROUP BY receipt_date,component_code,charge_category,tax_treatment,source ORDER BY receipt_date,source,charge_category,component_code",
           [tenantId,shopId,from,to]);
