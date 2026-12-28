@@ -118,11 +118,11 @@ test("posts a purchase with a saved tax rule and reverses the original tax on pa
   await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
 
   await page.getByRole("navigation").getByRole("button", { name: "Purchase Inward" }).click();
-  await page.getByLabel("Supplier", { exact: true }).selectOption("99999999-9999-4999-8999-999999999998");
-  await page.getByLabel("Product").selectOption(productId);
+  await page.locator(".co-form select").nth(0).selectOption("99999999-9999-4999-8999-999999999998");
+  await page.locator(".co-form select").nth(1).selectOption(productId);
   await page.getByLabel("Cases").fill("1");
   await page.getByLabel("Loose bottles").fill("0");
-  await page.getByLabel("Rate basis").selectOption("bottle");
+  await page.locator(".co-form select").nth(2).selectOption("bottle");
   await page.getByLabel("Rate", { exact: true }).fill("100");
   await page.getByLabel("GST 5%").check();
   await page.getByRole("button", { name: "Post Purchase Inward" }).click();
