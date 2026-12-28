@@ -758,3 +758,14 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Windows Electron run `52237150199` for this source commit remains **PENDING**; older Windows run `52236644886` remains in progress for prior commit `4795104`. Do not claim Electron verification until latest run completes.
 - Latest code source commit remains `32f70bb94a1492d851f00213c8a4c192bc1c1758`. Production Vercel deployment/alias for this exact commit has not been confirmed. No manual deployment/promotion.
 - Next: verify PostgreSQL 16 job final conclusion; verify latest Electron; confirm Vercel deployment for exact source SHA; then perform safe purchase + partial-return reconciliation in a designated test tenant only. No customer transaction writes.
+
+
+## 2026-12-28 — Purchase tax + return verification refresh
+
+- Purchase tax and return reversal implementation remains on canonical `main`; latest test commit `5e6b94ef8221c1e45ee1167faa3c0045607d6c24` adds a mixed-component partial-return test (GST, embedded excise, non-creditable VAT and TCS).
+- Verified source `32f70bb94a1492d851f00213c8a4c192bc1c1758`: Cloud Frontend run `52237150283` SUCCESS; PostgreSQL integration `52237150196` SUCCESS on PG15/16/17, including migration 031/schema test 020, RLS/tenant isolation, cloud browser workflows and sync E2E.
+- Prior SQL report CTE failure `52236867750` was fixed by aliasing first UNION branch columns in commit `32f70bb`.
+- New test commit CI: frontend `52237536545` queued; PostgreSQL `52237536605` queued; Windows Electron `52237536549` pending. Latest Electron on source `32f70bb` was still pending as well.
+- Exact-SHA Vercel lookup for `32f70bb` returned no deployment. Production alias is still older deployment `dpl_B8TPaZKftgNJskCuASC3MYUgiKwc`, source `873ee994`. No manual deploy or promotion.
+- Migration is applied to Supabase `eopbuxayflecxeusvhyi`; live schema test 020 passed. No customer transactions, stock, ledger, tax rules or secrets changed.
+- Continue by verifying the new CI/Electron runs, then safe purchase + partial-return reconciliation in a designated test tenant. Keep every context file updated.
