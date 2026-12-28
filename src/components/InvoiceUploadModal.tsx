@@ -540,13 +540,23 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
               {/* Feature hints */}
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600 space-y-1">
                 <p className="font-semibold text-slate-800">💡 Features:</p>
-                <p>
-                  • A <strong>Verification & Review Screen</strong> opens before items are added to invoice.
-                  <br />
-                  • <strong>New Supplier:</strong> Automatically created with GSTIN and contact details if not found.
-                  <br />
-                  • <strong>New Products:</strong> Automatically registered into your inventory with correct purchase price.
-                </p>
+                {cloudMode ? (
+                  <p>
+                    • A review screen opens before the purchase draft is filled.
+                    <br />
+                    • Match the supplier and every product against this Cloud shop's records.
+                    <br />
+                    • Nothing is posted or added to stock until you submit the purchase.
+                  </p>
+                ) : (
+                  <p>
+                    • A <strong>Verification & Review Screen</strong> opens before items are added to invoice.
+                    <br />
+                    • <strong>New Supplier:</strong> Automatically created with GSTIN and contact details if not found.
+                    <br />
+                    • <strong>New Products:</strong> Automatically registered into your inventory with correct purchase price.
+                  </p>
+                )}
               </div>
             </>
           ) : (
@@ -568,7 +578,7 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
                     ) : (
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300 flex items-center gap-1">
                         <Plus className="w-3 h-3 text-indigo-700" />
-                        <span>New Supplier (Auto-registered)</span>
+                        <span>{cloudMode ? "Needs supplier match" : "New Supplier (Auto-registered)"}</span>
                       </span>
                     )}
                   </div>
@@ -806,7 +816,7 @@ export const InvoiceUploadModal: React.FC<InvoiceUploadModalProps> = ({
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                  + New Item
+                                  {cloudMode ? "Needs product match" : "+ New Item"}
                                 </span>
                               )}
                             </td>
