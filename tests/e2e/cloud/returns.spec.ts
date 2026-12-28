@@ -215,7 +215,7 @@ test("edits a Wine Shop product without changing its bottle conversion", async (
   await page.getByRole("navigation").getByRole("button", { name: "Liquor Products" }).click();
   await expect(page.getByRole("button", { name: "Smart Scan" })).toBeVisible();
   await page.getByRole("button", { name: "Edit" }).click();
-  await page.getByLabel("Sale price per bottle").fill("700");
+  await page.getByLabel("Sale price per bottle", { exact: true }).fill("700");
   await page.getByRole("button", { name: "Update product" }).click();
   await expect(page.getByText("Product updated.")).toBeVisible();
 });
@@ -225,7 +225,7 @@ test("general business mode supports shared product, party and stock workflows",
   await page.goto("/cloud.html");
   await expect(page.getByRole("heading", { name: "E2E General Store" })).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("button", { name: "Liquor Products" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Product Master", exact: true }).click();
   await page.getByRole("button", { name: "Add product" }).click();
   await page.getByLabel("Product name").fill("General Store Rice");
   await page.getByLabel("Base unit").fill("kg");
