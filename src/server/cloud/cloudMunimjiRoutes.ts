@@ -1,4 +1,5 @@
 import { Router, type RequestHandler } from "express";
+import { getConfiguredGeminiApiKey } from "../geminiKey.ts";
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { MUNIMJI_SYSTEM_INSTRUCTION } from "../../services/munimjiSystemPrompt.js";
 import { createCloudSessionMiddleware } from "./cloudSession.ts";
@@ -234,7 +235,7 @@ export function createCloudMunimjiRouter(
         res.status(404).json({ error: "Active business location was not found." });
         return;
       }
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      const apiKey = getConfiguredGeminiApiKey();
       if (!apiKey || apiKey.length < 10) {
         res.status(503).json({ error: "Cloud Digital Munimji is not configured yet. Ask the administrator to configure the server-side Gemini key." });
         return;
