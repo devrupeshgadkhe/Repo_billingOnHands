@@ -183,3 +183,7 @@
 ## Implementation reality check — 2026-12-28
 
 This document is the target architecture/aspirational blueprint, not a claim that every autonomous feature is deployed. Offline Munimji exists locally. Cloud now shares the Offline system prompt, has Marathi/Hindi/English chat, browser voice typing and speech playback, and tenant/shop/capability-scoped read-only context for products, stock and Liquor purchases/sales/returns/closings/authorized party balances. Cloud actions are disabled. Cloud parity estimate is approximately 65%; safe action confirmation/navigation, offers/quotations, supplier comparison, expense/P&L analytics, self-tests and continuous audio remain open. Never expose the Offline bundled fallback key in Cloud or connect Cloud to the Local JSON database.
+
+
+## Follow-up implementation status — 2026-12-28
+Cloud Munimji now also supports a safe, whitelisted NAVIGATE action. The server parser accepts only known Cloud tab IDs; CloudApp independently verifies that the current employee may see the target tab before navigation. Business mutations remain disabled. Cloud parity estimate is approximately 70%; confirmation-based business actions, deeper analytics/context and continuous audio remain open. The architecture in this file remains an aspirational target, not a claim of complete autonomous deployment.
