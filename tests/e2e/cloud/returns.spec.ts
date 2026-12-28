@@ -365,7 +365,7 @@ test("Cloud Wine Shop browser journey posts counter sale, counter return, daily 
 
   await page.getByRole("navigation").getByRole("button", { name: "Reports" }).click();
   await page.getByRole("button", { name: "Run report" }).click();
-  await expect(page.getByRole("heading", { name: "Reports", exact: true }).last()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reports", exact: true }).last().last()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Daily closings" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Profit and loss" })).toBeVisible();
   await expect(page.getByText("5500.00")).toBeVisible();
