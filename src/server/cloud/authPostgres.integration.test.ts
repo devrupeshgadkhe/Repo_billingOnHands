@@ -1644,8 +1644,9 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       body: JSON.stringify(liquorClosingPayload)
     });
     assert.equal(liquorClosingResponse.status, 201, await liquorClosingResponse.clone().text());
-    const liquorClosingBody = await liquorClosingResponse.json() as { closing: { id: string; status: string; calculatedClosingValue: string; physicalClosingValue: string; varianceValue: string; items: Array<{ calculated: number; physical: number; variance: number }> } };
+    const liquorClosingBody = await liquorClosingResponse.json() as { closing: { id: string; shiftName: string; status: string; calculatedClosingValue: string; physicalClosingValue: string; varianceValue: string; items: Array<{ calculated: number; physical: number; variance: number }> } };
     assert.equal(liquorClosingBody.closing.status, "finalized");
+    assert.equal(liquorClosingBody.closing.shiftName, "FULL_DAY");
     assert.equal(liquorClosingBody.closing.items[0]?.calculated, 10);
     assert.equal(liquorClosingBody.closing.items[0]?.physical, 9);
     assert.equal(liquorClosingBody.closing.items[0]?.variance, -1);
