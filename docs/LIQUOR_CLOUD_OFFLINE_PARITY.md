@@ -55,3 +55,10 @@ Scope: **Wine/Liquor Shop only** until this checklist is complete and regression
 - General-mode purchase navigation is labelled Purchases; Wine Shop retains its separate Purchase menu.
 - Playwright tests navigate directly to Purchases and do not rely on the removed document-type switcher.
 - Smart Scan Scan Again is exercised as a second extraction attempt before reviewed details are loaded into the purchase draft.
+
+## 2026-12-28 — Wholesale rate-card read/detail parity batch
+
+- Cloud rate-card GET now returns party name and nested product-rate lines (product, bottle/case basis, saved rate and case-size snapshot), grouped per card within the authenticated tenant/shop scope.
+- Cloud Rate Cards now shows the saved card register with generic/party-specific assignment, effective period, active status and each product rate; the existing create form remains separate below the register.
+- This is list/detail parity only. Rate-card edit, safe deactivation/versioning and historical override audit UI remain open; no destructive delete was introduced.
+- Route SQL and UI changes require Cloud Frontend, PostgreSQL 15/16/17 and Windows Electron CI before marking the batch verified.

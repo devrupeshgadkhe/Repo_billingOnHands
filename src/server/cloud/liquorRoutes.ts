@@ -584,11 +584,30 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       const result = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "catalog.read", async client => {
         await assertWineShop(client, tenantId, shopId);
         const cards = await client.query<Record<string, unknown>>(
-          "SELECT id,party_id,name,effective_from,effective_to,is_active,created_at FROM public.liquor_rate_cards " +
-          "WHERE tenant_id=$1 AND shop_id=$2 AND ($3='' OR party_id=$3::uuid) ORDER BY effective_from DESC,created_at DESC LIMIT 200",
+          "SELECT c.id,c.party_id,c.name,c.effective_from,c.effective_to,c.is_active,c.created_at,p.name AS party_name," +
+          "l.id AS line_id,l.item_id,i.name AS product_name,l.rate_basis,l.unit_rate::text AS unit_rate,l.bottles_per_case_snapshot " +
+          "FROM public.liquor_rate_cards c LEFT JOIN public.parties p ON p.tenant_id=c.tenant_id AND p.shop_id=c.shop_id AND p.id=c.party_id " +
+          "LEFT JOIN public.liquor_rate_card_lines l ON l.tenant_id=c.tenant_id AND l.shop_id=c.shop_id AND l.rate_card_id=c.id " +
+          "LEFT JOIN public.items i ON i.tenant_id=l.tenant_id AND i.shop_id=l.shop_id AND i.id=l.item_id " +
+          "WHERE c.tenant_id=$1 AND c.shop_id=$2 AND ($3='' OR c.party_id=$3::uuid) " +
+          "ORDER BY c.effective_from DESC,c.created_at DESC,l.created_at ASC LIMIT 2000",
           [tenantId,shopId,partyId]
         );
-        return cards.rows;
+        const grouped = new Map<string, Record<string, unknown>>();
+        for (const row of cards.rows) {
+          const id = String(row.id);
+          let card = grouped.get(id);
+          if (!card) {
+            card = { id, party_id: row.party_id, party_name: row.party_name, name: row.name, effective_from: row.effective_from,
+              effective_to: row.effective_to, is_active: row.is_active, created_at: row.created_at, lines: [] as Array<Record<string, unknown>> };
+            grouped.set(id, card);
+          }
+          if (row.line_id) (card.lines as Array<Record<string, unknown>>).push({
+            id: row.line_id, item_id: row.item_id, product_name: row.product_name, rate_basis: row.rate_basis,
+            unit_rate: row.unit_rate, bottles_per_case_snapshot: row.bottles_per_case_snapshot
+          });
+        }
+        return Array.from(grouped.values());
       });
       res.setHeader("Cache-Control", "no-store");
       res.json({ items: result });

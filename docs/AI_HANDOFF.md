@@ -1128,3 +1128,10 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Remaining Liquor parity work includes full purchase/sales bill lifecycle, expense/TCS standalone workflows, rate-card CRUD/history, supplier/wholesale-party parity, stock/godown/adjustment parity, all Offline reports/exports, complete settings/receipt print behavior, detailed Munimji task/domain coverage, Smart Scan save/re-analysis acceptance beyond purchase draft, and full Desktop/Tablet/Mobile journeys.
 - Munimji remains authenticated and shop-scoped, uses server-side Gemini, supports Marathi/Hindi/English, voice typing/output, business context and role-safe navigation. It is currently read-only except navigation; it must never claim that a transaction was saved.
 - No Production deployment/rollback, production Supabase migration/data mutation, destructive action, or secret change. Keep the Vercel Production gate and require explicit release approval after all Liquor parity gates pass.
+
+
+## 2026-12-28 — Wholesale rate-card detail register (in progress)
+
+- Rate-card Cloud read endpoint now joins party, rate-card lines and product names and groups lines per card; UI renders effective period, status, assignment and per-product rates above the create form.
+- Edit/deactivate/history actions are not yet implemented. Verify successful seeded-row SQL execution in PostgreSQL integration before considering this parity complete.
+- User scope remains Wine/Liquor Shop only; keep other business modes deferred and do not deploy Production.
