@@ -291,3 +291,13 @@ Preserve Developer Login, Developer Owner Creation, Owner Login, Cloud Authentic
 - Corrected selectors to Supplier index 0, Stock Location index 1, Product index 2, Rate Basis index 3 in source/test commit `0907bd2547e5f903967cac5cf4f3dd0311e95e80`.
 - Latest Cloud Frontend run `52238703149` queued; latest Windows Electron run `52238703102` pending. Previous Electron run `52238297208` was still packaging for prior source.
 - Supabase migration 031 and SQL test 020 remain verified; PG runs `52237150196` and `52237536605` passed PG15/16/17. No customer transaction, stock, ledger or secret changed.
+
+
+## 2026-12-28 — Purchase/Return E2E now passes
+
+- Latest Cloud Frontend Validation `52238703149` on `0907bd2`: **SUCCESS**; all 10 browser E2E tests passed (9.3 seconds), including the new purchase tax selection + partial purchase return reversal scenario. TypeScript, unit tests, Cloud API tests, production builds and server bundles also passed.
+- Prior E2E timeouts were test-fixture select ordering, not application behavior; corrected order is Supplier 0, Stock Location 1, Product 2, Rate Basis 3.
+- Latest Windows Electron run `52238703102` pending; no SQLite smoke test success claimed. Prior run `52238297208` still packaging when checked.
+- PostgreSQL runs `52237150196` and `52237536605` passed PG15/16/17. Migration 031 and SQL test 020 verified.
+- Exact-SHA Vercel lookup for `0907bd2` returned no deployment; production alias remains older source `873ee994`. No manual deploy/promotion.
+- No customer transactions written; no test/e2e tenant found. Need a designated test tenant for live reconciliation.
