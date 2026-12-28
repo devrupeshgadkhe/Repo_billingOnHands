@@ -21,10 +21,24 @@ BEGIN
   );
   IF missing_columns <> 0 THEN RAISE EXCEPTION 'Missing % Liquor purchase-tax columns.', missing_columns; END IF;
 
-  SELECT column_default NOT LIKE '%components%' INTO bad_snapshot_default
+  SELECT column_default IS NULL
+    OR column_default NOT LIKE '%components%'
+    OR column_default NOT LIKE '%taxTotal%'
+    OR column_default NOT LIKE '%embeddedTaxTotal%'
+    OR column_default NOT LIKE '%separatelyCollectedTaxTotal%'
+    OR column_default NOT LIKE '%tcsTotal%'
+    OR column_default NOT LIKE '%nonCreditableTaxTotal%'
+  INTO bad_snapshot_default
   FROM information_schema.columns
   WHERE table_schema='public' AND table_name='liquor_purchase_lines' AND column_name='tax_snapshot';
-  IF bad_snapshot_default THEN RAISE EXCEPTION 'Legacy purchase lines must default to an empty tax snapshot.'; END IF;
+  IF bad_snapshot_default THEN RAISE EXCEPTION 'Legacy purchase lines must default to a complete empty tax snapshot.'; END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='liquor_purchase_receipts'
+      AND column_name IN ('line_tax_total','embedded_tax_total','separately_collected_tax_total','line_tcs_total','non_creditable_tax_total')
+      AND (column_default IS NULL OR column_default NOT LIKE '%0%')
+  ) THEN RAISE EXCEPTION 'New receipt tax totals must default to zero for legacy receipts.'; END IF;
 
   SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.liquor_purchase_lines'::regclass AND conname='liquor_purchase_lines_tax_snapshot_shape_check') INTO snapshot_constraint;
   SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.liquor_purchase_receipts'::regclass AND conname='liquor_purchase_receipts_line_tax_totals_check') INTO totals_constraint;
