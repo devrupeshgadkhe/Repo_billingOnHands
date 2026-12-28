@@ -40,7 +40,7 @@ test("creates a flexible service job, posts its GST invoice and manages warranty
  await expect(page.getByText("Cloud Sync · Remote sync eligible")).toBeVisible();
  await expect(page.getByText(/Latest change sequence: 12/)).toBeVisible();
  await expect(page.getByRole("navigation").getByRole("button",{name:"Job Cards & Repairs"})).toBeVisible();
- await page.getByRole("navigation").getByRole("button",{name:"Service Centre"}).click();
+ await page.getByRole("navigation").getByRole("button",{name:"Job Cards & Repairs"}).click();
  await page.getByRole("button",{name:/New job card/}).click();
  await page.getByLabel("Job card number").fill("SC-E2E-001");
  await page.getByLabel("Customer name").fill("Test Customer");
