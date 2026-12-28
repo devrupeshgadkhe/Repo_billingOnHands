@@ -924,8 +924,12 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
             if(!source)return{status:400,body:{error:"A return line does not belong to the selected original invoice."}};
             const remaining=Number(source.quantity)-Number(source.returned);
             if(Number(line.quantity)>remaining+0.000001)return{status:409,body:{error:"Return quantity exceeds the unreturned quantity on the original invoice.",originalLineId:line.originalLineId,remaining:remaining.toFixed(3)}};
-            const unitPrice=Number(source.total_amount)/Number(source.quantity),amount=Number((unitPrice*Number(line.quantity)).toFixed(2));
-            prepared.push({originalLineId:line.originalLineId,itemId:source.item_id,itemName:source.item_name_snapshot,hsn:source.hsn_snapshot,quantity:Number(line.quantity),unitPrice,amount,unitCost:Number(source.unit_cost)});
+            const fraction=Number(line.quantity)/Number(source.quantity);
+            const baseAmount=Number((Number(source.amount_before_tax)*fraction).toFixed(2));
+            const taxAmount=Number((Number(source.tax_amount)*fraction).toFixed(2));
+            const taxSnapshot=prorateLiquorTaxBreakdown(source.extra_snapshot?.liquorTaxBreakdown,fraction);
+            const amount=Number((baseAmount+taxAmount).toFixed(2));
+            prepared.push({originalLineId:line.originalLineId,itemId:source.item_id,itemName:source.item_name_snapshot,hsn:source.hsn_snapshot,quantity:Number(line.quantity),unitPrice:Number(source.unit_price),amount,baseAmount,taxAmount,taxSnapshot,unitCost:Number(source.unit_cost)});
           }
         }else{
           const original=await client.query<{id:string;receipt_number:string;supplier_party_id:string;supplier_name_snapshot:string;status:string}>(
@@ -951,7 +955,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
             const remaining=Number(source.received_bottles)-Number(source.returned);
             if(Number(line.quantity)>remaining+0.000001)return{status:409,body:{error:"Return quantity exceeds the unreturned quantity on the original receipt.",originalLineId:line.originalLineId,remaining:remaining.toFixed(3)}};
             const unitPrice=Number(source.line_cost)/Number(source.received_bottles),amount=Number((unitPrice*Number(line.quantity)).toFixed(2));
-            prepared.push({originalLineId:line.originalLineId,itemId:source.item_id,itemName:source.item_name,hsn:source.hsn,quantity:Number(line.quantity),unitPrice,amount,unitCost:Number(source.landed_cost_per_bottle)});
+            prepared.push({originalLineId:line.originalLineId,itemId:source.item_id,itemName:source.item_name,hsn:source.hsn,quantity:Number(line.quantity),unitPrice,amount,baseAmount:amount,taxAmount:0,taxSnapshot:prorateLiquorTaxBreakdown(null,0),unitCost:Number(source.landed_cost_per_bottle)});
           }
         }
         if(returnType==="purchase_return"){
