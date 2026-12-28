@@ -25,6 +25,11 @@ const POLICIES: Readonly<Record<string, RateLimitPolicy>> = Object.freeze({
     maxAttempts: 10,
     windowSeconds: 15 * 60,
     blockSeconds: 30 * 60
+  },
+  "cloud-munimji:user:": {
+    maxAttempts: 30,
+    windowSeconds: 15 * 60,
+    blockSeconds: 15 * 60
   }
 });
 
