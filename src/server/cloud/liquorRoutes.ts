@@ -4,6 +4,8 @@ import { createCloudSessionMiddleware } from "./cloudSession.ts";
 import { withAuthorizedShopTransaction } from "./tenantTransaction.ts";
 import type { CloudPgPool } from "./tenantTransaction.ts";
 import { hasShopCapability } from "./shopAuthorization.ts";
+import { calculateLiquorSaleTax } from "./liquorSaleTax.ts";
+import { readCloudLiquorTaxRules } from "./liquorTaxSettingsRoutes.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY = /^[A-Za-z0-9._:-]{16,128}$/;
@@ -582,9 +584,23 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
         await client.query("INSERT INTO public.idempotency_keys(tenant_id,shop_id,idempotency_key,request_hash,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '24 hours')",[tenantId,shopId,key,hash]);
         const godown=await client.query<{id:string}>("SELECT id FROM public.godowns WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,body.godownId]);
         if(!godown.rows[0])return{status:400,body:{error:"Stock location was not found for this shop."}};
-        const profiles=await client.query<{item_id:string}>(
-          "SELECT item_id FROM public.liquor_item_profiles WHERE tenant_id=$1 AND shop_id=$2 AND item_id=ANY($3::uuid[])",[tenantId,shopId,lines.map(x=>x.itemId)]);
-        if(profiles.rows.length!==new Set(lines.map(x=>x.itemId)).size)return{status:400,body:{error:"Every counter sale line must reference a Wine Shop product."}};
+        const profiles=await client.query<{item_id:string;product_type:string}>(
+          "SELECT p.item_id,COALESCE(NULLIF(p.product_category,''),NULLIF(i.category,''),'') AS product_type FROM public.liquor_item_profiles p JOIN public.items i ON i.tenant_id=p.tenant_id AND i.shop_id=p.shop_id AND i.id=p.item_id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.item_id=ANY($3::uuid[])",
+          [tenantId,shopId,lines.map(x=>x.itemId)]);
+        const profileMap=new Map(profiles.rows.map(x=>[x.item_id,x]));
+        if(profileMap.size!==new Set(lines.map(x=>x.itemId)).size)return{status:400,body:{error:"Every counter sale line must reference a Wine Shop product."}};
+        const taxSettings=await client.query<{setting_value:unknown}>(
+          "SELECT setting_value FROM public.shop_settings WHERE tenant_id=$1 AND shop_id=$2 AND setting_key='liquor_tax_rules'",
+          [tenantId,shopId]);
+        const taxRules=readCloudLiquorTaxRules(taxSettings.rows[0]?.setting_value);
+        const preparedLines=lines.map(line=>{
+          const baseAmount=Number((Number(line.bottleQuantity)*Number(line.unitRate)).toFixed(2));
+          const tax=calculateLiquorSaleTax(baseAmount,taxRules,{
+            transaction:"counter_sale",productType:profileMap.get(line.itemId)?.product_type??"",
+            date:businessDate,buyerUse:"personal_retail"
+          });
+          return{...line,baseAmount,tax,totalAmount:tax.totalAmount};
+        });
         const required=new Map<string,number>();for(const line of lines)required.set(line.itemId,(required.get(line.itemId)??0)+Number(line.bottleQuantity));
         const balances=new Map<string,number>();
         for(const [itemId,qty] of required){
@@ -594,21 +610,23 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           const available=Number(stock.rows[0]?.quantity??0);balances.set(itemId,available);
           if(available<qty)return{status:409,body:{error:"Insufficient bottle stock for one or more counter sale items.",itemId,available:available.toFixed(3),required:qty.toFixed(3)}};
         }
-        const cash=lines.filter(x=>x.paymentMode==="cash").reduce((s,x)=>s+Number(x.bottleQuantity)*Number(x.unitRate),0);
-        const upi=lines.filter(x=>x.paymentMode==="upi").reduce((s,x)=>s+Number(x.bottleQuantity)*Number(x.unitRate),0);
-        const card=lines.filter(x=>x.paymentMode==="card").reduce((s,x)=>s+Number(x.bottleQuantity)*Number(x.unitRate),0);
-        const other=lines.filter(x=>x.paymentMode==="other").reduce((s,x)=>s+Number(x.bottleQuantity)*Number(x.unitRate),0);
+        const cash=Number(preparedLines.filter(x=>x.paymentMode==="cash").reduce((s,x)=>s+x.totalAmount,0).toFixed(2));
+        const upi=Number(preparedLines.filter(x=>x.paymentMode==="upi").reduce((s,x)=>s+x.totalAmount,0).toFixed(2));
+        const card=Number(preparedLines.filter(x=>x.paymentMode==="card").reduce((s,x)=>s+x.totalAmount,0).toFixed(2));
+        const other=Number(preparedLines.filter(x=>x.paymentMode==="other").reduce((s,x)=>s+x.totalAmount,0).toFixed(2));
+        const taxTotal=Number(preparedLines.reduce((s,x)=>s+x.tax.breakdown.totalTax,0).toFixed(2));
+        const embeddedTaxTotal=Number(preparedLines.reduce((s,x)=>s+x.tax.breakdown.embeddedTax,0).toFixed(2));
         const total=Number((cash+upi+card+other).toFixed(2));
         const sale=await client.query<{id:string}>(
-          "INSERT INTO public.liquor_counter_sales(tenant_id,shop_id,sale_number,business_date,shift_name,status,cash_total,upi_total,card_total,other_total,grand_total,created_by) VALUES($1,$2,$3,$4,$5,'posted',$6,$7,$8,$9,$10,$11) RETURNING id",
-          [tenantId,shopId,saleNumber,businessDate,shiftName,cash.toFixed(2),upi.toFixed(2),card.toFixed(2),other.toFixed(2),total.toFixed(2),userId]);
+          "INSERT INTO public.liquor_counter_sales(tenant_id,shop_id,sale_number,business_date,shift_name,status,cash_total,upi_total,card_total,other_total,grand_total,tax_total,embedded_tax_total,created_by) VALUES($1,$2,$3,$4,$5,'posted',$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id",
+          [tenantId,shopId,saleNumber,businessDate,shiftName,cash.toFixed(2),upi.toFixed(2),card.toFixed(2),other.toFixed(2),total.toFixed(2),taxTotal.toFixed(2),embeddedTaxTotal.toFixed(2),userId]);
         const saleId=sale.rows[0]?.id;if(!saleId)throw new Error("Counter sale could not be posted.");
         const saved=[];
-        for(const line of lines){
-          const lineTotal=Number((Number(line.bottleQuantity)*Number(line.unitRate)).toFixed(2));
+        for(const line of preparedLines){
+          const lineTotal=line.totalAmount;
           const inserted=await client.query<{id:string}>(
-            "INSERT INTO public.liquor_counter_sale_lines(tenant_id,shop_id,counter_sale_id,item_id,bottle_quantity,unit_rate,line_total,payment_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
-            [tenantId,shopId,saleId,line.itemId,line.bottleQuantity,line.unitRate,lineTotal.toFixed(2),line.paymentMode]);
+            "INSERT INTO public.liquor_counter_sale_lines(tenant_id,shop_id,counter_sale_id,item_id,bottle_quantity,unit_rate,line_total,payment_mode,tax_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) RETURNING id",
+            [tenantId,shopId,saleId,line.itemId,line.bottleQuantity,line.unitRate,lineTotal.toFixed(2),line.paymentMode,JSON.stringify(line.tax.breakdown)]);
           const lineId=inserted.rows[0]?.id;if(!lineId)throw new Error("Counter sale line could not be created.");
           await client.query(
             "UPDATE public.stock_balances SET quantity=quantity-$5,updated_at=now() WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
@@ -619,9 +637,9 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
           await client.query(
             "INSERT INTO public.stock_movements(tenant_id,shop_id,item_id,godown_id,batch_id,movement_type,quantity_delta,unit,source_type,source_id,source_line_id,unit_cost,occurred_at,actor_user_id,reason) VALUES($1,$2,$3,$4,NULL,'sale',$5,'BTL','liquor_counter_sale',$6,$7,$8,($10::date::timestamp AT TIME ZONE (SELECT timezone FROM public.shops WHERE tenant_id=$1 AND id=$2)),$9,'Liquor counter sale')",
             [tenantId,shopId,line.itemId,body.godownId,(-Number(line.bottleQuantity)).toFixed(3),saleId,lineId,cost.rows[0]?.unit_cost??"0",userId,businessDate]);
-          saved.push({id:lineId,itemId:line.itemId,bottleQuantity:line.bottleQuantity,unitRate:line.unitRate,lineTotal:lineTotal.toFixed(2),paymentMode:line.paymentMode});
+          saved.push({id:lineId,itemId:line.itemId,bottleQuantity:line.bottleQuantity,unitRate:line.unitRate,baseAmount:line.baseAmount.toFixed(2),taxTotal:line.tax.breakdown.totalTax.toFixed(2),taxToCollect:line.tax.taxToCollect.toFixed(2),lineTotal:lineTotal.toFixed(2),paymentMode:line.paymentMode,taxSnapshot:line.tax.breakdown});
         }
-        const responseBody={sale:{id:saleId,saleNumber,businessDate,shiftName,cashTotal:cash.toFixed(2),upiTotal:upi.toFixed(2),cardTotal:card.toFixed(2),otherTotal:other.toFixed(2),grandTotal:total.toFixed(2),lines:saved}};
+        const responseBody={sale:{id:saleId,saleNumber,businessDate,shiftName,cashTotal:cash.toFixed(2),upiTotal:upi.toFixed(2),cardTotal:card.toFixed(2),otherTotal:other.toFixed(2),taxTotal:taxTotal.toFixed(2),embeddedTaxTotal:embeddedTaxTotal.toFixed(2),grandTotal:total.toFixed(2),lines:saved}};
         await client.query(
           "INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,after_snapshot,request_id) VALUES($1,$2,$3,'liquor.counter_sale.posted','liquor_counter_sale',$4,$5::jsonb,$6)",
           [tenantId,shopId,userId,saleId,JSON.stringify(responseBody),randomUUID()]);
