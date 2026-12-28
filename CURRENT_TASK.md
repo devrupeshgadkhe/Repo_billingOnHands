@@ -1,3 +1,36 @@
+# Current Task — 2026-12-28 Cloud Wine Shop handover
+
+**Latest code commit:** `54a505900a62e54ba7ecfd4d94f256618e980d44`; current main may include automated version bumps.
+**Recent verified baseline:** Dashboard shop-heading regression fix `7ce0417788903ea3cb2d7a0ecd3e85bbb7612ee3` passed Cloud Frontend Validation run `52214087318` and Windows Electron run `52214087466`.
+**Current UI batch:** `3a695243319aea43f0a9cf31eded97acab2c2ca9` adds `CloudLiquorTaxSettings.tsx`; `54a505900a62e54ba7ecfd4d94f256618e980d44` exposes an owner-only Tax Settings navigation entry and screen. It reuses secured GET/PUT `/settings/liquor-tax`; no database schema/data changes were made.
+**Validation pending:** Cloud Frontend Validation run `52218188400` was in progress; Windows Electron run `52218188435` was pending. Vercel deployment for `54a5059` was queued. Refresh before claiming success.
+**Production safety:** No manual deployment/promotion or database migration/data write was performed.
+
+## Immediate remaining work — do not restart completed work
+
+1. Refresh CI and Vercel status for `54a5059`; fix any TypeScript/E2E regressions.
+2. Sales tax parity remains unfinished:
+   - Counter Sale currently computes quantity × unit rate only and has no tax snapshot column.
+   - Wholesale Sale currently writes `tax_amount=0` and posts untaxed totals.
+   - Shared engine: `src/server/liquorTaxEngine.ts`; shop rules: `shop_settings.setting_key='liquor_tax_rules'`; settings route exports `readCloudLiquorTaxRules`.
+   - Wholesale can store immutable per-line components in `invoice_lines.extra_snapshot`. Counter requires an additive migration to `liquor_counter_sale_lines` (tax snapshot JSONB plus constraints/index as appropriate). Prepare and validate migration in source, but do not apply it to production without explicit approval.
+   - Preserve payment-mode totals, party ledger, invoice print, returns, reports and daily closing reconciliation. Never trust client-supplied tax values/rules.
+   - Handle TCS exception evidence and effective dates without client boolean bypass.
+3. Verify Tax Settings UI against API permissions, empty settings, validation errors, effective dates and TCS statutory validation.
+4. Integrate existing Gemini Smart Scan/OCR into Cloud Liquor Purchase (review-first, no auto-post); verify OCR pipeline/API.
+5. Add Cloud Digital Munimji only after checking secure tenant/shop-scoped AI APIs and supported actions.
+6. Keep UI labels/menu naming consistent; do not redesign menu bar.
+7. Run focused tax tests, full Cloud/frontend build and E2E, PostgreSQL schema/integration tests, Electron/SQLite tests, plus unrelated business-mode regression checks.
+
+## Guardrails
+- Work only in `devrupeshgadkhe/Repo_billingOnHands` on `main`; no scratch repo.
+- Preserve Developer/Owner auth, tenant/shop isolation, employee permissions, all business modes, local JSON/Electron and SQLite compatibility.
+- Do not hardcode unverified Maharashtra excise/tax rates. Use configured and legally reviewed rules/source documents.
+- No production DB migration/data write, secret change, manual production deploy/promotion or destructive operation without explicit approval.
+- Never skip/weaken tests or claim 100% without complete evidence.
+
+---
+
 # Current Task — 2026-12-27
 
 **Canonical environment state:** `docs/CURRENT_ENVIRONMENT_STATUS.md`  
