@@ -189,3 +189,11 @@ Keep the previously audited Wine Shop sales-tax parity task as the next separate
 - Cloud Frontend run `52237715384` completed: 9 E2E tests passed; new purchase/partial-return scenario failed only because Playwright `getByLabel("Supplier")` matched the Supplier select, Supplier name input and Supplier reference input. Corrected to exact label selection in commit `f1c52a2c5097fb3b1b2df4eb5ce57fb2c2b88a72`.
 - Latest frontend run `52237978118` queued; latest Windows Electron `52237978139` pending. Previous PG run `52237536605` passed PG15/16/17; baseline frontend `52237150283` and PG `52237150196` passed.
 - No actual/customer transaction data was written. Migration 031 remains applied. Vercel still not verified for current source; no manual deployment.
+
+
+## 2026-12-28 — Stable selectors for Purchase/Return E2E
+
+- Latest test source `c65b5836a04e874d21bdd0c7093c10d48940c29b` changes the Cloud Purchase E2E to use ordered form selects for Supplier, Product and Rate basis; avoids accessible-label ambiguity from nested select option text and similarly prefixed Supplier Name/Reference labels.
+- Frontend run `52238297144` queued; Electron `52238297208` pending. Run `52237978118` for previous selector version was still in progress when corrected; treat it as superseded.
+- PostgreSQL run `52237536605` passed all three versions; baseline frontend `52237150283` passed. Migration 031 is applied and SQL test 020 passed.
+- No test tenant was found in Supabase by read-only slug/name search; do not post test transactions to customer books. Vercel exact source still not confirmed; no manual deploy.
