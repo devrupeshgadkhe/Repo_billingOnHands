@@ -159,3 +159,12 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 - Shared Offline Munimji prompt has been extracted and reused by the Cloud assistant. Cloud currently provides read-only product/price/stock answers in Marathi, Hindi and English, scoped to the selected shop and protected by Cloud session, membership, `catalog.read`, server-only Gemini configuration and PostgreSQL rate limiting.
 - Do not mark Digital Munimji as complete or as full Offline parity. Voice/audio/TTS, broader liquor purchase/sale/party/ledger/offer/report context and safe action handoff through existing Cloud APIs with explicit confirmation remain open.
 - Liquor Shop implementation remains approximately 85% technically covered; legal/excise validation and complete shift-close/report acceptance are not complete. Cloud Frontend Validation run `52266377454` passed for code commit `611167a3f72d88078b505276c8914b81851a8d01`; PostgreSQL and Electron workflows for that commit were pending at the time of this note.
+
+
+## Liquor Shop status update — 2026-12-28
+- Technical feature coverage estimate is now approximately **90%**, not legal or production certification.
+- Offline full clean-install acceptance passes. Cloud UI/API cover product master, purchases/Smart Scan review, rate cards, wholesale/counter sales, stock events, formal returns, daily close/reversal and reports.
+- Cloud browser E2E now covers counter sale → formal counter return with UPI refund → daily close → reports. PostgreSQL 15/16/17 integration validates the real API/schema lifecycle, tax snapshot reversal, stock restoration, party ledger, idempotency, tenant isolation and concurrency.
+- Digital Munimji can answer from selected-shop Liquor purchase/sales/returns/closing context and authorized party balances; it cannot post transactions.
+- Remaining: multi-shift close/reconciliation policy; production stock/cash/tax/ledger reconciliation; migration 032 approval/application; server-side production Gemini configuration; official Maharashtra licence/excise/tax/receipt/retention source documents and qualified review. No statutory/legal 100% claim until confirmed.
+- Current code CI: Cloud Frontend `52269774762` SUCCESS; PostgreSQL 15/16/17 `52269774735` SUCCESS; Windows Electron `52269774643` pending.
