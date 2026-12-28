@@ -623,3 +623,15 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Current main Vercel production deployment `dpl_HBc27MzEwQoVVAzJVsh51rRXrdHC` (source SHA `2b5919e5c23acd8172ddc460bbfeb749b362751f`) is READY. The older direct deployment for `54a5059` was CANCELED as superseded; latest main is deployed.
 - Rechecked sale-posting gap: Cloud Counter Sale and Wholesale Sale still do not use the persisted configurable tax rules. Counter has no line tax snapshot; Wholesale stores zero tax and posts untaxed totals. The tax engine and settings API exist, but sale posting and downstream reconciliation remain unimplemented.
 - No application code or production data/schema changed in this verification pass.
+
+
+## 2026-12-28 — Cloud Liquor sales taxation, snapshots, returns and reporting
+
+- Added shared server-authoritative sale tax calculator and tests for inclusive/exclusive tax, configured-rule matching, effective dates, no-rule behavior and original-snapshot return proration.
+- Integrated configured rules into Cloud Counter Sale and Wholesale Sale. Counter lines persist JSONB tax snapshots; header tax totals and payment-mode totals include collected tax. Wholesale invoice line snapshots are stored in `extra_snapshot`; invoice total and party ledger use the collected amount.
+- Formal wholesale sale returns prorate original tax snapshots and reverse the original tax amount; reports now include counter, wholesale and negative wholesale-return tax components. CloudOperations shows collected/embedded tax in post confirmation.
+- Additive migration `20261228041129_liquor_sale_tax_snapshots` applied to Supabase project `eopbuxayflecxeusvhyi`; repository migration history registered for 028 and 029. No customer transaction/stock/ledger writes or secrets changed.
+- Added SQL schema test 018 and wired it into Cloud PostgreSQL integration. Live schema test passed. Cloud Frontend Validation 52222721278 SUCCESS; Cloud Authentication PostgreSQL Integration 52222716289 SUCCESS on PG15/16/17; PostgreSQL Schema Draft Validation 52222613881 SUCCESS.
+- Windows Electron run 52222721392 still running at Windows installer packaging; previous steps including SQLite tests, TypeScript and web build passed. Await installer, SQLite smoke and release upload before claiming Electron verification.
+- Vercel deployment dpl_5odM15Aszxb4Wi4BVaJR1819U4kv for main d201bfa READY and production alias confirmed. Runtime error/fatal log query returned none; /health/ready has not been rechecked (last known HTTP 503 runtime_role_unverified).
+- Next: finish Electron run; then implement Cloud Smart Scan with purchase discount/per-line tax persistence and review-first behavior, followed by a properly tenant-scoped Cloud AI Munimji. Preserve local AI client boundaries and never auto-post scans.

@@ -486,3 +486,60 @@ Finish Windows Runs #555 (`51538339883`) and #557 (`51538698060`); verify the El
 - Latest Vercel production deployment `dpl_HBc27MzEwQoVVAzJVsh51rRXrdHC` for current main SHA `2b5919e5c23acd8172ddc460bbfeb749b362751f`: READY. Deployment for the earlier `54a5059` source was CANCELED as a superseded deployment; current main is deployed.
 - Re-read the live sale routes: Cloud Counter Sale remains untaxed (payment mode totals are based on quantity × unit rate; no line tax snapshot), and Cloud Wholesale Sale remains untaxed (`invoice_lines.tax_amount=0`, `total_amount=amount_before_tax`, ledger debit equals subtotal). Existing tax engine/settings persistence are not yet consumed by sale posting.
 - No production DB migration, customer data write, secret change, or manual deployment action was performed. Sales-tax posting, immutable snapshots, returns/reports/daily-close reconciliation remain the next implementation priority.
+
+
+# Continuation update — 2026-12-28: Cloud Liquor sale-tax posting implemented
+
+# Current task — 2026-12-28 (latest verified continuation)
+
+**Repository:** `devrupeshgadkhe/Repo_billingOnHands`, branch `main` only. Do not use the scratch repository.
+
+**Latest application source:** `91881ecaf82dc9274bb904844833797553b23cfb` (`feat(liquor): show collected tax after cloud sale posting`).  
+**Latest main HEAD:** `d201bfa3c96676f43ab37ad89a65cb2d05d02ed3` (automated release bump v1.1.335).  
+**Current production Vercel deployment:** `dpl_5odM15Aszxb4Wi4BVaJR1819U4kv`, READY; production alias `billing-on-hands-cloud.vercel.app` points to this deployment.
+
+## Completed in this batch — Cloud Liquor/Wine Shop sales taxation
+
+- Added shared server-side calculator `src/server/cloud/liquorSaleTax.ts` and unit tests for separately collected tax, inclusive tax, no-rule/out-of-scope/effective-date behavior, and partial-return proration.
+- Cloud Counter Sale now loads the shop's persisted `liquor_tax_rules`, derives product scope from the Liquor product category (fallback to item category), and calculates tax server-side for the counter-sale date. Client-supplied tax amounts are not trusted. Each line stores an immutable JSONB tax snapshot; counter header stores tax totals; payment-mode totals and grand total include separately collected tax. Response reports tax collected and embedded tax.
+- Cloud Wholesale Sale now applies the same configured/effective-date/product-scoped rules. Invoice lines store immutable tax breakdown in `extra_snapshot`; invoice total, `tax_total`, and party-ledger debit reconcile to base amount plus separately collected tax.
+- Formal Wholesale Sale Return now prorates the original posted line's tax snapshot (does not recalculate using today's rates), and the credit note/party ledger reverse the original separately collected tax. Sales tax report includes counter sales, wholesale sales, and negative wholesale-return tax components.
+- CloudOperations displays tax collected/embedded in the posting confirmation.
+- No statutory VAT/excise rates were hardcoded. Rules remain owner-configured; test rules should only be used in a test tenant/shop.
+
+## Database change (approved by user)
+
+- Added `docs/sql/029_liquor_sale_tax_snapshots.sql`.
+- Applied additive Supabase migration `20261228041129_liquor_sale_tax_snapshots` to project `eopbuxayflecxeusvhyi`.
+- New schema: `liquor_counter_sales.tax_total`, `embedded_tax_total`, and `liquor_counter_sale_lines.tax_snapshot`, with integrity constraints and safe zero/empty defaults.
+- Registered `028_developer_control_login.sql` and `029_liquor_sale_tax_snapshots.sql` in `boh_migrations.schema_migrations` so the repository migration runner will not reapply already-applied migrations.
+- Added `docs/sql/tests/018_liquor_sale_tax_snapshots.sql` and wired it into Cloud PostgreSQL integration workflow. Test was also run read-only against the live project and passed.
+- Production counter sales/lines table counts were zero at verification; no customer transaction, stock, ledger, credential, or secret data was written/changed. Supabase advisor check returned no warning issues.
+
+## Verification evidence
+
+- Cloud Frontend Validation run `52222721278` on source SHA `91881ec`: SUCCESS — TypeScript, developer-session tests, Liquor tax tests, Cloud API tests, production web/server builds, bundle verification, and Cloud browser E2E.
+- Cloud Authentication PostgreSQL Integration run `52222716289`: SUCCESS on PostgreSQL 15, 16, and 17; migrations and SQL test 018 ran successfully.
+- PostgreSQL Schema Draft Validation run `52222613881`: SUCCESS.
+- Windows Electron run `52222721392` on source SHA `91881ec`: IN PROGRESS at Windows executable packaging when this note was written. SQLite migration/persistence/network tests, TypeScript validation, web/Express build, icon verification all passed; Electron installer build, SQLite smoke, release asset upload still pending. Do not claim Electron complete until run finishes.
+- Vercel deployment `dpl_5odM15Aszxb4Wi4BVaJR1819U4kv` for main `d201bfa`: READY; production alias verified. No error/fatal runtime logs were found in the last 10-minute query window. This does not replace a successful `/health/ready` HTTP check; last recorded readiness check remains HTTP 503 `runtime_role_unverified` until retested.
+
+## Manual smoke test — test tenant/shop only
+
+1. Owner → Liquor Tax Settings: add a small test rule with effective date today and exact product category/type; enable Counter Sale and Wholesale Sale.
+2. Post one Counter Sale; confirm the success banner's tax-collected/embedded amount and counter total/payment mode.
+3. Post a Wholesale Sale; confirm invoice total and party ledger debit.
+4. Post a partial Wholesale Return; confirm tax is prorated from the original snapshot and ledger credit reconciles.
+5. Check Tax/TCS Components report for counter, wholesale, and negative return rows.
+
+Do not create test transactions in live customer books. Tax settings are empty unless the Owner configures them, so no rule means no tax is added. Never use unverified statutory rates.
+
+## Remaining work — do not call the Liquor module complete yet
+
+1. Finish current Electron CI run `52222721392`; refresh latest main after its automated version bump, and verify release assets and latest Vercel deployment.
+2. Cloud Smart Scan: integrate the existing Gemini review-first scanner through a Cloud-authenticated, tenant/shop-scoped API; add purchase line discount and per-line tax snapshot parity first. Never auto-post a scan. Current Cloud Purchase API does not yet accept per-line discount/tax data, so do not add a button that drops those values.
+3. Cloud AI Munimji: the existing local drawer/client reads and mutates local DatabaseState; do not mount it into Cloud directly. Build a tenant/shop-scoped Cloud assistant with capability checks and approved server actions.
+4. Add explicit TCS qualifying-declaration evidence workflow (Form 127 under the 2026 rule); current sale helper does not set an exemption flag, so no client bypass exists. Counter-sale return workflow, separate daily-close tax summary, invoice print tax breakdown, and local/offline multi-tax parity remain to be verified/implemented.
+5. Continue all business-mode regression tests; do not change Developer/Owner/Login or tenant isolation.
+
+**Safety:** User explicitly authorized the Liquor implementation and additive production schema migration. Continue safe non-destructive work without asking again. Still do not create test customer transactions, delete/alter customer data, change secrets, or perform manual production deploy/promotion without separate approval.

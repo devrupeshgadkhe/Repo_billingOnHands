@@ -108,3 +108,13 @@
 - Current main Vercel production deployment `dpl_HBc27MzEwQoVVAzJVsh51rRXrdHC` for SHA `2b5919e5c23acd8172ddc460bbfeb749b362751f`: READY. Earlier deployment for `54a5059` was CANCELED as superseded, not a failed current deployment.
 - This confirms CI and deployment state only; it does not validate live Liquor sale-tax posting or Supabase production schema. No DB migration/customer data write or manual deployment was performed.
 - Next priority remains Cloud Counter/Wholesale sale-tax integration, immutable line snapshots, returns/report/daily-close reconciliation, then Cloud Smart Scan and Munimji parity.
+
+
+## 2026-12-28 — Liquor sales-tax implementation and current release state
+
+- Main source SHA: 91881ecaf82dc9274bb904844833797553b23cfb; main HEAD after automated version bump: d201bfa3c96676f43ab37ad89a65cb2d05d02ed3 (v1.1.335).
+- Supabase project eopbuxayflecxeusvhyi: additive migration 20261228041129 liquor_sale_tax_snapshots applied. New counter sale tax snapshot/header columns verified; repository migration history includes 028 and 029. SQL test 018 passed on live project and in Cloud PG integration. No customer transaction data was changed.
+- Cloud Frontend Validation 52222721278: SUCCESS, including browser E2E. Cloud Authentication PostgreSQL Integration 52222716289: SUCCESS on PostgreSQL 15/16/17. PostgreSQL Schema Draft Validation 52222613881: SUCCESS.
+- Windows Electron workflow 52222721392: in progress at installer packaging; SQLite migration/persistence/network tests, TypeScript and web/Express build steps completed successfully. Installer build, Electron SQLite smoke and GitHub release upload pending.
+- Vercel production deployment dpl_5odM15Aszxb4Wi4BVaJR1819U4kv for SHA d201bfa: READY; alias billing-on-hands-cloud.vercel.app verified to this deployment. No error/fatal runtime logs found in the last 10-minute query window. Do not equate READY with DB readiness; /health/ready was not retested (last known 503 runtime_role_unverified).
+- Sales tax integration now covers Cloud Counter Sale, Wholesale Sale, original-snapshot Wholesale Sale Return and Tax Components reporting. It does not yet mean the entire Liquor module is complete. Owner must configure verified tax rules; no statutory rates are seeded. TCS declaration evidence, counter return, daily-close tax summary, print tax breakdown, Cloud Smart Scan, Cloud Munimji and local/offline tax parity remain.
