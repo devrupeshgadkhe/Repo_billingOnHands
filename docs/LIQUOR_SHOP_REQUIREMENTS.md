@@ -111,10 +111,10 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 
 ### Current audit findings — still required before claiming 100%
 
-1. Cloud PostgreSQL end-to-end acceptance: add an isolated synthetic tenant/shop scenario that exercises purchase inward → rate-card/wholesale sale and counter sale → partial formal return → stock/party ledger/tax snapshot reconciliation → daily close/reversal/re-close → report totals. Existing route unit tests and SQL snapshot-schema tests do not prove this whole workflow end to end.
+1. Cloud PostgreSQL lifecycle acceptance already exists in src/server/cloud/authPostgres.integration.test.ts and runs on PostgreSQL 15/16/17. It covers product/purchase/rate-card/counter/wholesale/stock/closing/reversal/re-close/formal wholesale sale return/purchase return/report/party ledger/stock totals. This is verified baseline coverage, not a missing feature. The new integration extension adds configured counter-sale tax snapshot → tax register reconciliation and concurrent stock-contention coverage.
 2. Counter-sale formal returns: current formal sale-return source discovery is based on posted Liquor wholesale invoices. Aggregated counter-sale records are not yet eligible as formal original documents. Decide and implement a traceable counter-sale return/receipt workflow without inventing customer identity or statutory receipt requirements.
-3. Report reconciliation: prove stock, sale/purchase returns, payment modes, tax components, party outstanding and P&L totals against synthetic source transactions. Current report queries exist, but do not treat their presence as reconciled accounting.
-4. Permissions and concurrency: expand real PostgreSQL tests for simultaneous stock deductions, duplicate idempotency keys, rate override authorization, multiple shifts/godowns and return quantity caps.
+3. Report reconciliation: baseline stock, purchase/sale return, payment mode, tax component, party outstanding and P&L totals are asserted in the Cloud PostgreSQL lifecycle test. Extend that coverage for configured sale-tax snapshots and concurrent postings; do not treat untested report columns as reconciled.
+4. Permissions and concurrency: duplicate idempotency replay and return quantity caps are already covered in the PostgreSQL lifecycle test. The current batch adds simultaneous counter-sale stock contention. Still expand role-specific rate-override, multiple shift/godown and return concurrency coverage.
 5. Legal configuration gate: actual licence class, Maharashtra excise registers, tax rates/treatment, invoice/receipt obligations and retention rules require licence/source-document confirmation and qualified compliance review. No statutory rate or rule may be invented or enabled by assumption.
 
 ### Current verification boundary
@@ -126,8 +126,8 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 ### Delivery order
 
 1. Strictly validate every Liquor date parser and keep date regression tests green.
-2. Build the isolated PostgreSQL Cloud transaction lifecycle acceptance suite.
-3. Add and verify counter-sale formal return handling with immutable tax and stock snapshots.
-4. Reconcile report, tax, stock, cash and party ledger totals using synthetic fixtures.
-5. Complete permission/concurrency and non-Liquor regression coverage.
+2. Keep the existing PostgreSQL 15/16/17 lifecycle test green and extend tax-snapshot/report and stock-concurrency assertions.
+3. Decide whether aggregate counter sales need a formal return workflow from the actual Offline process and receipt/licence requirements; do not invent customer-level receipts for shift aggregates.
+4. Complete role-specific rate-override, multiple shift/godown and return-concurrency regression coverage.
+5. Keep non-Liquor mode isolation and all existing Offline acceptance tests green.
 6. Obtain the actual licence/compliance inputs before enabling production statutory settings.

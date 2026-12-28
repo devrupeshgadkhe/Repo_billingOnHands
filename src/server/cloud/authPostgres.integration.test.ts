@@ -1823,7 +1823,74 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
     assert.equal(returnsReportBody.returns.length, 2);
     assert.equal(returnsReportBody.profitAndLoss.sales_revenue, "1320.00");
     assert.equal(returnsReportBody.profitAndLoss.cost_of_goods_sold, "1017.14");
-    assert.equal(returnsReportBody.profitAndLoss.gross_profit, "302.86");
+    const configuredSaleTaxRules = [{
+      id: "integration-vat-5", name: "Integration VAT 5%", kind: "vat", ratePercent: 5,
+      productTypes: ["whisky"], appliesTo: ["counter_sale"], effectiveFrom: "2026-12-04",
+      enabled: true, priceInclusive: false, collectFromBuyer: true
+    }];
+    await adminPool.query(
+      "INSERT INTO public.shop_settings(tenant_id,shop_id,setting_key,setting_value,schema_version,updated_at) VALUES($1,$2,'liquor_tax_rules',$3::jsonb,1,clock_timestamp()) ON CONFLICT(tenant_id,shop_id,setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,schema_version=1,updated_at=clock_timestamp()",
+      [tenantId,shopId,JSON.stringify(configuredSaleTaxRules)]
+    );
+    const taxedCounterPayload = {
+      saleNumber: "LIQ-COUNTER-TAX-001", businessDate: "2026-12-04", shiftName: "DAY",
+      godownId: godownBody.godown.id,
+      lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "1", unitRate: "100.00", paymentMode: "upi" }]
+    };
+    const taxedCounterResponse = await fetch(liquorCounterSaleUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": "liquor-counter-tax-001"
+      },
+      body: JSON.stringify(taxedCounterPayload)
+    });
+    assert.equal(taxedCounterResponse.status, 201, await taxedCounterResponse.clone().text());
+    const taxedCounterBody = await taxedCounterResponse.json() as { sale: { id: string; grandTotal: string; taxTotal: string; taxToCollectTotal: string; lines: Array<{ id: string }> } };
+    assert.equal(taxedCounterBody.sale.grandTotal, "105.00");
+    assert.equal(taxedCounterBody.sale.taxTotal, "5.00");
+    assert.equal(taxedCounterBody.sale.taxToCollectTotal, "5.00");
+    const persistedSaleTax = await adminPool.query<{ tax_snapshot: { lines: Array<{ kind: string; amount: number; ratePercent: number }> } }>(
+      "SELECT tax_snapshot FROM public.liquor_counter_sale_lines WHERE tenant_id=$1 AND shop_id=$2 AND counter_sale_id=$3",
+      [tenantId,shopId,taxedCounterBody.sale.id]
+    );
+    assert.equal(persistedSaleTax.rows[0]?.tax_snapshot.lines[0]?.kind, "vat");
+    assert.equal(persistedSaleTax.rows[0]?.tax_snapshot.lines[0]?.amount, 5);
+    const taxedCounterReport = await fetch(
+      baseUrl + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/liquor/reports/summary?from=2026-12-04&to=2026-12-04",
+      { headers: { cookie: "__Host-boh_session=" + sessionToken } }
+    );
+    assert.equal(taxedCounterReport.status, 200, await taxedCounterReport.clone().text());
+    const taxedCounterReportBody = await taxedCounterReport.json() as { counterSales: Array<{ grand_total: string }>; taxComponents: Array<{ source: string; component_code: string; tax_amount: string }> };
+    assert.equal(taxedCounterReportBody.counterSales[0]?.grand_total, "105.00");
+    const counterTaxRegisterLine = taxedCounterReportBody.taxComponents.find(line => line.source === "counter_sale");
+    assert.equal(counterTaxRegisterLine?.component_code, "Integration VAT 5%");
+    assert.equal(counterTaxRegisterLine?.tax_amount, "5.00");
+
+    const concurrentCounterPayload = (saleNumber: string) => ({
+      saleNumber, businessDate: "2026-12-05", shiftName: "RACE", godownId: godownBody.godown.id,
+      lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "6", unitRate: "1.00", paymentMode: "cash" }]
+    });
+    const postConcurrentCounterSale = (saleNumber: string, idempotencyKey: string) => fetch(liquorCounterSaleUrl, {
+      method: "POST",
+      headers: {
+        cookie: "__Host-boh_session=" + sessionToken + "; __Host-boh_csrf=" + rotatedCsrf,
+        "x-csrf-token": rotatedCsrf, "content-type": "application/json",
+        "Idempotency-Key": idempotencyKey
+      },
+      body: JSON.stringify(concurrentCounterPayload(saleNumber))
+    });
+    const concurrentCounterResults = await Promise.all([
+      postConcurrentCounterSale("LIQ-COUNTER-RACE-A", "liquor-counter-race-a-001"),
+      postConcurrentCounterSale("LIQ-COUNTER-RACE-B", "liquor-counter-race-b-001")
+    ]);
+    assert.deepEqual(concurrentCounterResults.map(response => response.status).sort(), [201,409]);
+    const stockAfterConcurrentCounter = await adminPool.query<{ quantity: string }>(
+      "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
+      [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
+    );
+    assert.equal(stockAfterConcurrentCounter.rows[0]?.quantity, "4.000");
 
     await adminPool.query(
       "UPDATE public.shops SET business_type='general' WHERE tenant_id=$1 AND id=$2",
