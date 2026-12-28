@@ -1,14 +1,10 @@
 # Liquor Shop Requirements and Current Implementation Status
 
-Status: Core Offline and Cloud Liquor workflows are implemented on the canonical `main` branch. Cloud APIs, browser workflows, Offline acceptance and PostgreSQL lifecycle coverage are present. This is not yet a production certification: current CI for the latest concurrent-return assertion must finish, role/multi-shift coverage must be closed, and Maharashtra licence/excise/tax settings require verified source documents. Migration 032 is source-controlled only and has NOT been applied to live Supabase.
-
-
-
-Status: requirements baseline for design; this document does not claim that the feature is implemented.
+Status: Core Offline and Cloud Liquor workflows are implemented on canonical `main`. Latest Cloud Frontend run `52253869238` and PostgreSQL 15/16/17 lifecycle run `52253869239` are SUCCESS. The latest Windows run `52253869224` is queued; the feature build itself previously passed run `52251940658`. This is not production-certified: role/multi-shift coverage and Maharashtra licence/excise/tax confirmation remain. Migration 032 is source-controlled only and has NOT been applied to live Supabase.
 
 ## Product placement
 
-Wine/Liquor Shop is a dedicated business mode inside Billing On Hand, not a separate application. Its data and UI behavior must be isolated from Restaurant, Kirana, Medical, Krishi Seva and other modes. The source already includes wine_shop as a business type and describes bottle sizing/case conversion; the full workflow remains to be built and verified.
+Wine/Liquor Shop is a dedicated business mode inside Billing On Hand, not a separate application. Its data and UI behavior are isolated from Restaurant, Kirana, Medical, Krishi Seva and other modes. Core product, purchase, rate-card, wholesale/counter sale, stock, return, closing and reporting workflows are implemented locally and in Cloud; see the current audit below.
 
 ## Product and packaging master
 
@@ -96,7 +92,7 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 
 ### Current audit findings — remaining gates before claiming 100%
 
-1. Cloud PostgreSQL lifecycle acceptance in src/server/cloud/authPostgres.integration.test.ts covers product/purchase/rate-card/counter/wholesale/stock/closing/reversal/re-close, formal wholesale/purchase/counter returns, tax register, party ledger, P&L, stock totals, idempotency and concurrency. The latest extension tests two simultaneous counter returns against the final eligible bottle; exactly one must post and the other must return 409. Latest rerun is in progress after correcting the expected final stock from 4.000 to 5.000.
+1. Cloud PostgreSQL lifecycle acceptance in src/server/cloud/authPostgres.integration.test.ts covers product/purchase/rate-card/counter/wholesale/stock/closing/reversal/re-close, formal wholesale/purchase/counter returns, tax register, party ledger, P&L, stock totals, idempotency and concurrency. The latest extension tests two simultaneous counter returns against the final eligible bottle; exactly one posts and the other returns 409. This race, the one-time stock restoration, zero party-ledger creation, -10.00 tax reversal, zero net revenue and concurrent counter-sale stock contention all passed in run 52253869239 on PostgreSQL 15/16/17.
 2. Counter-sale formal returns are implemented: posted counter receipts appear as formal sale-return sources; return lines link to original counter-sale line IDs; cumulative returned quantity is checked under source row locks; original tax snapshots are prorated; stock is restored; Cash/UPI/Bank refund mode is persisted; no fictitious customer party-ledger row is created.
 3. Report reconciliation covers sale-tax snapshots, tax reversal, net P&L revenue, returns, stock and party ledger. Offline acceptance covers 19 report/CSV exports. Cloud has a real PostgreSQL API lifecycle test and a Cloud browser return flow; there is not yet one single browser-driven Cloud scenario covering every step from purchase through close/report.
 4. Permissions and concurrency: Offline acceptance covers RBAC rate override. Cloud API checks capabilities; the PostgreSQL lifecycle test covers idempotency, date locks, concurrent counter-sale stock contention and simultaneous counter-return contention. Remaining technical test coverage: role-specific Cloud rate-override denial/approval and multiple shift/godown combinations.
@@ -111,18 +107,18 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 
 ### Delivery order
 
-1. Finish the latest PostgreSQL 15/16/17 concurrent-return run 52253869239, Cloud Frontend run 52253869238 and Windows Electron run 52253869224.
-2. Add role-specific Cloud rate-override denial/approval and multiple shift/godown regression coverage.
+1. Finish the queued Windows Electron run 52253869224; the product feature build already passed 52251940658.
+2. Add explicit Cloud role-specific rate-override denial/approval and multiple shift/godown regression coverage.
 3. Keep non-Liquor mode isolation and the full Offline Liquor acceptance runner green.
 4. Reconcile tax, stock, cash/refund and party-ledger outputs for every configured tax treatment.
 5. Obtain the actual licence/compliance inputs before enabling production statutory settings; apply migration 032 only after explicit approval.
 
 ## Browser-test and full Liquor acceptance wiring — 2026-12-28
 
-- The first CI pass of counter-return/day-lock implementation exposed stale Playwright selectors: return source options now use source_type:id keys, so test mocks and selectors were updated for wholesale invoice, purchase receipt and counter receipt. Added an explicit Cloud UI counter-return test that selects UPI settlement and verifies the posted payload. Restored distinct sale/purchase tax-reversal feedback.
+- The first CI pass of counter-return/day-lock implementation exposed stale Playwright selectors; test mocks and selectors were updated for wholesale invoice, purchase receipt and counter receipt. Added an explicit Cloud UI counter-return test that selects UPI settlement and verifies the posted payload. Restored distinct sale/purchase tax-reversal feedback. The latest Cloud browser tests pass.
 - Liquor SQL schema tests 018–021 now run before Cloud browser E2E in cloud-auth-integration.yml, preventing a browser failure from skipping schema checks. The full Offline Liquor acceptance runner scripts/verify-liquor-shop-e2e.ts is now wired into cloud-frontend-validation.yml after Chromium installation.
 - PostgreSQL Schema Draft Validation run 52251100815 passed PostgreSQL 15/16/17. Cloud Authentication integration run 52251100633 failed at the existing return browser tests because of the stale selectors; SQL tests and API integration were skipped by step ordering. Selector/mocks and workflow ordering are fixed in the follow-up batch; fresh CI is pending.
-- Do not weaken tests or mark the Liquor mode 100% complete until the fresh Cloud browser tests, SQL test 021, PostgreSQL lifecycle API test, Windows Electron build and Offline Liquor acceptance runner all pass.
+- These earlier failures were resolved in subsequent commits. Latest Cloud Frontend run 52253869238 and PostgreSQL matrix run 52253869239 pass; Offline Liquor acceptance, demo sample isolation, Cloud browser tests and SQL/API lifecycle tests are green. Windows Electron feature build 52251940658 passed; latest Windows run 52253869224 remains queued.
 
 ## Offline Liquor RBAC acceptance harness correction — 2026-12-28
 
@@ -143,4 +139,4 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 ## Concurrent counter-return expected-stock correction — 2026-12-28
 
 - The concurrent return race behaved correctly in PostgreSQL 15/16/17: exactly one of two simultaneous returns posted, the other was rejected, stock was restored once, no party-ledger entry was created, and report totals reconciled to two returns / -10.00 tax / zero net revenue. The concurrent sale race also returned one success and one stock-conflict response.
-- The run failed only because the final stock assertion still expected 4.000 after the new second successful return. The correct expected final stock is 5.000; the test assertion is corrected. Fresh PostgreSQL matrix pending. Cloud Frontend run 52253425615 passed Offline Liquor acceptance and Cloud browser E2E.
+- The run failed only because the final stock assertion still expected 4.000 after the new second successful return. The corrected 5.000 expectation passed in PostgreSQL matrix run 52253869239 on 15/16/17. Cloud Frontend run 52253869238 passed Offline acceptance and Cloud browser E2E.
