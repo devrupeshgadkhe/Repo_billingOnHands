@@ -98,3 +98,13 @@
 
 - Standard Sales and Purchase invoice screens already used the quota-gated AI invoice scanner; the visible action was named “Scan Bill”. Commit 5bee43fd8a998c45a886cd1d31fbf04b978d4f56 changes the action/tooltip to “Smart Scan”.
 - Dedicated Liquor Shop Purchase Entry integration is in 48dff15e6ac48c1a0d5589f6e8d660e82e41ed43. CI still pending/in progress at last inspection; no local test/build or production deployment verification.
+
+
+## 2026-12-28 — Current CI and production deployment verification
+
+- Latest observed main HEAD: `2b5919e5c23acd8172ddc460bbfeb749b362751f` (automated release version v1.1.333).
+- Cloud Frontend Validation `52218188400`: SUCCESS for Tax Settings UI source `54a505900a62e54ba7ecfd4d94f256618e980d44`.
+- Windows Electron `52218188435`: SUCCESS for the same source.
+- Current main Vercel production deployment `dpl_HBc27MzEwQoVVAzJVsh51rRXrdHC` for SHA `2b5919e5c23acd8172ddc460bbfeb749b362751f`: READY. Earlier deployment for `54a5059` was CANCELED as superseded, not a failed current deployment.
+- This confirms CI and deployment state only; it does not validate live Liquor sale-tax posting or Supabase production schema. No DB migration/customer data write or manual deployment was performed.
+- Next priority remains Cloud Counter/Wholesale sale-tax integration, immutable line snapshots, returns/report/daily-close reconciliation, then Cloud Smart Scan and Munimji parity.
