@@ -1047,3 +1047,9 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 3. Corrected only test fixture expectations when the initial scenario overlapped a later tax test date and when the secondary godown had no remaining bottle. No production business logic was weakened.
 4. Final CI for test commit `5d602b4fae2f406171f0f1e7a770d9a448d2e197`: Cloud Frontend `52282635931` SUCCESS (including Offline Liquor clean-install acceptance + Cloud browser E2E); PostgreSQL Integration `52282636351` SUCCESS on PG15/16/17.
 5. Production blockers remain: Windows Electron release verification pending; Supabase migration 032 not applied and requires explicit approval; Vercel production env metadata lacks `GEMINI_API_KEY`; live financial/stock reconciliation and official Maharashtra licence/excise/tax/receipt/retention review are outstanding. No production database, secret or deployment change was performed.
+
+
+## Work log — Windows release verification for Liquor batch (2026-12-28)
+- Windows Electron run `52282328613` completed SUCCESS after refreshing to current main: executable packaging, Electron SQLite smoke test, update metadata and GitHub Release upload all passed.
+- Same feature batch CI: Cloud Frontend `52282635931` SUCCESS; PostgreSQL 15/16/17 integration `52282636351` SUCCESS. Offline Liquor clean-install acceptance and Cloud browser E2E passed in Cloud Frontend; NIGHT-only Full-Day close integration passed in the PostgreSQL matrix.
+- Remaining gates are production authorization/configuration and external reconciliation/compliance, not a known failing code test: approve/apply migration 032; configure production Gemini key; reconcile production ledgers/stock/cash/tax; obtain official Maharashtra compliance inputs.
