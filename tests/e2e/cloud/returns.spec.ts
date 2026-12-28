@@ -19,6 +19,16 @@ async function mockCloudApi(page: import("@playwright/test").Page) {
     const url = new URL(route.request().url());
     const path = url.pathname;
     const method = route.request().method();
+    if (path.endsWith("/munimji/command") && method === "POST") {
+      const body = route.request().postDataJSON();
+      return route.fulfill({ json: {
+        intent: "STOCK_QUERY",
+        userTranscript: body.text,
+        replyText: "Reserve Whisky चे 12 बाटल्या उपलब्ध आहेत.",
+        displayCards: [{ type: "stock_alert", title: "उपलब्ध साठा", data: { product: "Reserve Whisky", stock: "12.000 BTL" } }],
+        actionPayload: null
+      } });
+    }
     if (path.endsWith("/liquor/products/" + productId) && route.request().method() === "PATCH") return route.fulfill({ status: 200, json: { product: { id: productId, name: "Reserve Whisky", brand: "Test Brand", volumeMl: 750, bottlesPerCase: 12, salePrice: "700.00" } } });
     if (path.endsWith("/liquor/products")) {
       return route.fulfill({ json: { items: [{ id: productId, name: "Reserve Whisky", brand: "Test Brand", product_category: "liquor", volume_ml: 750, bottles_per_case: 12, purchase_price: "500.00", sale_price: "660.00", sku: "E2E-750" }] } });
@@ -240,4 +250,19 @@ test("general business mode supports shared product, party and stock workflows",
 
 
 
+});
+
+
+test("Cloud Digital Munimji sends shop-scoped commands and renders Offline-style cards", async ({ page }) => {
+  await mockCloudApi(page);
+  await page.goto("/cloud.html");
+  await expect(page.getByRole("heading", { name: "E2E Wine Shop" })).toBeVisible();
+  await page.getByRole("button", { name: "Open Digital Munimji" }).click();
+  await expect(page.getByRole("dialog", { name: "Digital Munimji assistant" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start voice input" })).toBeVisible();
+  await page.getByPlaceholder("मुनीमजींना काही विचारा...").fill("Reserve Whisky चा स्टॉक किती आहे?");
+  await page.getByRole("button", { name: "पाठवा" }).click();
+  await expect(page.getByText("Reserve Whisky चे 12 बाटल्या उपलब्ध आहेत.")).toBeVisible();
+  await expect(page.getByText("उपलब्ध साठा")).toBeVisible();
+  await expect(page.getByText("12.000 BTL")).toBeVisible();
 });
