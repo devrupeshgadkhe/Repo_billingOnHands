@@ -51,7 +51,7 @@ export default function CloudDashboard({tenantId,shopId,shopName,onNavigate}:Pro
   const chartData=Array.from({length:10},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(9-i));return{date:iso(d),Sales:0,Purchases:0};});
   const byDate=new Map(chartData.map(row=>[row.date,row]));
   invoices.forEach(inv=>{const row=byDate.get(String(inv.document_date).slice(0,10));if(!row)return;if(inv.document_type==="sale")row.Sales+=number(inv.total_amount);else if(inv.document_type==="purchase")row.Purchases+=number(inv.total_amount);});
-  const sales=number(report?.profitAndLoss.salesRevenue),purchases=number(report?.profitAndLoss.purchaseAmount);
+  const sales=number(report?.profitAndLoss?.salesRevenue),purchases=number(report?.profitAndLoss?.purchaseAmount);
   return{receivables,payables,cashAndBank,stockValue:(report?.stockValuation||[]).reduce((sum,row)=>sum+number(row.stock_value),0),lowStock,chartData,sales,purchases,profit:sales-purchases,recent:invoices.slice(0,5)};
  },[report,items,stock,invoices,transactions]);
  const profit=metrics.profit>=0;
