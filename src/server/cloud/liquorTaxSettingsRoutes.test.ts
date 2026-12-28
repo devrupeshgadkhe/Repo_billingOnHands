@@ -43,3 +43,9 @@ test("rejects outdated TCS rules that remain active after the statutory rate cha
   assert.deepEqual(readCloudLiquorTaxRules(null), []);
   assert.throws(() => readCloudLiquorTaxRules("{broken"), /Stored liquor tax rules are invalid/);
 });
+
+test("liquor tax settings reject impossible effective dates and accept leap days", () => {
+  assert.equal(parseCloudLiquorTaxRules([{ ...baseRule, effectiveFrom: "2026-02-30" }]), null);
+  assert.equal(parseCloudLiquorTaxRules([{ ...baseRule, effectiveTo: "2026-04-31" }]), null);
+  assert.equal(parseCloudLiquorTaxRules([{ ...baseRule, effectiveFrom: "2024-02-29" }])?.length, 1);
+});

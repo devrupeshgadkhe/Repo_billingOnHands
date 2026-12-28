@@ -84,3 +84,11 @@ test("purchase return prorates the original snapshot and never needs current tax
   assert.equal(partial.components[0]?.taxableBase, 250);
   assert.throws(() => prorateLiquorPurchaseTaxSnapshot(original, 1.1), /between zero and one/);
 });
+
+test("purchase tax rejects impossible calendar dates and accepts leap days", () => {
+  for (const purchaseDate of ["2026-02-30", "2026-04-31", "2026-13-01", "2026-00-10", "not-a-date"]) {
+    assert.throws(() => calculateLiquorPurchaseTax(100, [{ ruleId: "gst-5" }], [rule()], "mixer", purchaseDate), /real calendar date/);
+  }
+  const result = calculateLiquorPurchaseTax(100, [{ ruleId: "gst-5" }], [rule({ effectiveFrom: "2024-01-01" })], "mixer", "2024-02-29");
+  assert.equal(result.taxTotal, 5);
+});

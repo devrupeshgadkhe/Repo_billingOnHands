@@ -96,62 +96,38 @@ Liquor operations are jurisdiction- and licence-specific. Do not invent excise d
 12. Verify all non-liquor modes remain unaffected.
 
 
-## Implementation tracking (cloud migration)
+## Current implementation and completion audit — 2026-12-28
 
-Updated 2026-12-03. The Wine/Liquor workflow is **partially implemented on `cloud-migration-phase1`**. Do not treat this as production-ready or as a completed liquor module.
+The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by the verified main implementation described here. Do not use the older UI-not-wired statements as the current status.
 
-### Implemented cloud backend slices
+### Implemented on main
 
-- Dedicated cloud-only route module: `src/server/cloud/liquorRoutes.ts`; mounted only in the cloud API. Local JSON/Electron routes are not modified.
-- Product master:
-  - `GET/POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/products`
-  - `PATCH /api/v2/tenants/:tenantId/shops/:shopId/liquor/products/:itemId`
-  - Brand/name, volume ml, bottle base unit, bottles per case, pack details, SKU and configured prices.
-- Migration `010_liquor_product_identity.sql` backfills and uniquely enforces brand + product name + volume variants.
-  - Conversion is locked after stock/purchase/rate-card history; create a new product variant instead.
-- Purchase inward:
-  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/purchases`
-  - Case + loose bottle inward, bottle/case purchase rate, supplier snapshot, godown, freight/hamali/loading/unloading/other charges and proportional allocation.
-  - Only non-creditable charges enter landed cost. TCS/withheld amounts are excluded from landed cost and retained as a separate tax component.
-  - Migration `009_liquor_tax_component_support.sql` adds configurable component code, taxable base and percentage metadata. No statutory rate is hard-coded.
-- Rate cards:
-  - `GET/POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/rate-cards`
-  - Generic or customer-specific bottle/case rates; case conversion snapshot stored per line.
-- Wholesale sales:
-  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/wholesale-sales`
-  - Applies effective party/generic rate cards, controlled price overrides with reason, posts sale invoice, stock movements and party ledger entry.
-- Counter sales:
-  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/counter-sales`
-  - Aggregated bottle sales, cash/UPI/card/other split, stock validation and stock deduction.
-- Stock events:
-  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/stock-events`
-  - Controlled breakage, wastage, sale return, purchase return and stock adjustment events; appends signed stock movements and audit records.
-- Daily closing:
-  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/closings`
-  - Calculates opening + inward + returns − wholesale − counter − breakage + adjustments, stores physical count/variance and finalizes the close.
-  - `POST /api/v2/tenants/:tenantId/shops/:shopId/liquor/closings/:closingId/reverse` — owner-authorized, reason-required reversal. Reversed closes remain in the audit trail and the date/shift can be closed again.
-  - Migration `011_liquor_daily_close_reversal.sql` adds reversal metadata and a partial unique index so a reversed date/shift can be finalized again.
-- Reports:
-  - `GET /api/v2/tenants/:tenantId/shops/:shopId/liquor/reports/summary?from=YYYY-MM-DD&to=YYYY-MM-DD`
-  - Daily/monthly purchase and sales summaries, wholesale/party outstanding, TCS components, stock valuation, COGS, gross profit and breakage/wastage expense estimate.
-- All write operations use shop-scoped authorization, idempotency keys and audit logs. Every liquor route checks the selected shop is an active `wine_shop`; non-wine modes are denied.
-- PostgreSQL 15 and 16 integration coverage exercises product master/duplicate variants/conversion lock, purchase inward/TCS, rate cards, wholesale invoice/party ledger, counter sales, breakage stock events, daily close/reversal/re-close, report totals and non-wine mode denial. Cloud foundation lint, unit tests and production build also pass.
+- Cloud Liquor UI is present in src/cloud/CloudOperations.tsx: Purchase Inward (including reviewed Smart Scan), Rate Cards, Wholesale Sales, Counter Sales, Stock Events, formal Sale/Purchase Returns, Daily Closing and Reports.
+- Tenant/shop-scoped Cloud APIs in src/server/cloud/liquorRoutes.ts cover product master, purchases, rate cards, wholesale/counter sales, return source discovery and formal returns, stock events, closing/reversal and reporting. Writes use capability checks, active Wine/Liquor shop validation, idempotency and audit logs.
+- Purchase-side configurable tax components and line tax snapshots are validated server-side. Purchase returns prorate the original immutable tax snapshot; they do not recalculate using today's rules.
+- Sale-side configured tax rules are applied server-side to counter and wholesale sales. Immutable line snapshots are used for return reversals and tax reporting. No arbitrary OCR tax value is trusted as a statutory rule.
+- Cloud Purchase Smart Scan uses the existing Gemini scanner and human review; it populates a draft and never posts automatically.
+- Shared Cloud API and tax engine date validation rejects impossible calendar dates. The previous Liquor date-validation batch passed Cloud Frontend, Windows Electron and PostgreSQL Integration CI (runs 52246818374, 52246818352, 52246818351).
 
-### Remaining before production-ready completion
+### Current audit findings — still required before claiming 100%
 
-- Dedicated frontend screens and end-to-end user workflows for product master, purchase inward, rate cards, wholesale, counter sales, daily close and reports. The existing React/Electron application still uses its local `/api/db` state path; it is not yet wired to these cloud endpoints.
-- Formal sale/purchase return documents linked to original invoices and corresponding party-ledger reversals; stock event adjustments are currently supported without full return-document linkage.
-- Configurable statutory/excise/tax rules and compliance review by a Maharashtra liquor-domain professional before live use; current TCS/tax fields store supplied metadata only and do not calculate statutory rates.
-- Full P&L treatment for discounts, returns, expenses and tax liabilities; current gross profit is a stock-cost estimate from posted movement cost snapshots.
-- Broader automated tests for concurrent posting, permission override boundaries, returns, multiple godowns/shifts, partial stock and tax edge cases.
-- Full acceptance and non-liquor regression suite.
+1. Cloud PostgreSQL end-to-end acceptance: add an isolated synthetic tenant/shop scenario that exercises purchase inward → rate-card/wholesale sale and counter sale → partial formal return → stock/party ledger/tax snapshot reconciliation → daily close/reversal/re-close → report totals. Existing route unit tests and SQL snapshot-schema tests do not prove this whole workflow end to end.
+2. Counter-sale formal returns: current formal sale-return source discovery is based on posted Liquor wholesale invoices. Aggregated counter-sale records are not yet eligible as formal original documents. Decide and implement a traceable counter-sale return/receipt workflow without inventing customer identity or statutory receipt requirements.
+3. Report reconciliation: prove stock, sale/purchase returns, payment modes, tax components, party outstanding and P&L totals against synthetic source transactions. Current report queries exist, but do not treat their presence as reconciled accounting.
+4. Permissions and concurrency: expand real PostgreSQL tests for simultaneous stock deductions, duplicate idempotency keys, rate override authorization, multiple shifts/godowns and return quantity caps.
+5. Legal configuration gate: actual licence class, Maharashtra excise registers, tax rates/treatment, invoice/receipt obligations and retention rules require licence/source-document confirmation and qualified compliance review. No statutory rate or rule may be invented or enabled by assumption.
 
-Required delivery order:
-1. Complete and verify the product master slice, including PostgreSQL 15/16 integration.
-2. Purchase inward: supplier/source, mixed case/loose bottle quantities, charge components and transparent cost allocation; separately classify recoverable vs non-creditable tax/TCS.
-3. Party rate cards and wholesale posting with bottle/case pricing, permissioned overrides and party ledger.
-4. Aggregated counter/shift sales with bottle-level stock movements and optional formal receipt/invoice where permitted.
-5. Immutable daily close, audited reversal/adjustment workflow, stock/cash reconciliation and liquor-specific reports.
-6. Frontend screens, mode isolation and acceptance tests for all 12 scenarios, plus regression tests for every non-liquor mode.
+### Current verification boundary
 
-All liquor-specific routes must require the selected shop's `wine_shop` business mode in addition to their capability. Local Mode and all non-liquor modes must remain unaffected. No excise/TCS rate is hard-coded; legal settings and production rules still require current Maharashtra compliance review.
+- Local acceptance runner scripts/verify-liquor-shop-e2e.ts exercises the Offline clean-install Liquor flow, including mixed case/loose inward, landed cost/TCS, rate-card resolution/override, wholesale/counter sales, oversell prevention, breakage, stock preview, physical variance, close/reversal, 19 report exports, mobile layout and non-liquor isolation. This is local/Offline coverage, not Cloud PostgreSQL end-to-end proof.
+- Cloud Frontend / Windows Electron / PostgreSQL Integration runs for the preceding calendar-date batch are green as listed above. The new purchase-tax/settings strict-date regression batch is pending its own CI.
+- No production Liquor transaction, production schema write, deployment, secret change or destructive operation is authorized by this implementation task. Production readiness remains gated on end-to-end reconciliation and legal configuration confirmation.
+
+### Delivery order
+
+1. Strictly validate every Liquor date parser and keep date regression tests green.
+2. Build the isolated PostgreSQL Cloud transaction lifecycle acceptance suite.
+3. Add and verify counter-sale formal return handling with immutable tax and stock snapshots.
+4. Reconcile report, tax, stock, cash and party ledger totals using synthetic fixtures.
+5. Complete permission/concurrency and non-Liquor regression coverage.
+6. Obtain the actual licence/compliance inputs before enabling production statutory settings.

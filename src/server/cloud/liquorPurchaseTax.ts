@@ -31,8 +31,12 @@ export function calculateLiquorPurchaseTax(
   purchaseDate: string
 ): LiquorPurchaseTaxSnapshot {
   if (!Number.isFinite(baseAmount) || baseAmount < 0) throw new RangeError("Purchase tax base must be a finite non-negative amount.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(purchaseDate) || Number.isNaN(Date.parse(purchaseDate + "T00:00:00Z"))) {
-    throw new TypeError("Purchase tax date must use YYYY-MM-DD.");
+  const parsedPurchaseDate = typeof purchaseDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(purchaseDate)
+    ? new Date(purchaseDate + "T00:00:00Z")
+    : null;
+  if (!parsedPurchaseDate || Number.isNaN(parsedPurchaseDate.getTime()) ||
+      parsedPurchaseDate.toISOString().slice(0, 10) !== purchaseDate) {
+    throw new TypeError("Purchase tax date must be a real calendar date in YYYY-MM-DD format.");
   }
   if (!Array.isArray(selections) || selections.length > 20) throw new TypeError("Purchase tax selections are invalid.");
   const seen = new Set<string>();
