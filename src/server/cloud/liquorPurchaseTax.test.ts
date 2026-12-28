@@ -54,6 +54,28 @@ test("purchase return aggregate totals reconcile to individually rounded compone
   assert.equal(partial.taxTotal, 0.02);
 });
 
+test("partial purchase return reverses every original component including embedded tax and TCS", () => {
+  const original = calculateLiquorPurchaseTax(1000, [
+    { ruleId: "gst-5", taxCreditable: true },
+    { ruleId: "excise-10", taxCreditable: false },
+    { ruleId: "vat-3", taxCreditable: false },
+    { ruleId: "tcs-2", taxCreditable: false }
+  ], [
+    rule({ id: "gst-5", ratePercent: 5 }),
+    rule({ id: "excise-10", kind: "excise", ratePercent: 10, productTypes: [], priceInclusive: true, collectFromBuyer: false }),
+    rule({ id: "vat-3", kind: "vat", ratePercent: 3, productTypes: [], collectFromBuyer: false }),
+    rule({ id: "tcs-2", kind: "tcs", ratePercent: 2, productTypes: [], collectFromBuyer: true })
+  ], "mixer", "2026-06-01");
+  const returned = prorateLiquorPurchaseTaxSnapshot(original, 0.4);
+  assert.equal(returned.components.length, 4);
+  assert.equal(returned.taxTotal, 68.36);
+  assert.equal(returned.embeddedTaxTotal, 36.36);
+  assert.equal(returned.separatelyCollectedTaxTotal, 28);
+  assert.equal(returned.tcsTotal, 8);
+  assert.equal(returned.nonCreditableTaxTotal, 12);
+  assert.deepEqual(returned.components.map(component => component.amount), [20, 36.36, 12, 8]);
+});
+
 test("purchase return prorates the original snapshot and never needs current tax rules", () => {
   const original = calculateLiquorPurchaseTax(1000, [{ ruleId: "gst-5", taxCreditable: true }], [rule()], "mixer", "2026-06-01");
   const partial = prorateLiquorPurchaseTaxSnapshot(original, 0.25);
