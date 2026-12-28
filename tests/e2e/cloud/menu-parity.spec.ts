@@ -21,7 +21,7 @@ test("general Offline menu is represented in Cloud and Godown/Profile workflows 
   if(p.endsWith("/godowns")&&m==="POST"){const b=route.request().postDataJSON();godowns.push({id:secondaryId,name:b.name,is_default:false});return route.fulfill({status:201,json:{godown:godowns[1]}});}
   if(p.endsWith("/stock/transfers")&&m==="POST"){const b=route.request().postDataJSON(),src=stock.find(x=>x.item_id===b.itemId&&x.godown_id===b.fromGodownId);if(!src||Number(src.quantity)<Number(b.quantity))return route.fulfill({status:409,json:{error:"Insufficient stock"}});src.quantity=String(Number(src.quantity)-Number(b.quantity));stock.push({item_id:itemId,name:"Test Product",godown_id:b.toGodownId,godown_name:"Secondary Store",quantity:b.quantity});movements.push({id:"move-out",item_id:itemId,item_name:"Test Product",godown_id:b.fromGodownId,godown_name:"Main Store",movement_type:"transfer_out",quantity_delta:"-"+b.quantity,unit:"pcs",occurred_at:"2026-12-28T12:00:00Z",reason:b.reason});return route.fulfill({status:201,json:{transferId:"transfer-e2e"}});}
   if(p.endsWith("/profile")&&m==="GET")return route.fulfill({json:{profile}});
-  if(p.endsWith("/profile")&&m==="PATCH"){profile={...profile,...route.request().postDataJSON()};return route.fulfill({json:{profile}});}
+  if(p.endsWith("/profile")&&m==="PATCH"){const body=route.request().postDataJSON()||{};profile={...profile,...(body.profile||body)};return route.fulfill({json:{profile}});}
   if(p.endsWith("/invoices"))return route.fulfill({json:{items:[]}});
   if(p.endsWith("/transactions"))return route.fulfill({json:{items:[]}});
   return route.fulfill({status:404,json:{error:"Unexpected request "+m+" "+p}});
