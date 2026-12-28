@@ -41,7 +41,7 @@ export default function CloudMunimji({ tenantId, shopId, shopName }: Props) {
       const response = await sendCloudMunimjiCommand(tenantId, shopId, {
         text, language, history: messages.slice(-6).map(({ sender, text }) => ({ sender, text }))
       });
-      setMessages(current => [...current, { sender: "munimji", text: response.replyText, cards: response.displayCards }].slice(-14));
+      setMessages(current => [...current, { sender: "munimji" as const, text: response.replyText, cards: response.displayCards }].slice(-14));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Munimji is temporarily unavailable.");
     } finally {
