@@ -44,6 +44,15 @@ test("non-creditable tax is added to landed cost while TCS is tracked separately
   assert.equal(result.nonCreditableTaxTotal, 100);
 });
 
+test("purchase return aggregate totals reconcile to individually rounded components", () => {
+  const original = calculateLiquorPurchaseTax(0.1, [
+    { ruleId: "gst-a", taxCreditable: true }, { ruleId: "gst-b", taxCreditable: true }
+  ], [rule({ id: "gst-a" }), rule({ id: "gst-b" })], "mixer", "2026-06-01");
+  const partial = prorateLiquorPurchaseTaxSnapshot(original, 0.5);
+  assert.equal(partial.components.reduce((sum, component) => sum + component.amount, 0), partial.taxTotal);
+  assert.equal(partial.taxTotal, 0.02);
+});
+
 test("purchase return prorates the original snapshot and never needs current tax rules", () => {
   const original = calculateLiquorPurchaseTax(1000, [{ ruleId: "gst-5", taxCreditable: true }], [rule()], "mixer", "2026-06-01");
   const partial = prorateLiquorPurchaseTaxSnapshot(original, 0.25);
