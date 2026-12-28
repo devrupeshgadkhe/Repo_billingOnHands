@@ -22,3 +22,9 @@ test("cloud invoice scan rejects invalid file names and non-object requests", ()
   assert.throws(() => validateCloudInvoiceScanInput(null), /request is invalid/);
   assert.throws(() => validateCloudInvoiceScanInput({ fileBase64: "YWJj", mimeType: "image/jpeg", fileName: "x".repeat(181) }), /file name is too long/);
 });
+
+test("cloud invoice scan preserves the original upload name for the existing review flow", () => {
+  const input = validateCloudInvoiceScanInput({ fileBase64: "YWJj", mimeType: "application/pdf", fileName: "supplier-original.pdf" });
+  assert.equal(input.fileName, "supplier-original.pdf");
+  assert.equal(input.fileBase64, "YWJj");
+});
