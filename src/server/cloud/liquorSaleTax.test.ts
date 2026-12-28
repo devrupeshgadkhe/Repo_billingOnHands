@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateLiquorSaleTax } from "./liquorSaleTax.ts";
+import { calculateLiquorSaleTax, prorateLiquorTaxBreakdown as prorateLiquorTaxBreakdownImported } from "./liquorSaleTax.ts";
 import type { LiquorTaxRule } from "../../types.js";
 
 const rule = (overrides: Partial<LiquorTaxRule> = {}): LiquorTaxRule => ({
@@ -38,3 +38,19 @@ test("no configured, out-of-scope or ineffective rules leave the price unchanged
   assert.equal(result.taxToCollect, 0);
   assert.equal(result.totalAmount, 500);
 });
+
+test("partial sale returns prorate the original tax snapshot without recalculating current rates", () => {
+  const original = calculateLiquorSaleTax(1000, [rule()], {
+    transaction: "wholesale_sale", productType: "IMFL", date: "2026-12-28", buyerUse: "business"
+  });
+  const { prorateLiquorTaxBreakdown } = requireProrate();
+  const half = prorateLiquorTaxBreakdown(original.breakdown, 0.5);
+  assert.equal(half.totalTax, 50);
+  assert.equal(half.amountToCollect, 50);
+  assert.equal(half.lines[0]?.taxableBase, 500);
+});
+
+function requireProrate() {
+  // Keep the helper import static so the test runner can tree-shake/type-check it.
+  return { prorateLiquorTaxBreakdown: prorateLiquorTaxBreakdownImported };
+}
