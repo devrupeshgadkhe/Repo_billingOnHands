@@ -1039,3 +1039,11 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Added parser unit tests for safe/unknown/mutation payloads and Playwright coverage for Reports navigation.
 - The first browser run failed only because the test selector matched both the Reports page title and “Business reports” subtitle. Changed the assertion to exact heading match. Corrected Cloud Frontend run `52271364985` passes all stages on commit `e6a2403b0af35a22ba08ef9266a7d9252786150d`.
 - PostgreSQL integration run `52270986596` on previous commit `926c8e8` passed Cloud API/unit stages on PG15/16/17; only the same browser selector assertion failed. A Windows Electron build for `926c8e8` was still in progress; the corrected `e6a2403` build was queued.
+
+
+## Work log — Liquor Full-Day Closing acceptance (2026-12-28)
+1. Confirmed and enforced the single `FULL_DAY` closing policy across DAY + NIGHT; closing API ignores client shift and persists `FULL_DAY`. Cash/UPI/card aggregation is business-date-wide.
+2. Added PostgreSQL integration scenario for a NIGHT-only sale, one Full-Day close, stock/cash reconciliation and post-close rejection. Isolated it to a secondary godown and separate business date; test fixture seeds one bottle through a normal audited stock adjustment.
+3. Corrected only test fixture expectations when the initial scenario overlapped a later tax test date and when the secondary godown had no remaining bottle. No production business logic was weakened.
+4. Final CI for test commit `5d602b4fae2f406171f0f1e7a770d9a448d2e197`: Cloud Frontend `52282635931` SUCCESS (including Offline Liquor clean-install acceptance + Cloud browser E2E); PostgreSQL Integration `52282636351` SUCCESS on PG15/16/17.
+5. Production blockers remain: Windows Electron release verification pending; Supabase migration 032 not applied and requires explicit approval; Vercel production env metadata lacks `GEMINI_API_KEY`; live financial/stock reconciliation and official Maharashtra licence/excise/tax/receipt/retention review are outstanding. No production database, secret or deployment change was performed.
