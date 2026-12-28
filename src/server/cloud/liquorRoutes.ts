@@ -6,6 +6,7 @@ import type { CloudPgPool } from "./tenantTransaction.ts";
 import { hasShopCapability } from "./shopAuthorization.ts";
 import { calculateLiquorSaleTax, prorateLiquorTaxBreakdown } from "./liquorSaleTax.ts";
 import { applyLiquorPurchaseDiscount } from "./liquorPurchaseMath.ts";
+import { calculateLiquorPurchaseTax, prorateLiquorPurchaseTaxSnapshot } from "./liquorPurchaseTax.ts";
 import { LiquorInvoiceScannerError, parseLiquorPurchaseInvoice, validateLiquorInvoiceScanInput } from "./liquorInvoiceScanner.ts";
 import { readCloudLiquorTaxRules } from "./liquorTaxSettingsRoutes.ts";
 import type { LiquorTaxBreakdown } from "../liquorTaxEngine.ts";
@@ -91,6 +92,20 @@ export function summarizeLiquorPurchaseCharges(charges: Array<{ amount: string |
 export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: RequestHandler = createCloudSessionMiddleware(pool)) {
   const router = Router();
   router.use(sessionMiddleware);
+
+  router.get("/tenants/:tenantId/shops/:shopId/liquor/purchase-tax-rules", async (req, res, next) => {
+    try {
+      const { tenantId, shopId } = req.params;
+      if (!UUID.test(tenantId) || !UUID.test(shopId)) { res.status(400).json({ error: "Valid tenant and shop IDs are required." }); return; }
+      const rules = await withAuthorizedShopTransaction(pool, { userId: String(res.locals.cloudUserId), tenantId, shopId }, "liquor.purchase.manage", async client => {
+        await assertWineShop(client, tenantId, shopId);
+        const saved = await client.query<{ setting_value: unknown }>("SELECT setting_value FROM public.shop_settings WHERE tenant_id=$1 AND shop_id=$2 AND setting_key=$3", [tenantId, shopId, "liquor_tax_rules"]);
+        return readCloudLiquorTaxRules(saved.rows[0]?.setting_value).filter(rule => rule.enabled && rule.appliesTo.includes("purchase"));
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ rules });
+    } catch (error) { next(error); }
+  });
 
   router.post("/tenants/:tenantId/shops/:shopId/liquor/purchases/scan", async (req, res, next) => {
     try {
