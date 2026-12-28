@@ -142,3 +142,8 @@ The original 2026-12-03 cloud-migration-phase1 tracking note is superseded by th
 
 - The first CI execution of scripts/verify-liquor-shop-e2e.ts failed at staff1 creation because the script called POST /api/users without the admin Bearer token. The harness now sends adminLogin.token; it does not weaken or bypass the route's authorization.
 - Cloud Authentication PostgreSQL Integration run 52251940653 passed on PostgreSQL 15/16/17, including Liquor schema test 021, the full real-PostgreSQL API lifecycle test and Cloud browser return tests. Cloud Frontend run 52251940654 failed only in the Offline Liquor acceptance runner at the missing-token harness step; Cloud browser tests were skipped after that failure. Windows Electron run 52251940658 was still building. The harness fix requires a fresh full CI rerun.
+
+## Offline Liquor demo sample-isolation harness correction — 2026-12-28
+
+- After the staff-creation Bearer-token fix, the Offline Liquor clean-install acceptance passed its core workflow: SKU isolation, supplier purchase, RBAC rate override, wholesale/counter sales, negative-stock protection, breakage, daily close/day lock/reopen, all 19 report/CSV exports and desktop/mobile navigation across 16 views. The separate demo sample-isolation check then failed because the test harness read /api/db without authenticating.
+- Updated the harness to login as demo admin, send Authorization: Bearer, and assert HTTP 200 before checking liquor_shop business mode and demo collections. This retains the endpoint's authentication boundary and all sample-isolation assertions. The follow-up Cloud Frontend CI run is pending.

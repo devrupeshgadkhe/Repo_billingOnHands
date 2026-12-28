@@ -635,7 +635,12 @@ async function runLiquorSampleDataCheck(port: number) {
     });
     assert.equal(resSetup.status, 200);
 
-    const db: any = await fetch(`${url}/api/db`).then((r) => r.json());
+    const demoAdmin = await loginApi(url, "admin", "admin123");
+    const dbResponse = await fetch(`${url}/api/db`, {
+      headers: { Authorization: `Bearer ${demoAdmin.token}` }
+    });
+    assert.equal(dbResponse.status, 200, "Authenticated demo database read must succeed");
+    const db: any = await dbResponse.json();
     assert.equal(db.business.businessType, "liquor_shop");
     assert.equal(db.items.length, 0, "Generic items must not leak into liquor_shop mode");
     assert.ok(db.liquorShop?.products?.length >= 4, "Liquor demo must create sample liquor SKUs");
