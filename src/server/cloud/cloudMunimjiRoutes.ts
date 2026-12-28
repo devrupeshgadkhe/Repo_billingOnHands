@@ -25,6 +25,7 @@ type CloudMunimjiContext = {
     recentWholesaleSales?: Array<{ date: string; invoiceNumber: string; party: string; total: string; outstanding: string; status: string }>;
     recentReturns?: Array<{ date: string; documentNumber: string; type: string; party: string; total: string; originalDocument: string | null; settlementMode: string | null }>;
     dailyClosings?: Array<{ date: string; shift: string; status: string; calculated: string; physical: string; variance: string }>;
+    dailySettlementSummary?: Array<{ date: string; transactionCount: string; total: string; cash: string; upi: string; card: string }>;
     partyBalances?: Array<{ name: string; balance: string }>;
   };
 };
@@ -194,7 +195,7 @@ export function createCloudMunimjiRouter(
           };
 
           if (shop.business_type === "wine_shop" || shop.business_type === "liquor_shop") {
-            const [purchases, sales, wholesale, returns, closings] = await Promise.all([
+            const [purchases, sales, wholesale, returns, closings, dailySettlements] = await Promise.all([
               canReadOperations ? client.query<{ receipt_date: string; receipt_number: string; supplier: string; total: string }>(
                 "SELECT receipt_date::text,receipt_number,supplier_name_snapshot AS supplier,grand_total::text AS total FROM public.liquor_purchase_receipts WHERE tenant_id=$1 AND shop_id=$2 AND status='posted' ORDER BY receipt_date DESC,created_at DESC LIMIT 8",
                 [tenantId, shopId]
@@ -214,7 +215,11 @@ export function createCloudMunimjiRouter(
               canReadOperations ? client.query<{ business_date: string; shift_name: string; status: string; calculated_closing_value: string; physical_closing_value: string; variance_value: string }>(
                 "SELECT business_date::text,shift_name,status,calculated_closing_value::text,physical_closing_value::text,variance_value::text FROM public.liquor_daily_closings WHERE tenant_id=$1 AND shop_id=$2 ORDER BY business_date DESC,finalized_at DESC NULLS LAST LIMIT 8",
                 [tenantId, shopId]
-              ) : Promise.resolve({ rows: [] as Array<{ business_date: string; shift_name: string; status: string; calculated_closing_value: string; physical_closing_value: string; variance_value: string }> })
+              ) : Promise.resolve({ rows: [] as Array<{ business_date: string; shift_name: string; status: string; calculated_closing_value: string; physical_closing_value: string; variance_value: string }> }),
+              canReadOperations ? client.query<{ business_date: string; transaction_count: string; total: string; cash: string; upi: string; card: string }>(
+                "SELECT business_date::text,count(*)::text AS transaction_count,sum(grand_total)::numeric(18,2)::text AS total,sum(cash_total)::numeric(18,2)::text AS cash,sum(upi_total)::numeric(18,2)::text AS upi,sum(card_total)::numeric(18,2)::text AS card FROM public.liquor_counter_sales WHERE tenant_id=$1 AND shop_id=$2 AND status='posted' GROUP BY business_date ORDER BY business_date DESC LIMIT 7",
+                [tenantId, shopId]
+              ) : Promise.resolve({ rows: [] as Array<{ business_date: string; transaction_count: string; total: string; cash: string; upi: string; card: string }> })
             ]);
             context.liquor = {
               ...(canReadOperations ? {
@@ -222,7 +227,8 @@ export function createCloudMunimjiRouter(
                 recentCounterSales: sales.rows.map(row => ({ date: row.business_date, saleNumber: row.sale_number, shift: row.shift_name, total: row.grand_total, cash: row.cash_total, upi: row.upi_total, card: row.card_total })),
                 recentWholesaleSales: wholesale.rows.map(row => ({ date: row.document_date, invoiceNumber: row.invoice_number, party: row.party, total: row.total, outstanding: row.outstanding, status: row.status })),
                 recentReturns: returns.rows.map(row => ({ date: row.document_date, documentNumber: row.invoice_number, type: row.document_type, party: row.party, total: row.total, originalDocument: row.original_invoice_number, settlementMode: row.settlement_mode })),
-                dailyClosings: closings.rows.map(row => ({ date: row.business_date, shift: row.shift_name, status: row.status, calculated: row.calculated_closing_value, physical: row.physical_closing_value, variance: row.variance_value }))
+                dailyClosings: closings.rows.map(row => ({ date: row.business_date, shift: row.shift_name, status: row.status, calculated: row.calculated_closing_value, physical: row.physical_closing_value, variance: row.variance_value })),
+                dailySettlementSummary: dailySettlements.rows.map(row => ({ date: row.business_date, transactionCount: row.transaction_count, total: row.total, cash: row.cash, upi: row.upi, card: row.card }))
               } : {}),
               ...(canReadParty && canReadFinance ? { partyBalances: context.partyBalances } : {})
             };
