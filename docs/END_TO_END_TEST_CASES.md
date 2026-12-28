@@ -151,3 +151,12 @@
 - Current automated Cloud menu E2E (`tests/e2e/cloud/menu-parity.spec.ts`) verifies general menu visibility, catalog barcode/batch, godown create/stock transfer, and business profile save. It does not yet prove all Offline screens/workflows or all business modes/responsive breakpoints.
 - Outstanding test coverage to add before Production: per-employee capability override/denial matrix; full Wine purchase bill and sales bill create/detail/edit/print; Purchase Expenses & TCS; Godown edit/delete and multi-line transfers; Settings capabilities; all business modes with role-specific menus; Desktop/Tablet/Mobile viewport journeys; cloud/local isolation and multi-user sync/concurrency. Keep approval-only capabilities (posted-sale cancellation, payment reversal, sync bootstrap, daily-close finalization where policy requires) fail-closed and test denied mutations leave ledger/stock unchanged.
 - Do not claim E2E complete until these are implemented and the relevant CI matrices pass. No Production deployment or production DB mutation was performed.
+
+
+## 2026-12-28 — Wine/Liquor Cloud acceptance checkpoint
+
+- Cloud Frontend Validation 52331024755 passed TypeScript, Cloud API tests, production bundles, Offline Liquor clean-install acceptance and all Cloud browser E2E tests.
+- PostgreSQL integration 52331024749 passed on PostgreSQL 15/16/17.
+- New/expanded coverage verifies Sales and Purchases are distinct workspaces, Purchase Smart Scan can be re-analyzed with Scan Again before reviewed details populate the draft, and no invoice auto-post occurs.
+- Liquor document-read API has a negative viewer authorization test. Purchase Bills, Purchase Expenses & TCS and Sales Bills now expose tenant/shop-scoped line details and browser print. Full edit/cancel/reversal tests remain outstanding because those write workflows are not yet implemented.
+- Windows Electron workflow 52331024716 was pending at checkpoint; do not claim all CI complete until it passes.

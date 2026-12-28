@@ -577,3 +577,17 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - This CI is not exhaustive Offline-to-Cloud parity certification. Remaining: full User Access capability override UI; Wine Purchase/Sales bill detail/edit/print and Purchase Expenses & TCS workflow (current screens are report filters); Cloud Settings beyond business profile; Godown edit/delete and richer transfers; full responsive E2E for all business modes.
 - Preserve the Vercel Production gate. No Production deploy/rollback, Supabase production migration/data mutation, destructive action or secret change was made. Release only after parity, expanded E2E and green CI plus explicit user authorization.
 - Continue with least-privilege capability matrix, complete Wine workflows, Settings/Godown parity and Desktop/Tablet/Mobile tests. Liquor legal/excise/tax compliance needs source documents and qualified review; do not invent rates.
+
+
+## Latest verified checkpoint — 2026-12-28 (Liquor Shop only)
+
+- Canonical repository: devrupeshgadkhe/Repo_billingOnHands, branch main. Verified source commit: 61ca4787e366a58bc5729a60214dfc9e71103f0b.
+- Current user scope: pause the other six business modes; finish Wine/Liquor Shop Cloud parity first. Preserve the Offline Liquor screens/workflows as the source of truth.
+- Cloud Frontend Validation run 52331024755: SUCCESS. Includes TypeScript, Cloud API/unit tests, local+Cloud production builds, Vercel/server bundles, Offline Liquor clean-install acceptance and Cloud browser E2E.
+- Cloud Authentication PostgreSQL Integration run 52331024749: SUCCESS on PostgreSQL 15, 16 and 17, including schema/RLS/concurrency and Cloud browser business-flow tests.
+- Windows Electron workflow run 52331024716 for this commit: PENDING at last check. An older Electron workflow run 52330479635 was still in progress; do not claim Windows CI green for 61ca until the run completes.
+- Added separate Sales and Purchases Cloud workspaces; Wine Shop retains its distinct Purchase menu. Smart Scan E2E now runs a second extraction using Scan Again before loading the reviewed result into the purchase draft; no automatic posting.
+- Added tenant/shop-scoped Liquor bill reads and Cloud list/detail/print views for Purchase Bills, Purchase Expenses & TCS and Sales Bills. This does NOT yet include posted-document edit/cancel/reversal. Do not call these workflows fully migrated.
+- Remaining Liquor parity work includes full purchase/sales bill lifecycle, expense/TCS standalone workflows, rate-card CRUD/history, supplier/wholesale-party parity, stock/godown/adjustment parity, all Offline reports/exports, complete settings/receipt print behavior, detailed Munimji task/domain coverage, Smart Scan save/re-analysis acceptance beyond purchase draft, and full Desktop/Tablet/Mobile journeys.
+- Munimji remains authenticated and shop-scoped, uses server-side Gemini, supports Marathi/Hindi/English, voice typing/output, business context and role-safe navigation. It is currently read-only except navigation; it must never claim that a transaction was saved.
+- No Production deployment/rollback, production Supabase migration/data mutation, destructive action, or secret change. Keep the Vercel Production gate and require explicit release approval after all Liquor parity gates pass.
