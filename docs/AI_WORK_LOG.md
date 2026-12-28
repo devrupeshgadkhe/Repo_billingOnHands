@@ -1065,3 +1065,10 @@ The user explicitly requires that Digital Munimji and Smart Scan reuse the exist
 - Centralized the existing server `GEMINI_API_KEY` env resolution in `src/server/geminiKey.ts`; Offline server, Cloud Munimji and Cloud Liquor Smart Scan now call the same helper. It only reads the existing server environment variable and does not persist the key elsewhere.
 - Added permission-gated `dailySettlementSummary` to Liquor Munimji context: last seven posted business dates, grouped across all shifts, with transaction count and full-day gross/cash/UPI/card sums. Updated the model instruction and unit tests; cashier without `reports.operational.read` receives no summary.
 - CI on main commit `b9f3d695e7fc78e693f749fe995f6991aa6afe35`: Cloud Frontend `52286958920` SUCCESS; PostgreSQL 15/16/17 integration `52286958925` SUCCESS. Windows Electron `52286958897` pending at the time of this log update.
+
+
+## Work log — Liquor Cloud Offline menu parity, menu 1 (2026-12-28)
+- User clarified that Cloud Liquor menus/UI are not yet Offline parity or fully responsive. New sequence is Liquor-only, migrate all Offline menus one by one, match Offline UI and responsive behavior, then finish/test all functionality; other business modes follow only after Liquor is complete.
+- Added `docs/LIQUOR_CLOUD_OFFLINE_PARITY.md` with the 16-menu inventory from `LiquorWorkspace.tsx` and migration/verification gates.
+- Migrated first-pass Liquor Dashboard: new `CloudLiquorDashboard.tsx`, dedicated Wine Shop Overview route, Offline-aligned Liquor terminology, tenant/shop-scoped summary/product data, authorized menu shortcuts, and responsive CSS at phone/tablet/desktop widths.
+- Cloud Frontend CI run `52289268523` was in progress at note time. Dashboard parity is not certified until CI/browser acceptance is complete. Next menu work is Products; do not start other business modes.
