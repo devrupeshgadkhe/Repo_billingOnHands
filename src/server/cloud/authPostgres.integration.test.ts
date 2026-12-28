@@ -1739,8 +1739,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         "Idempotency-Key": "liquor-counter-night-only-001"
       },
       body: JSON.stringify({
-        saleNumber: "LIQ-NIGHT-ONLY-001", businessDate: "2026-12-04", shiftName: "NIGHT",
-        godownId: godownBody.godown.id,
+        saleNumber: "LIQ-NIGHT-ONLY-001", businessDate: "2026-12-10", shiftName: "NIGHT",
+        godownId: secondGodown.godown.id,
         lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "1", unitRate: "50.00", paymentMode: "cash" }]
       })
     });
@@ -1757,8 +1757,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         "Idempotency-Key": "liquor-full-day-night-only-close-001"
       },
       body: JSON.stringify({
-        businessDate: "2026-12-04", shiftName: "NIGHT", godownId: godownBody.godown.id,
-        physicalCounts: [{ itemId: liquorProductBody.product.id, physicalBottles: "9" }],
+        businessDate: "2026-12-10", shiftName: "NIGHT", godownId: secondGodown.godown.id,
+        physicalCounts: [{ itemId: liquorProductBody.product.id, physicalBottles: "0" }],
         notes: "Full-day close must include NIGHT-only trading"
       })
     });
@@ -1767,8 +1767,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       closing: { shiftName: string; calculatedClosingValue: string; cashTotal: string; items: Array<{ calculated: number; physical: number }> };
     };
     assert.equal(nightOnlyClosingBody.closing.shiftName, "FULL_DAY");
-    assert.equal(nightOnlyClosingBody.closing.items[0]?.calculated, 9);
-    assert.equal(nightOnlyClosingBody.closing.items[0]?.physical, 9);
+    assert.equal(nightOnlyClosingBody.closing.items[0]?.calculated, 0);
+    assert.equal(nightOnlyClosingBody.closing.items[0]?.physical, 0);
     assert.equal(nightOnlyClosingBody.closing.cashTotal, "50.00");
 
     const blockedNightSaleAfterFullDayClose = await fetch(liquorCounterSaleUrl, {
@@ -1779,8 +1779,8 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
         "Idempotency-Key": "liquor-counter-night-after-full-day-close-001"
       },
       body: JSON.stringify({
-        saleNumber: "LIQ-NIGHT-AFTER-CLOSE-001", businessDate: "2026-12-04", shiftName: "NIGHT",
-        godownId: godownBody.godown.id,
+        saleNumber: "LIQ-NIGHT-AFTER-CLOSE-001", businessDate: "2026-12-10", shiftName: "NIGHT",
+        godownId: secondGodown.godown.id,
         lines: [{ itemId: liquorProductBody.product.id, bottleQuantity: "1", unitRate: "50.00", paymentMode: "cash" }]
       })
     });
@@ -1902,7 +1902,7 @@ test("real PostgreSQL cloud auth supports login, shared rate limiting and logout
       "SELECT quantity::text FROM public.stock_balances WHERE tenant_id=$1 AND shop_id=$2 AND item_id=$3 AND godown_id=$4 AND batch_id IS NULL",
       [tenantId,shopId,liquorProductBody.product.id,godownBody.godown.id]
     );
-    assert.equal(returnedStock.rows[0]?.quantity, "10.000");
+    assert.equal(returnedStock.rows[0]?.quantity, "11.000");
 
     const recloseResponse = await fetch(liquorClosingUrl, {
       method: "POST",
