@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express, { type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
-import { createLiquorRouter, summarizeLiquorPurchaseCharges } from "./liquorRoutes.ts";
+import { createLiquorRouter, isValidLiquorDate, summarizeLiquorPurchaseCharges } from "./liquorRoutes.ts";
 import type { CloudPgClient, CloudPgPool, CloudQueryResult } from "./tenantTransaction.ts";
 
 const tenantId = "10000000-0000-4000-8000-000000000001";
@@ -153,4 +153,14 @@ test("informational purchase tax components are recorded but not added to the su
   ]);
   assert.equal(totals.chargesTotal, 107);
   assert.equal(totals.taxTotal, 2);
+});
+
+
+test("Liquor Cloud API date validator accepts real dates and rejects impossible calendar dates", () => {
+  for (const value of ["2026-02-30", "2026-13-01", "2026-00-10", "2026-04-31", "not-a-date", "2026-2-01", ""]) {
+    assert.equal(isValidLiquorDate(value), false, `Expected ${value} to be rejected`);
+  }
+  for (const value of ["2026-12-28", "2024-02-29", "2026-04-30"]) {
+    assert.equal(isValidLiquorDate(value), true, `Expected ${value} to be accepted`);
+  }
 });

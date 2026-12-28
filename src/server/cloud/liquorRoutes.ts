@@ -15,6 +15,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY = /^[A-Za-z0-9._:-]{16,128}$/;
 const MONEY = /^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/;
 
+export function isValidLiquorDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + "T00:00:00Z");
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 type ProductInput = {
   name: string;
   brand: string;
@@ -236,7 +242,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       const receiptNumber = typeof body.receiptNumber === "string" ? body.receiptNumber.trim() : "";
       const receiptDate = typeof body.receiptDate === "string" ? body.receiptDate : "";
       const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-      if (!receiptNumber || receiptNumber.length > 80 || !datePattern.test(receiptDate) || Number.isNaN(Date.parse(receiptDate + "T00:00:00Z"))) { res.status(400).json({ error: "Receipt number and valid receipt date are required." }); return; }
+      if (!receiptNumber || receiptNumber.length > 80 || !isValidLiquorDate(receiptDate)) { res.status(400).json({ error: "Receipt number and valid receipt date are required." }); return; }
       if (!UUID.test(String(body.godownId ?? ""))) { res.status(400).json({ error: "A valid stock location is required." }); return; }
       const linesRaw = body.lines;
       if (!Array.isArray(linesRaw) || linesRaw.length < 1 || linesRaw.length > 100) { res.status(400).json({ error: "At least one and at most 100 purchase lines are required." }); return; }
@@ -550,8 +556,8 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       const effectiveFrom = typeof body.effectiveFrom === "string" ? body.effectiveFrom : "";
       const effectiveTo = body.effectiveTo == null || body.effectiveTo === "" ? null : typeof body.effectiveTo === "string" ? body.effectiveTo : "invalid";
       const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-      if (!name || name.length>120 || !datePattern.test(effectiveFrom) || Number.isNaN(Date.parse(effectiveFrom+"T00:00:00Z")) ||
-          (effectiveTo !== null && (!datePattern.test(effectiveTo) || Number.isNaN(Date.parse(effectiveTo+"T00:00:00Z")) || effectiveTo<effectiveFrom))) {
+      if (!name || name.length>120 || !isValidLiquorDate(effectiveFrom) ||
+          (effectiveTo !== null && (!isValidLiquorDate(effectiveTo) || effectiveTo<effectiveFrom))) {
         res.status(400).json({ error: "Rate card name and effective dates are invalid." }); return;
       }
       const partyId = body.partyId == null || body.partyId === "" ? null : String(body.partyId);
@@ -626,7 +632,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       const saleNumber=typeof body.saleNumber==="string"?body.saleNumber.trim():"";
       const businessDate=typeof body.businessDate==="string"?body.businessDate:"";
       const datePattern=/^\d{4}-\d{2}-\d{2}$/;
-      if(!saleNumber||saleNumber.length>80||!datePattern.test(businessDate)||Number.isNaN(Date.parse(businessDate+"T00:00:00Z"))){res.status(400).json({error:"Sale number and business date are required."});return;}
+      if(!saleNumber||saleNumber.length>80||!isValidLiquorDate(businessDate)){res.status(400).json({error:"Sale number and business date are required."});return;}
       if(!UUID.test(String(body.godownId??""))){res.status(400).json({error:"A valid stock location is required."});return;}
       const shiftName=typeof body.shiftName==="string"?body.shiftName.trim():"DAY";
       if(!shiftName||shiftName.length>60){res.status(400).json({error:"Shift name is invalid."});return;}
@@ -739,7 +745,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Wholesale sale contains unsupported properties."});return;}
       const invoiceNumber=typeof body.invoiceNumber==="string"?body.invoiceNumber.trim():"";
       const invoiceDate=typeof body.invoiceDate==="string"?body.invoiceDate:"";
-      if(!invoiceNumber||invoiceNumber.length>80||! /^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)||Number.isNaN(Date.parse(invoiceDate+"T00:00:00Z"))){res.status(400).json({error:"Invoice number and date are required."});return;}
+      if(!invoiceNumber||invoiceNumber.length>80||!isValidLiquorDate(invoiceDate)){res.status(400).json({error:"Invoice number and date are required."});return;}
       const partyId=String(body.partyId??"");
       if(!UUID.test(partyId)||!UUID.test(String(body.godownId??""))){res.status(400).json({error:"A valid wholesale party and stock location are required."});return;}
       const rateCardId=body.rateCardId==null||body.rateCardId===""?null:String(body.rateCardId);
@@ -948,7 +954,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       const godownId=String(body.godownId??"");
       const reason=typeof body.reason==="string"?body.reason.trim():"";
       const notes=typeof body.notes==="string"?body.notes.trim():"";
-      if(!returnNumber||returnNumber.length>80||!/^\d{4}-\d{2}-\d{2}$/.test(returnDate)||Number.isNaN(Date.parse(returnDate+"T00:00:00Z"))||!UUID.test(originalDocumentId)||!UUID.test(godownId)||reason.length<5||reason.length>300||notes.length>2000){res.status(400).json({error:"Return number, date, original document, stock location and a reason of 5 to 300 characters are required."});return;}
+      if(!returnNumber||returnNumber.length>80||!isValidLiquorDate(returnDate)||!UUID.test(originalDocumentId)||!UUID.test(godownId)||reason.length<5||reason.length>300||notes.length>2000){res.status(400).json({error:"Return number, date, original document, stock location and a reason of 5 to 300 characters are required."});return;}
       if(!Array.isArray(body.lines)||body.lines.length<1||body.lines.length>100){res.status(400).json({error:"At least one and at most 100 return lines are required."});return;}
       let lines:Array<{originalLineId:string;quantity:string}>;
       try{
@@ -1107,7 +1113,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       const eventType=String(body.eventType??"");
       if(!["breakage","wastage","adjustment_in","adjustment_out"].includes(eventType)){res.status(400).json({error:"Stock event type is invalid."});return;}
       const eventDate=typeof body.eventDate==="string"?body.eventDate:"";
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)||Number.isNaN(Date.parse(eventDate+"T00:00:00Z"))){res.status(400).json({error:"Stock event date is invalid."});return;}
+      if(!isValidLiquorDate(eventDate)){res.status(400).json({error:"Stock event date is invalid."});return;}
       if(!UUID.test(String(body.godownId??""))){res.status(400).json({error:"A valid stock location is required."});return;}
       const reason=typeof body.reason==="string"?body.reason.trim():"";
       const reference=typeof body.reference==="string"?body.reference.trim():"";
@@ -1196,7 +1202,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       const allowed=new Set(["businessDate","shiftName","godownId","physicalCounts","notes"]);
       if(Object.keys(body).some(k=>!allowed.has(k))){res.status(400).json({error:"Daily closing contains unsupported properties."});return;}
       const businessDate=typeof body.businessDate==="string"?body.businessDate:"";
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)||Number.isNaN(Date.parse(businessDate+"T00:00:00Z"))){res.status(400).json({error:"Business date is invalid."});return;}
+      if(!isValidLiquorDate(businessDate)){res.status(400).json({error:"Business date is invalid."});return;}
       const shiftName=typeof body.shiftName==="string"?body.shiftName.trim():"DAY";
       if(!shiftName||shiftName.length>60||!UUID.test(String(body.godownId??""))){res.status(400).json({error:"Shift name and stock location are required."});return;}
       const notes=typeof body.notes==="string"?body.notes.trim():"";
@@ -1333,7 +1339,7 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
       if(!UUID.test(tenantId)||!UUID.test(shopId)){res.status(400).json({error:"Valid tenant and shop IDs are required."});return;}
       const from=typeof req.query.from==="string"?req.query.from:"",to=typeof req.query.to==="string"?req.query.to:"";
       const datePattern=/^\d{4}-\d{2}-\d{2}$/;
-      if(!datePattern.test(from)||!datePattern.test(to)||to<from||Number.isNaN(Date.parse(from+"T00:00:00Z"))||Number.isNaN(Date.parse(to+"T00:00:00Z"))){res.status(400).json({error:"A valid from/to date range is required."});return;}
+      if(!isValidLiquorDate(from)||!isValidLiquorDate(to)||to<from){res.status(400).json({error:"A valid from/to date range is required."});return;}
       const result=await withAuthorizedShopTransaction(pool,{userId:String(res.locals.cloudUserId),tenantId,shopId},"reports.operational.read",async client=>{
         await assertWineShop(client,tenantId,shopId);
                 const purchases = await client.query<Record<string,unknown>>("SELECT receipt_date,count(*)::int AS receipt_count,sum(subtotal)::numeric(18,2)::text AS subtotal,sum(charges_total)::numeric(18,2)::text AS charges_total,sum(tax_total)::numeric(18,2)::text AS tax_total,sum(line_tax_total)::numeric(18,2)::text AS line_tax_total,sum(embedded_tax_total)::numeric(18,2)::text AS embedded_tax_total,sum(separately_collected_tax_total)::numeric(18,2)::text AS separately_collected_tax_total,sum(line_tcs_total)::numeric(18,2)::text AS line_tcs_total,sum(non_creditable_tax_total)::numeric(18,2)::text AS non_creditable_tax_total,sum(grand_total)::numeric(18,2)::text AS grand_total FROM public.liquor_purchase_receipts WHERE tenant_id=$1 AND shop_id=$2 AND status='posted' AND receipt_date BETWEEN $3::date AND $4::date GROUP BY receipt_date ORDER BY receipt_date",[tenantId,shopId,from,to]);
