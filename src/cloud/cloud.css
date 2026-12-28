@@ -72,3 +72,5 @@ button.cloud-dashboard-kpi:focus-visible,.cloud-dashboard-list-row:focus-visible
 .cloud-dashboard-list-row span{font-size:10px}
 @media(max-width:900px){.cloud-dashboard-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}}
 @media(max-width:640px){.cloud-dashboard{gap:18px}.cloud-dashboard-kpis{grid-template-columns:1fr;gap:10px}.cloud-dashboard-kpi{min-height:112px;padding:16px}.cloud-dashboard-grid{grid-template-columns:1fr!important;gap:14px}.cloud-dashboard-list-row{align-items:flex-start;flex-direction:column;gap:5px}.cloud-dashboard-list-row span{text-align:left}}
+
+.co-tax-options{display:grid;gap:6px;max-height:150px;overflow:auto;border:1px solid #dbe3ec;border-radius:8px;padding:7px;background:#fff}.co-tax-option{display:flex;align-items:center;gap:6px;font-size:11px;line-height:1.3}.co-tax-option>span{flex:1}.co-tax-credit{display:flex;align-items:center;gap:3px;white-space:nowrap;color:#475569;font-size:10px}
