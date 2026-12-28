@@ -16,6 +16,8 @@ type CloudMunimjiContext = {
   shop: { name: string; businessType: string; timezone: string };
   products: Array<{ name: string; brand: string | null; unit: string; salePrice: string; purchasePrice?: string; stock: string; volumeMl: number | null; bottlesPerCase: number | null }>;
   productCount: number;
+  recentDocuments?: Array<{ date: string; documentNumber: string; type: string; party: string; total: string; outstanding: string; status: string }>;
+  partyBalances?: Array<{ name: string; balance: string }>;
   liquor?: {
     recentPurchases?: Array<{ date: string; receiptNumber: string; supplier: string; total: string }>;
     recentCounterSales?: Array<{ date: string; saleNumber: string; shift: string; total: string; cash: string; upi: string; card: string }>;
@@ -148,7 +150,9 @@ export function createCloudMunimjiRouter(
           const role = member.rows[0]?.role;
           const permissions = member.rows[0]?.permissions;
           const canReadFinance = hasShopCapability(role, permissions, "reports.financial.read");
-          const [count, products] = await Promise.all([
+          const canReadParty = hasShopCapability(role, permissions, "party.read");
+          const canReadOperations = hasShopCapability(role, permissions, "reports.operational.read");
+          const [count, products, recentDocuments, partyBalances] = await Promise.all([
             client.query<{ total: string }>(
               "SELECT count(*)::text AS total FROM public.items WHERE tenant_id=$1 AND shop_id=$2 AND is_active=true",
               [tenantId, shopId]
@@ -166,11 +170,21 @@ export function createCloudMunimjiRouter(
               "GROUP BY i.id,i.name,i.brand,i.base_unit,i.sale_price,i.purchase_price,lp.volume_ml,lp.bottles_per_case " +
               "ORDER BY lower(i.name),i.id LIMIT 100",
               [tenantId, shopId]
-            )
+            ),
+            canReadOperations ? client.query<{ document_date: string; invoice_number: string; document_type: string; party: string; total: string; outstanding: string; status: string }>(
+              "SELECT document_date::text,invoice_number,document_type,party_name_snapshot AS party,total_amount::text AS total,remaining_amount::text AS outstanding,status FROM public.invoices WHERE tenant_id=$1 AND shop_id=$2 AND status IN ('posted','part_paid','paid') ORDER BY document_date DESC,created_at DESC LIMIT 10",
+              [tenantId, shopId]
+            ) : Promise.resolve({ rows: [] as Array<{ document_date: string; invoice_number: string; document_type: string; party: string; total: string; outstanding: string; status: string }> }),
+            canReadParty && canReadFinance ? client.query<{ name: string; balance: string }>(
+              "SELECT p.name,COALESCE(sum(e.signed_amount),0)::numeric(18,2)::text AS balance FROM public.parties p LEFT JOIN public.party_ledger_entries e ON e.tenant_id=p.tenant_id AND e.shop_id=p.shop_id AND e.party_id=p.id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.is_active=true GROUP BY p.id,p.name HAVING COALESCE(sum(e.signed_amount),0)<>0 ORDER BY abs(COALESCE(sum(e.signed_amount),0)) DESC LIMIT 20",
+              [tenantId, shopId]
+            ) : Promise.resolve({ rows: [] as Array<{ name: string; balance: string }> })
           ]);
           const context: CloudMunimjiContext = {
             shop: { name: shop.name, businessType: shop.business_type, timezone: shop.timezone },
             productCount: Number(count.rows[0]?.total ?? 0),
+            recentDocuments: recentDocuments.rows.map(row => ({ date: row.document_date, documentNumber: row.invoice_number, type: row.document_type, party: row.party, total: row.total, outstanding: row.outstanding, status: row.status })),
+            partyBalances: partyBalances.rows.map(row => ({ name: row.name, balance: row.balance })),
             products: products.rows.map(item => ({
               name: item.name, brand: item.brand, unit: item.base_unit,
               salePrice: item.sale_price, ...(canReadFinance ? { purchasePrice: item.purchase_price } : {}),
@@ -179,10 +193,7 @@ export function createCloudMunimjiRouter(
           };
 
           if (shop.business_type === "wine_shop" || shop.business_type === "liquor_shop") {
-            const canReadParty = hasShopCapability(role, permissions, "party.read");
-            const canReadOperations = hasShopCapability(role, permissions, "reports.operational.read");
-
-            const [purchases, sales, wholesale, returns, closings, parties] = await Promise.all([
+            const [purchases, sales, wholesale, returns, closings] = await Promise.all([
               canReadOperations ? client.query<{ receipt_date: string; receipt_number: string; supplier: string; total: string }>(
                 "SELECT receipt_date::text,receipt_number,supplier_name_snapshot AS supplier,grand_total::text AS total FROM public.liquor_purchase_receipts WHERE tenant_id=$1 AND shop_id=$2 AND status='posted' ORDER BY receipt_date DESC,created_at DESC LIMIT 8",
                 [tenantId, shopId]
@@ -202,11 +213,7 @@ export function createCloudMunimjiRouter(
               canReadOperations ? client.query<{ business_date: string; shift_name: string; status: string; calculated_closing_value: string; physical_closing_value: string; variance_value: string }>(
                 "SELECT business_date::text,shift_name,status,calculated_closing_value::text,physical_closing_value::text,variance_value::text FROM public.liquor_daily_closings WHERE tenant_id=$1 AND shop_id=$2 ORDER BY business_date DESC,finalized_at DESC NULLS LAST LIMIT 8",
                 [tenantId, shopId]
-              ) : Promise.resolve({ rows: [] as Array<{ business_date: string; shift_name: string; status: string; calculated_closing_value: string; physical_closing_value: string; variance_value: string }> }),
-              canReadParty && canReadFinance ? client.query<{ name: string; balance: string }>(
-                "SELECT p.name,COALESCE(sum(e.signed_amount),0)::numeric(18,2)::text AS balance FROM public.parties p LEFT JOIN public.party_ledger_entries e ON e.tenant_id=p.tenant_id AND e.shop_id=p.shop_id AND e.party_id=p.id WHERE p.tenant_id=$1 AND p.shop_id=$2 AND p.is_active=true GROUP BY p.id,p.name HAVING COALESCE(sum(e.signed_amount),0)<>0 ORDER BY abs(COALESCE(sum(e.signed_amount),0)) DESC LIMIT 20",
-                [tenantId, shopId]
-              ) : Promise.resolve({ rows: [] as Array<{ name: string; balance: string }> })
+              ) : Promise.resolve({ rows: [] as Array<{ business_date: string; shift_name: string; status: string; calculated_closing_value: string; physical_closing_value: string; variance_value: string }> })
             ]);
             context.liquor = {
               ...(canReadOperations ? {
@@ -215,9 +222,6 @@ export function createCloudMunimjiRouter(
                 recentWholesaleSales: wholesale.rows.map(row => ({ date: row.document_date, invoiceNumber: row.invoice_number, party: row.party, total: row.total, outstanding: row.outstanding, status: row.status })),
                 recentReturns: returns.rows.map(row => ({ date: row.document_date, documentNumber: row.invoice_number, type: row.document_type, party: row.party, total: row.total, originalDocument: row.original_invoice_number, settlementMode: row.settlement_mode })),
                 dailyClosings: closings.rows.map(row => ({ date: row.business_date, shift: row.shift_name, status: row.status, calculated: row.calculated_closing_value, physical: row.physical_closing_value, variance: row.variance_value }))
-              } : {}),
-              ...(canReadParty && canReadFinance ? {
-                partyBalances: parties.rows.map(row => ({ name: row.name, balance: row.balance }))
               } : {})
             };
           }
