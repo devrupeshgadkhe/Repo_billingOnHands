@@ -27,13 +27,13 @@ function createPool() {
   return { pool, sql };
 }
 
-async function start(pool: CloudPgPool, generateReply: Parameters<typeof createCloudMunimjiRouter>[2]) {
+async function start(pool: CloudPgPool, generateReply: Parameters<typeof createCloudMunimjiRouter>[2], rateLimiter?: Parameters<typeof createCloudMunimjiRouter>[3]) {
   const app = express();
   app.use(express.json());
   app.use("/api/v2", createCloudMunimjiRouter(pool, (_req, res, next) => {
     res.locals.cloudUserId = "30000000-0000-0000-0000-000000000001";
     next();
-  }, generateReply));
+  }, generateReply, rateLimiter));
   const server = createServer(app);
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -109,6 +109,37 @@ test("Cloud Munimji fails closed when server Gemini configuration is missing", a
       body: JSON.stringify({ text: "नमस्कार", language: "mr" })
     });
     assert.equal(response.status, 503);
+    assert.equal(called, false);
+  } finally {
+    await server.close();
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  }
+});
+
+test("Cloud Munimji stops before Gemini when the shared per-user rate limit is exceeded", async () => {
+  const { pool } = createPool();
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "test-server-side-gemini-key";
+  let called = false;
+  let limiterKey = "";
+  const server = await start(pool, async () => {
+    called = true;
+    return { intent: "GENERAL_CHAT", replyText: "ok", displayCards: [] };
+  }, {
+    async consume(key: string) {
+      limiterKey = key;
+      return { allowed: false as const, retryAfterSeconds: 90 };
+    }
+  });
+  try {
+    const response = await fetch(server.url + "/api/v2/tenants/" + tenantId + "/shops/" + shopId + "/munimji/command", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "आजचा स्टॉक किती?", language: "mr" })
+    });
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get("retry-after"), "90");
+    assert.ok(limiterKey.includes(tenantId) && limiterKey.includes(shopId));
     assert.equal(called, false);
   } finally {
     await server.close();
