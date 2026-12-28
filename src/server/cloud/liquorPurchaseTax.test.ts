@@ -31,6 +31,19 @@ test("purchase tax rejects duplicate rule selections and client-provided rates a
   assert.equal(calculateLiquorPurchaseTax(100, [{ ruleId: "gst-5", taxCreditable: true }], [rule({ ratePercent: 7 })], "mixer", "2026-06-01").components[0]?.ratePercent, 7);
 });
 
+test("non-creditable tax is added to landed cost while TCS is tracked separately", () => {
+  const result = calculateLiquorPurchaseTax(1000, [
+    { ruleId: "vat-nc", taxCreditable: false }, { ruleId: "tcs-2", taxCreditable: false }
+  ], [
+    rule({ id: "vat-nc", kind: "vat", ratePercent: 10, collectFromBuyer: false }),
+    rule({ id: "tcs-2", kind: "tcs", ratePercent: 2, productTypes: [], collectFromBuyer: true })
+  ], "mixer", "2026-06-01");
+  assert.equal(result.taxTotal, 100);
+  assert.equal(result.tcsTotal, 20);
+  assert.equal(result.separatelyCollectedTaxTotal, 20);
+  assert.equal(result.nonCreditableTaxTotal, 100);
+});
+
 test("purchase return prorates the original snapshot and never needs current tax rules", () => {
   const original = calculateLiquorPurchaseTax(1000, [{ ruleId: "gst-5", taxCreditable: true }], [rule()], "mixer", "2026-06-01");
   const partial = prorateLiquorPurchaseTaxSnapshot(original, 0.25);
