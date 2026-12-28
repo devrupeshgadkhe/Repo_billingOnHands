@@ -189,6 +189,7 @@ jobs:
       - name: Run Liquor purchase line discount schema tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/019_liquor_purchase_line_discounts.sql
  
+      # Covers immutable purchase-line snapshots, legacy zero defaults and purchase-return schema compatibility.
       - name: Run Liquor purchase tax snapshot schema tests
         run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docs/sql/tests/020_liquor_purchase_tax_snapshots.sql
 
