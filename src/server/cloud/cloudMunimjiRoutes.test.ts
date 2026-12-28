@@ -181,6 +181,9 @@ test("Cloud Munimji omits liquor operations and party balances when the employee
     assert.equal(received.context.liquor.dailyClosings, undefined);
     assert.equal(received.context.liquor.partyBalances, undefined);
     assert.equal(received.context.products[0].purchasePrice, undefined);
+    assert.deepEqual(received.context.recentDocuments, []);
+    assert.deepEqual(received.context.partyBalances, []);
+    assert.equal(sql.some(entry => entry.query.includes("remaining_amount::text AS outstanding")), false);
     assert.equal(sql.some(entry => entry.query.includes("FROM public.liquor_purchase_receipts")), false);
     assert.equal(sql.some(entry => entry.query.includes("FROM public.parties p LEFT JOIN")), false);
   } finally {
