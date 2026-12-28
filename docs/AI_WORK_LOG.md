@@ -800,3 +800,11 @@ Append-only delta log for Billing On Hands. Read newest entry first, then `docs/
 - Latest source/test commit `c65b5836a04e874d21bdd0c7093c10d48940c29b`. Cloud Frontend run `52238297144` is IN PROGRESS; TypeScript, unit tests, Cloud API tests, production builds and server bundles passed; browser E2E currently running. Windows Electron `52238297208` is in progress at environment setup; installer and SQLite smoke test not yet complete.
 - Supabase migration 031 and schema test 020 are verified. Prior PostgreSQL run `52237536605` passed PG15/16/17; baseline Cloud Frontend `52237150283` passed.
 - No test/e2e tenant found in read-only Supabase search. Do not create/post production test transactions without explicit approval. Vercel latest source not confirmed deployed; no manual promotion.
+
+
+## 2026-12-28 — Purchase E2E form-order correction
+
+- Run `52238297144` failed the new E2E after 9 other tests passed. Artifact snapshot proved the test selected Supplier successfully but then selected Product ID from the second select (Stock Location), leaving Product blank and tax checkbox disabled; the test timed out. No app/API defect was indicated.
+- Corrected selectors to Supplier index 0, Stock Location index 1, Product index 2, Rate Basis index 3 in source/test commit `0907bd2547e5f903967cac5cf4f3dd0311e95e80`.
+- Latest Cloud Frontend run `52238703149` queued; latest Windows Electron run `52238703102` pending. Previous Electron run `52238297208` was still packaging for prior source.
+- Supabase migration 031 and SQL test 020 remain verified; PG runs `52237150196` and `52237536605` passed PG15/16/17. No customer transaction, stock, ledger or secret changed.
