@@ -17,3 +17,8 @@ test("cloud invoice scan rejects unsupported formats, malformed base64 and overs
 test("cloud invoice scan rejects unexpected properties", () => {
   assert.throws(() => validateCloudInvoiceScanInput({ fileBase64: "YWJj", mimeType: "image/jpeg", apiKey: "must-not-be-client-supplied" }), /unsupported properties/);
 });
+
+test("cloud invoice scan rejects invalid file names and non-object requests", () => {
+  assert.throws(() => validateCloudInvoiceScanInput(null), /request is invalid/);
+  assert.throws(() => validateCloudInvoiceScanInput({ fileBase64: "YWJj", mimeType: "image/jpeg", fileName: "x".repeat(181) }), /file name is too long/);
+});
