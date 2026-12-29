@@ -214,3 +214,48 @@ test("Cloud liquor bill detail endpoint denies viewers before reading purchase o
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+ 
+test("Liquor rate-card deactivation denies a viewer before changing active status or writing audit history", async () => {
+  const pool = new LiquorRoutePool();
+  const app = express();
+  app.use(express.json());
+  const testSession: RequestHandler = (_req, res, next) => { res.locals.cloudUserId = userId; next(); };
+  app.use(createLiquorRouter(pool, testSession));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error instanceof Error && error.name === "CloudAuthorizationError" ? 403 : 500).json({ error: error instanceof Error ? error.message : "unexpected error" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const url = "http://127.0.0.1:" + address.port + "/tenants/" + tenantId + "/shops/" + shopId + "/liquor/rate-cards/40000000-0000-4000-8000-000000000001/deactivate";
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason: "Contract ended" }) });
+    assert.equal(response.status, 403);
+    assert.equal(pool.client.calls.some(sql => sql.startsWith("UPDATE public.liquor_rate_cards")), false);
+    assert.equal(pool.client.calls.some(sql => sql.startsWith("INSERT INTO public.audit_logs")), false);
+    assert.equal(pool.client.calls.at(-1), "ROLLBACK");
+    assert.equal(pool.client.released, true);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+test("Liquor rate-card deactivation rejects malformed identifiers before database access", async () => {
+  const pool = new LiquorRoutePool();
+  const app = express();
+  app.use(express.json());
+  const testSession: RequestHandler = (_req, res, next) => { res.locals.cloudUserId = userId; next(); };
+  app.use(createLiquorRouter(pool, testSession));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address() as AddressInfo;
+    const url = "http://127.0.0.1:" + address.port + "/tenants/" + tenantId + "/shops/" + shopId + "/liquor/rate-cards/not-a-uuid/deactivate";
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason: "Contract ended" }) });
+    assert.equal(response.status, 400);
+    assert.equal(pool.connections, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

@@ -614,6 +614,29 @@ export function createLiquorRouter(pool: CloudPgPool, sessionMiddleware: Request
     } catch (error) { next(error); }
   });
 
+  router.post("/tenants/:tenantId/shops/:shopId/liquor/rate-cards/:rateCardId/deactivate", async (req,res,next) => {
+    try {
+      const {tenantId,shopId,rateCardId}=req.params;
+      const body=req.body as Record<string,unknown>|null;
+      const reason=typeof body?.reason==="string"?body.reason.trim():"";
+      if(!UUID.test(tenantId)||!UUID.test(shopId)||!UUID.test(rateCardId)){res.status(400).json({error:"Valid tenant, shop and rate card IDs are required."});return;}
+      if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).some(k=>k!=="reason")||reason.length<5||reason.length>500){res.status(400).json({error:"A deactivation reason of 5 to 500 characters is required."});return;}
+      const userId=String(res.locals.cloudUserId);
+      const result=await withAuthorizedShopTransaction(pool,{userId,tenantId,shopId},"liquor.rate_card.manage",async client=>{
+        await assertWineShop(client,tenantId,shopId);
+        const current=await client.query<Record<string,unknown>>("SELECT id,name,party_id,effective_from,effective_to,is_active FROM public.liquor_rate_cards WHERE tenant_id=$1 AND shop_id=$2 AND id=$3 FOR UPDATE",[tenantId,shopId,rateCardId]);
+        const card=current.rows[0];
+        if(!card)return{status:404,body:{error:"Rate card was not found in this shop."}};
+        if(card.is_active!==true)return{status:200,body:{rateCard:{id:rateCardId,isActive:false,alreadyInactive:true}}};
+        await client.query("UPDATE public.liquor_rate_cards SET is_active=false WHERE tenant_id=$1 AND shop_id=$2 AND id=$3",[tenantId,shopId,rateCardId]);
+        const after={...card,is_active:false,deactivation_reason:reason};
+        await client.query("INSERT INTO public.audit_logs(tenant_id,shop_id,actor_user_id,action,entity_type,entity_id,before_snapshot,after_snapshot,request_id) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9)",[tenantId,shopId,userId,"liquor.rate_card.deactivated","liquor_rate_card",rateCardId,JSON.stringify(card),JSON.stringify(after),randomUUID()]);
+        return{status:200,body:{rateCard:{id:rateCardId,isActive:false}}};
+      });
+      res.setHeader("Cache-Control","no-store");res.status(result.status).json(result.body);
+    }catch(error){next(error);}
+  });
+
   router.post("/tenants/:tenantId/shops/:shopId/liquor/rate-cards", async (req, res, next) => {
     try {
       const { tenantId, shopId } = req.params;

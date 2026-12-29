@@ -1,3 +1,12 @@
+## 2026-12-29 — Safe rate-card deactivation
+
+- Added a tenant/shop-scoped POST endpoint at /liquor/rate-cards/:rateCardId/deactivate requiring liquor.rate_card.manage.
+- Deactivation is soft (is_active=false), retains the card and rate lines, records before/after snapshots and a mandatory reason in audit_logs, and leaves posted invoice snapshots untouched.
+- Repeated deactivation is idempotent; invalid IDs/reasons are rejected before database access. Viewer-denial tests assert no update/audit write occurs.
+- Cloud Rate Cards register exposes Deactivate only for active cards and refreshes the register after success. No hard-delete or direct rate mutation is offered.
+- This implementation is awaiting full CI; do not mark the batch verified until Cloud Frontend, PostgreSQL 15/16/17 and Windows Electron all pass.
+- Editing/version creation from an existing card remains the next rate-card task.
+
 ## Latest checkpoint — 2026-12-29 (post-Preview verification)
 
 - Work remains exclusively in `devrupeshgadkhe/Repo_billingOnHands` on `main`; scratch repo is not in scope. Application source code checkpoint is `ed0cd3319bf71da69de0f24c788874469768658f` (v1.1.404 automatic version bump). Later main commits `7cfb583bed48a1786d2b5dc1d8ab065dcec13f79` and `02d44a7da5bd5b634c38139262a636704e4fbe86` are docs-only context refreshes marked `[skip ci]`; app source is unchanged.
