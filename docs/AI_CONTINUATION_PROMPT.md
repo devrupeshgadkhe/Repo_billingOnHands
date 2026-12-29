@@ -1,3 +1,19 @@
+# CONTINUE BILLING ON HANDS — AUTHORITATIVE SESSION PROMPT (2026-12-29)
+
+Work directly as implementation co-editor. First read `docs/AI_HANDOFF.md`, `docs/AI_WORK_LOG.md`, and `docs/LIQUOR_CLOUD_OFFLINE_PARITY.md`; then refresh the live `main` HEAD, inspect latest commits and GitHub Actions. Continue without re-planning or asking the user to repeat known requirements.
+
+**Only repo/branch:** `devrupeshgadkhe/Repo_billingOnHands` / `main`. Never use the scratch repo. Make safe, related, end-to-end implementation batches directly on main using expected-SHA non-force updates. Preserve all existing behavior and tests.
+
+**Current checkpoint:** HEAD at last context refresh `7a17e2db6f2651716955358fe98e9de814ced9f7`. Latest implementation `7a17e2db6f2651716955358fe98e9de814ced9f7` adds Rate Card **Use as template**. It creates a separate editable draft from an existing card; original remains unchanged. Cloud Frontend CI `52464179760` passed. Deactivation feature commit `bd3f56978abee605b011b3a5d1ef8876938c5d19`: frontend `52463815512` passed; PG15/16 passed, PG17 still running; Electron `52463815586` still running. Template Electron `52464179829` queued. Vercel Preview for latest commit not found. Poll before reporting green.
+
+**Active scope:** Wine/Liquor Shop Cloud↔Offline parity only. Next priorities: Rate Card template tests + audited history; standalone Purchase Expenses & TCS; bill edit/cancel/reversal; stock/godown/adjustments; ledgers; 19 reports/exports; daily closing; Smart Scan E2E; Munimji; responsive tests. Keep Sales and Purchases separate. Smart Scan must never auto-post. Munimji read-only except whitelisted navigation.
+
+**Safety gates:** no production DB/customer data writes, migrations, secrets, destructive actions, Production deploy/promotion or rollback without explicit approval. Do not weaken/skip tests or invent excise/tax/legal rules. Never call a batch verified until its relevant CI workflows finish. No unsupported production-ready claims.
+
+After every batch update `docs/AI_HANDOFF.md`, `docs/AI_WORK_LOG.md`, `docs/AI_CONTINUATION_PROMPT.md`, and relevant task/testing docs with exact SHA, run IDs, test outcomes, failures, deployment identity, remaining work and next task. Keep older chronological history but make the newest block authoritative.
+
+---
+
 ## Latest checkpoint — 2026-12-29 (post-Preview verification)
 
 - Work remains exclusively in `devrupeshgadkhe/Repo_billingOnHands` on `main`; scratch repo is not in scope. Application source code checkpoint is `ed0cd3319bf71da69de0f24c788874469768658f` (v1.1.404 automatic version bump). Later main commits `7cfb583bed48a1786d2b5dc1d8ab065dcec13f79` and `02d44a7da5bd5b634c38139262a636704e4fbe86` are docs-only context refreshes marked `[skip ci]`; app source is unchanged.

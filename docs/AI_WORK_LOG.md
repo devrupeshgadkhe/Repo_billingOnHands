@@ -1,3 +1,14 @@
+## 2026-12-29 — Context refresh + Rate Card version template
+
+- Canonical repo `devrupeshgadkhe/Repo_billingOnHands`, branch `main`; observed main HEAD before this docs-only refresh: `7a17e2db6f2651716955358fe98e9de814ced9f7`.
+- Implementation commit: `7a17e2db6f2651716955358fe98e9de814ced9f7` — added **Use as template** to the Cloud Liquor Rate Card register. It copies party and source lines into a new independent draft, maps rate basis/unit rate, resets effective-from to today and effective-to to blank, and does not alter/deactivate the source card. Operator reviews and saves.
+- Previous commit `bd3f56978abee605b011b3a5d1ef8876938c5d19` added audited soft deactivation with mandatory reason, permission check, idempotent behavior and no hard delete.
+- Verification: Cloud Frontend run `52464179760` for template commit **SUCCESS**. Deactivation frontend `52463815512` **SUCCESS**. Deactivation PostgreSQL run `52463815570`: PG15 and PG16 **SUCCESS**, PG17 **in progress** at last poll. Deactivation Windows Electron `52463815586` **in progress**. Template Electron `52464179829` queued / no jobs returned at last poll. Preview for `7a17e2d` not found at last lookup. No dedicated test specifically asserts template-copy state yet; add it before treating this feature as fully accepted.
+- No Production deploy/promotion, production DB change, customer data mutation, secret change or destructive operation.
+- Next: finish CI polling and resolve failures; add Rate Card template + audit history tests/UI with permission/tenant scoping; then implement standalone Purchase Expenses & TCS.
+
+---
+
 ## 2026-12-29 — Safe rate-card deactivation
 
 - Added a tenant/shop-scoped POST endpoint at /liquor/rate-cards/:rateCardId/deactivate requiring liquor.rate_card.manage.
