@@ -73,7 +73,7 @@ test("Cloud Smart Scan reuses Offline review and populates invoice draft without
   });
 
   await page.goto("/cloud.html");
-  await expect(page.locator("h1").filter({ hasText: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await page.getByRole("button", { name: "Purchases" }).click();
   await expect(page.getByRole("heading", { name: "Purchase Invoices", exact: true })).toBeVisible();
   await expect(page.getByLabel("Document type")).toHaveCount(0);

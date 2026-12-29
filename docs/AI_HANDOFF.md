@@ -1,3 +1,16 @@
+## Current verified checkpoint — 2026-12-29
+
+- Canonical repo/branch: `devrupeshgadkhe/Repo_billingOnHands` / `main` only. Current main HEAD: `4b2590fbda77ff73f4c4be2e28a933222f8d3fd8` (v1.1.403 automatic version bump). Last implementation commit: `0400c8bb0b9ee7fb7475be5f167be92c76c1a75c`.
+- Cloud Frontend Validation `52447342532`: **SUCCESS**, including TypeScript, Cloud API tests, local/cloud builds, Vercel/Cloud bundles, Offline Liquor full clean-install acceptance, and Cloud browser E2E. The Smart Scan Dashboard heading locator issue is fixed.
+- PostgreSQL Integration `52447342593`: PG15 **SUCCESS**, PG17 **SUCCESS**, PG16 **FAILED** only in the shared Cloud browser test `menu-parity.spec.ts` profile fixture. All schema, RLS, auth, sync, Liquor tax/discount/return SQL checks passed on the failed PG16 job before browser tests. The failing test captured PATCH payload but mock GET did not read back the patch; this checkpoint makes GET return the initial profile merged with captured PATCH state and verifies Refresh/read-after-write. Awaiting new CI.
+- Windows Electron `52447342603`: version bump/tag, SQLite/local-network smoke checks, TypeScript and web/backend build passed; installer packaging/release was still in progress at checkpoint.
+- Vercel Preview `dpl_2FmuD62mBs9QrSk5He1WsetMePEP` for `4b2590fb` (v1.1.403) was **BUILDING** at `https://billing-on-hands-cloud-qrj9vu28w-rpgadkhe123-2119.vercel.app`. Previous READY Preview `dpl_FefYCpnNNgecJbqrRnoFhBPkanZs` is older commit `817b7db4`. Production was not deployed; production-target attempts for test/version-only commits were canceled by the ignored-build-step gate.
+- Active scope remains Wine/Liquor Shop Cloud ↔ Offline parity. Remaining acceptance includes rate-card edit/deactivate/history, standalone Purchase Expenses/TCS, bill edit/cancel/reversal, full stock/godown/adjustment workflows, party ledgers, all 19 reports/exports, daily-close reconciliation, complete Smart Scan tax/review flow, Munimji live context/voice/role regression, responsive phone/tablet/desktop parity, and isolated Cloud PostgreSQL purchase→sale→return→close→report E2E.
+- Preserve Offline behavior as source of truth, tenant/shop isolation, role permissions, separate Sales/Purchases, Smart Scan review→draft only (never auto-post), and Munimji read-only except permitted navigation. Do not invent Maharashtra excise/tax/legal rules. No production DB/data writes, secrets changes, destructive operations, or Production promotion without explicit approval and green release gates.
+- Older entries below are chronological history; this block supersedes older status claims.
+
+---
+
 # Current continuation — 2026-12-29 (Liquor Cloud E2E stabilization)
 
 - Canonical repository: `devrupeshgadkhe/Repo_billingOnHands`, branch `main`; scratch repository remains out of scope. Starting HEAD for this continuation: `d90c5b63c8a8bcd774a2cd702b7a3158daa2761f` (automated release-version bump to v1.1.402; parent `2a88ea8bd994640d737441a6e090c28a36a679e0`).
