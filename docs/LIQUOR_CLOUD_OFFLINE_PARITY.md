@@ -1,3 +1,14 @@
+## Latest continuation status — 2026-12-29
+
+- Active scope remains Wine/Liquor Shop Cloud ↔ Offline parity only; all other business modes are deferred.
+- Latest main HEAD at inspection: `d90c5b63c8a8bcd774a2cd702b7a3158daa2761f` (v1.1.402 auto-version bump). Last implementation CI commit: `817b7db4ebec10c4cac5a6c7d5dc17a5d376fe9e`.
+- Last CI: Cloud Frontend SUCCESS; Windows Electron SUCCESS; PostgreSQL 15 SUCCESS, PostgreSQL 16/17 FAILED on two Cloud browser E2E assertions (ambiguous Dashboard heading; profile save fixture/read-after-write assertion). These tests are being corrected; do not call parity/release green until all matrix jobs pass.
+- Preview deployment `dpl_FefYCpnNNgecJbqrRnoFhBPkanZs` is READY for commit `817b7db4`; it does not represent the later `main` HEAD and is not Production.
+- Remaining gaps: rate-card edit/deactivate/audit history; standalone expenses/TCS; bill lifecycle; complete stock/godown/adjustment workflows; party ledgers; all 19 reports/exports; closing reconciliation; full Smart Scan review/tax workflow; Munimji context/voice/role regression; responsive acceptance; isolated PostgreSQL Cloud end-to-end purchase→sale→return→close→report.
+- Never auto-post scanned documents. Never infer statutory liquor/excise tax rules. No Production deployment or destructive/production DB operation until parity and all CI gates are green and release approval is explicit.
+
+---
+
 # Liquor Shop Cloud ↔ Offline parity migration
 
 Scope: **Wine/Liquor Shop only** until this checklist is complete and regression-tested. Defer all other business modes.
