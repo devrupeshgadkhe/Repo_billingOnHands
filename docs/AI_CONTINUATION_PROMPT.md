@@ -1,15 +1,3 @@
-## Current verified checkpoint — 2026-12-29
-
-- Canonical repo/branch: `devrupeshgadkhe/Repo_billingOnHands` / `main` only. Current main HEAD: `4b2590fbda77ff73f4c4be2e28a933222f8d3fd8` (v1.1.403); last implementation commit: `0400c8bb0b9ee7fb7475be5f167be92c76c1a75c`.
-- Cloud Frontend Validation `52447342532`: **SUCCESS**, including TypeScript, Cloud API tests, local/cloud production builds, Vercel/Cloud bundles, Offline Liquor full clean-install acceptance, and Cloud browser E2E.
-- PostgreSQL integration `52447342593`: PG15 **SUCCESS**, PG17 **SUCCESS**, PG16 **FAILED** only in Cloud browser profile mock read-after-write assertion; all prior schema/RLS/auth/sync/Liquor SQL steps passed. Current correction makes GET merge captured PATCH state and verifies Refresh; awaiting CI.
-- Electron `52447342603`: version bump/tag, SQLite/local-network smoke, TypeScript and web/backend build passed; Windows installer packaging/release was still in progress at checkpoint.
-- Vercel Preview `dpl_2FmuD62mBs9QrSk5He1WsetMePEP` for v1.1.403 was **BUILDING** at `https://billing-on-hands-cloud-qrj9vu28w-rpgadkhe123-2119.vercel.app`. Older READY preview `dpl_FefYCpnNNgecJbqrRnoFhBPkanZs` is commit `817b7db4`. No Production deployment; production-target attempts were canceled by ignored-build-step.
-- Liquor parity remains incomplete: Rate Card edit/deactivate/history, standalone Purchase Expenses/TCS, bill lifecycle, stock/godown/adjustments, party ledgers, full 19 reports/exports, closing reconciliation, full Smart Scan tax/review, Munimji context/voice/role, responsive acceptance, dedicated Cloud PostgreSQL purchase→sale→return→close→report E2E.
-- Production release gates and safety boundaries remain: Offline parity source of truth; tenant/shop and role isolation; no scan auto-post; Munimji read-only except navigation; no invented statutory liquor rules; no production data/secret/destructive changes or production promotion without explicit approval.
-
----
-
 ## Authoritative current status — 2026-12-28
 
 - Canonical repository: `devrupeshgadkhe/Repo_billingOnHands`, branch `main`. Continue only on this repository; never use the scratch repo.
