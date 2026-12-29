@@ -1,3 +1,5 @@
+> **Current verification pointer (2026-12-29):** This feature matrix is historical unless verified against current code/tests. The active implementation scope is Wine/Liquor Shop Cloud↔Offline parity only; other business modes are deferred. Read [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md), [AI_HANDOFF.md](AI_HANDOFF.md), and [LIQUOR_CLOUD_OFFLINE_PARITY.md](LIQUOR_CLOUD_OFFLINE_PARITY.md) for live state.
+
 > **Current verification pointer (2026-12-25):** The feature matrix and version/date labels below are historical. Do not infer live readiness from this document alone. Quotations are complete and must not be reimplemented. Current environment, main SHA, latest CI, Supabase migration state, Vercel deployment and blockers are maintained in [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md).
 
 # 📊 Billing On Hand - फिचर प्रगती अहवाल व रोडमॅप (Feature Status & Roadmap)

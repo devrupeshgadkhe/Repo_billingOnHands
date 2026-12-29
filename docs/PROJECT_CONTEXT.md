@@ -1,3 +1,5 @@
+> **Current-state override (2026-12-29):** For live main SHA, CI, Vercel Preview/Production state, current Wine/Liquor parity and blockers, read [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md), [AI_HANDOFF.md](AI_HANDOFF.md), and [LIQUOR_CLOUD_OFFLINE_PARITY.md](LIQUOR_CLOUD_OFFLINE_PARITY.md). Continue only in `devrupeshgadkhe/Repo_billingOnHands` on `main`; older pre-production branch plans and state claims below are historical.
+
 > **Current-state override (2026-12-25):** This document contains historical project architecture/feature notes. For live repository head, Supabase project/migration state, Vercel deployment, CI results and blockers, read [CURRENT_ENVIRONMENT_STATUS.md](CURRENT_ENVIRONMENT_STATUS.md). That file and the latest `AI_HANDOFF.md` section supersede any older “100% complete”, branch, database-not-provisioned, or deployment-not-configured statements below. Do not treat this document's historical status claims as live verification.
 
 # 📘 Billing On Hand - Project State, Architecture & Development Context

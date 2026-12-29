@@ -1,3 +1,5 @@
+> **Current automation note (2026-12-29):** Automated Cloud, PostgreSQL 15/16/17 integration, Offline Liquor acceptance, Cloud browser E2E, and Windows Electron workflows are present. Use `package.json`, `.github/workflows/`, `playwright.cloud.config.ts`, and the latest [AI_HANDOFF.md](AI_HANDOFF.md) checkpoint as the authoritative executable test inventory; the manual plan below is supplementary and its older statement that no automated test script exists is obsolete.
+
 # Billing On Hand — Regression Test Plan
 
 ## Purpose

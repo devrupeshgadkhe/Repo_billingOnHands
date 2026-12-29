@@ -1,3 +1,5 @@
+> **Historical-plan notice (2026-12-29):** This document describes an earlier `pre-production` workflow and is not the active development instruction. The user has directed all current Billing On Hands work to `devrupeshgadkhe/Repo_billingOnHands` on `main`, with small safe direct commits, CI verification, and no unnecessary branches/PRs. Production release remains gated by full Liquor parity, green CI, tested Preview and explicit approval.
+
 # Pre-Production and Release Strategy
 
 ## Scope
